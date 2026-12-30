@@ -139,6 +139,8 @@ mod show {
 mod update {
     use std::time::Duration;
 
+    use moot_api::May;
+    use moot_server::store::{self, Transaction};
     use serde_json::{Value, json};
 
     use crate::ops::{refused_without_a_session, types};
@@ -216,6 +218,118 @@ mod update {
         let own = bot.call("user.update", json!({"status": "Resting"})).await;
         assert_eq!((&own["user"]["id"], &own["user"]["status"]), (&json!(bot.id), &json!("Resting")));
         assert_eq!(s.ask_server("SELECT json(count(*)) FROM accounts WHERE name = 'Build bot'").await, 0);
+    }
+
+    #[tokio::test]
+    async fn a_bot_rename_receipt_is_not_an_alias() {
+        let s = TestServer::start().await;
+        let (bot, ada, ben) = (s.bot("old").await, s.admin("ada").await, s.admin("ben").await);
+        let picture = ada.upload("bot.png", "image/png", b"\x89PNG\r\n\x1a\n").await;
+        let input = json!({"user":" @OLD ", "handle":"@Builds", "avatar_id":picture, "name":"Build  bot",
+                           "status":"On\nduty", "notify":"none"});
+        let answer = ada.call("user.update", input.clone()).await;
+        let count = "SELECT json(count(*)) FROM bot_renames";
+        assert_eq!(s.ask(count).await, 1);
+        assert_eq!(s.ask("SELECT json_array(length(selector), length(proof)) FROM bot_renames").await, json!([32, 32]));
+        let seq = s.app.store.read(store::newest_seq).await.unwrap();
+        let normalized = json!({"handle":"builds", "name":"Build bot", "status":"On duty", "user":"old",
+                                "notify":"none", "avatar_id":picture, "remove_avatar":false});
+        let token = ada.with_token_that(May::Manage).await;
+        assert_eq!(token.call("user.update", normalized).await, answer);
+        assert_eq!(ada.fails("user.show", json!({"user":"old"})).await.status, 404);
+        for who in [&ben, &bot, &ada.with_token().await] {
+            assert_eq!(who.fails("user.update", input.clone()).await.status, 404);
+        }
+        for field in ["handle", "name", "status", "notify", "avatar_id"] {
+            let mut changed = input.clone();
+            changed.as_object_mut().unwrap().remove(field);
+            let e = ada.fails("user.update", changed).await;
+            assert_eq!((e.status, e.message.as_str()), (404, "That person doesn’t exist."));
+        }
+        let mut bad = input.clone();
+        bad["remove_avatar"] = json!(true);
+        assert_eq!(ada.fails("user.update", bad).await.status, 400);
+        assert_eq!(ada.call("user.update", input.clone()).await, answer);
+        assert_eq!(s.app.store.read(store::newest_seq).await.unwrap(), seq);
+        assert_eq!(s.ask("SELECT json(count(*)) FROM actions WHERE op = 'user.update'").await, 1);
+
+        // Even a private setting changed and then changed back ends this receipt.
+        for level in ["all", "none"] {
+            bot.call("user.update", json!({"notify":level})).await;
+        }
+        assert_eq!(s.ask(count).await, 0);
+        assert_eq!(ada.fails("user.update", input).await.status, 404);
+        let own = json!({"user":"builds", "handle":"next", "remove_avatar":true});
+        let after = bot.call("user.update", own.clone()).await;
+        assert_eq!(bot.call("user.update", own.clone()).await, after);
+        assert_eq!(s.ask(count).await, 1);
+        bot.call("user.update", json!({"user":bot.id.to_string(), "handle":"final"})).await;
+        assert_eq!(bot.fails("user.update", own).await.status, 404);
+        assert_eq!(bot.fails("user.update", json!({"user":"next", "handle":"final"})).await.status, 404);
+        assert_eq!(s.ask(count).await, 0);
+    }
+
+    #[tokio::test]
+    async fn a_bot_rename_ends_on_handle_reuse_repair_or_loss_of_authority() {
+        let s = TestServer::start().await;
+        let (bot, ada) = (s.bot("old").await, s.admin("ada").await);
+        let change = json!({"user":"old", "handle":"builds", "status":"first"});
+        ada.call("user.update", change.clone()).await;
+        let replacement = s.bot("old").await;
+        assert_eq!(ada.fails("user.update", change.clone()).await.status, 409);
+        assert_eq!(replacement.call("user.update", nothing()).await["user"]["status"], "");
+        replacement.call("user.update", json!({"handle":"other"})).await;
+        assert_eq!(ada.fails("user.update", change).await.status, 404);
+
+        let change = json!({"user":"builds", "handle":"working"});
+        ada.call("user.update", change.clone()).await;
+        let id = bot.id;
+        s.app
+            .store
+            .write(move |tx, _| {
+                store::set_handles(tx, &[(id, "working-2".into())])?;
+                store::set_handles(tx, &[(id, "working".into())])
+            })
+            .await
+            .unwrap();
+        assert_eq!(ada.fails("user.update", change).await.status, 404);
+        let change = json!({"user":"working", "handle":"worked"});
+        ada.call("user.update", change.clone()).await;
+        for role in ["member", "admin"] {
+            s.owner().call("user.set_role", json!({"user":ada.id, "role":role})).await;
+            assert_eq!(ada.fails("user.update", change.clone()).await.status, 404);
+        }
+        let change = json!({"user":"worked", "handle":"done"});
+        ada.call("user.update", change.clone()).await;
+        s.owner().call("user.deactivate", json!({"user":bot.id})).await;
+        s.owner().call("user.reactivate", json!({"user":bot.id})).await;
+        assert_eq!(ada.fails("user.update", change).await.status, 404);
+    }
+
+    #[tokio::test]
+    async fn a_bot_rename_before_upgrade_has_no_receipt() {
+        let s = TestServer::start().await;
+        let id = s.bot("prior").await.id;
+        let input = json!({"user":"prior", "handle":"current"});
+        s.owner().call("user.update", input.clone()).await;
+        // Reopen the previous schema with an existing user and a recorded action, but no receipt.
+        s.app
+            .store
+            .write(|tx, _| {
+                let back = match tx {
+                    Transaction::Postgres(_) => "DROP TABLE bot_renames; UPDATE moot_schema SET version = 2",
+                    Transaction::Sqlite(_) => "DROP TABLE bot_renames; PRAGMA user_version = 14",
+                };
+                Ok(tx.execute_batch(back)?)
+            })
+            .await
+            .unwrap();
+        let s = s.restart().await;
+        assert_eq!(s.owner().fails("user.update", input).await.status, 404);
+        let change = json!({"user":"current", "handle":"next"});
+        let done = s.owner().call("user.update", change.clone()).await;
+        assert_eq!(done["user"]["id"], id);
+        assert_eq!(s.owner().call("user.update", change).await, done);
     }
 
     /// The dialog sends the handle also when only the name is another one.

@@ -1,22 +1,26 @@
 //! Workspace alone can preview a change. Only Server can charge a session across workspaces.
-use moot_api::{ApiError, ErrorCode, Limit, Scope, Time};
+use moot_api::{ApiError, DeleteFile, DeleteMessage, Done, ErrorCode, Limit, Scope, Time};
 use moot_server::identity::Asks;
-use moot_server::store::{self, Transaction, lifecycle::Key};
+use moot_server::store::{
+    self, Transaction,
+    lifecycle::{self, Key, Membership},
+    upload_cleanup,
+};
 use moot_server::{
-    access, chat, history, input, invitations, preview,
+    access, attachments, chat, history, input, invitations, preview, removal,
     row::Row,
     workspace_tokens::{self, Target},
 };
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use super::{CallResult, Database, Principal};
+use super::{CallResult, Database, Principal, exact_id};
 use crate::server::unavailable;
 
 /// Never read from the public request. Names have already been replaced with ids.
 #[derive(Serialize, Deserialize, PartialEq)]
 pub struct Checked {
-    user: i64,
+    membership: Membership,
     token: Option<i64>,
     page: Option<Box<str>>,
     input: Value,
@@ -28,8 +32,9 @@ impl Checked {
     fn look(tx: &Transaction, asks: &Asks, row: &Row, fields: Value, now: Time) -> store::Result<Self> {
         let caller = asks.caller()?;
         let sure = fields.get("sure").and_then(Value::as_bool) == Some(true);
+        let membership = lifecycle::active_membership(tx, caller.id)?;
         let checked = |input, seen, revoking| Self {
-            user: caller.id,
+            membership,
             token: caller.token(),
             page: caller.page.clone(),
             input,
@@ -38,6 +43,16 @@ impl Checked {
         };
         let mut revoking = None;
         let found = match row.id {
+            "file.delete" => {
+                let input: DeleteFile = input::read(fields)?;
+                exact_id(input.file_id, attachments::gone)?;
+                attachments::ask_delete(tx, caller, input)?
+            }
+            "message.delete" => {
+                let input: DeleteMessage = input::read(fields)?;
+                exact_id(input.message_id, history::gone)?;
+                removal::ask_delete(tx, caller, input, now)?
+            }
             "token.revoke" => {
                 let (asked, target) = workspace_tokens::ask_revoke(tx, caller, input::read(fields)?, now)?;
                 revoking = Some(target);
@@ -60,11 +75,14 @@ impl Checked {
         Ok(checked(found.input, seen, revoking))
     }
 
-    /// Only confirmed revocations need another turn after Workspace charged the bearer.
+    /// Only confirmed revocations and file or message deletions need another turn after Workspace charged the bearer.
     pub(crate) fn bearer_commit(&self, op: &str) -> bool {
         self.token.is_some()
             && self.seen.is_some()
-            && matches!((op, self.revoking), ("invite.revoke", None) | ("token.revoke", Some(_)))
+            && matches!(
+                (op, self.revoking),
+                ("invite.revoke" | "file.delete" | "message.delete", None) | ("token.revoke", Some(_))
+            )
     }
 
     pub(super) fn prepare(
@@ -81,7 +99,7 @@ impl Checked {
         if checked.seen.is_some() || row.id == "message.edit" {
             if checked.token.is_some() {
                 db.0.charge_destroys(asks, now)?;
-                // Hand off only a confirmed revocation. Never arm cleanup on an unverified Call.
+                // Hand off only confirmed changes. Never arm cleanup on an unverified Call.
                 if checked.bearer_commit(row.id) {
                     return Ok(CallResult::Commit(checked));
                 }
@@ -108,7 +126,7 @@ impl Checked {
         let mut touch = None;
         let result = db.0.write(
             |tx, out| {
-                let asks = principal.identify(tx, key, self.page.as_deref(), now)?;
+                let asks = principal.recheck(tx, key, self.page.as_deref(), now)?;
                 if self.bearer_commit(row.id) {
                     touch = Some(asks.caller()?.clone());
                 }
@@ -122,6 +140,16 @@ impl Checked {
                 let actor = || asks.actor(row.id, row.noting().ok_or_else(unavailable)?, None);
                 let fields = self.input;
                 Ok(match row.id {
+                    "file.delete" | "message.delete" => {
+                        let actor = actor()?;
+                        let removed = if row.id == "file.delete" {
+                            vec![attachments::delete(tx, out, &input::read(fields)?, caller, actor, now)?]
+                        } else {
+                            removal::delete(tx, out, &input::read(fields)?, caller, actor, now)?
+                        };
+                        upload_cleanup::retire(tx, &removed, now)?;
+                        serde_json::to_value(Done {})?
+                    }
                     "token.revoke" => serde_json::to_value(workspace_tokens::revoke(
                         tx,
                         out,

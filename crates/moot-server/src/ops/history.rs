@@ -199,7 +199,7 @@ pub(super) fn there(tx: &Transaction, id: i64, me: i64) -> store::Result<Message
 }
 
 /// The same words for one that is somewhere else: nobody learns that there is one.
-pub(super) fn gone() -> ApiError {
+pub fn gone() -> ApiError {
     ApiError::new(ErrorCode::NotFound, "That message is gone.")
 }
 

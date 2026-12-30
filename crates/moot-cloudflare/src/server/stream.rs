@@ -196,7 +196,9 @@ impl Server {
         let (reader, login) = if let Some(bearer) = request.bearer() {
             (Reader::Bearer(secrets::hash(bearer)), None)
         } else {
-            let Some(me) = self.identify(&request, Clock.now())?.account else { return Ok(end(Close::SIGNED_OUT)) };
+            let Some(me) = Self::identify(&self.db, &request, Clock.now())?.account else {
+                return Ok(end(Close::SIGNED_OUT));
+            };
             let login = Login::Session { id: me.session()?.id, marker: secrets::rotation(&me.hash) };
             (Reader::Member(me.uid), Some(login))
         };
@@ -290,7 +292,7 @@ fn batch(key: Key, login: Login, page: Page) -> Result<Batch> {
 impl Database {
     /// A fresh upgrade or a version-checked hibernation attachment, never a message from a socket.
     pub fn stream(&self, binding: Function, input: &str, query: Option<String>) -> Promise {
-        let server = Server { db: self.0.clone(), binding, active: None, withdraw: None };
+        let server = Server::new(self.0.clone(), binding);
         let input = input.to_owned();
         future_to_promise(async move {
             let batch = async {

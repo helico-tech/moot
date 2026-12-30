@@ -16,6 +16,8 @@ mod people;
 mod push;
 mod reactions;
 mod tokens;
+pub mod upload_cleanup;
+pub mod uploads;
 mod worker_expiry;
 mod worker_limits;
 mod worker_row;
@@ -35,8 +37,8 @@ pub use channels::{
 };
 pub use events::{Frame, Live, Out, Page, Sent, events_after, list_events, newest_seq};
 pub use files::{
-    NewFile, add_file, all_named, attach, avatar_of, file_for, is_avatar, is_named, is_upload_of, loose_file,
-    remove_file, set_avatar,
+    NewFile, add_file, all_named, attach, avatar_of, check_upload_size, file_for, is_avatar, is_named, is_upload_of,
+    loose_file, remove_file, remove_loose_files, set_avatar,
 };
 pub use invites::{
     add_invite, count_use, find_invite, invite, invite_behind, open_invites, revoke_invite, revoke_open_invites,
@@ -55,6 +57,7 @@ pub use people::{
     is_last_owner, known_here, me, people, reactivate, set_handles, set_profile, set_role, uid_of, user,
     user_of_account, users,
 };
+pub(crate) use people::{bot_rename, find_user, forget_rename, no_user, remember_rename};
 pub use push::*;
 pub use reactions::{add_reaction, remove_reaction};
 pub use tokens::*;

@@ -881,6 +881,10 @@ not the product site in section 9. Use the same version, tag and release workflo
   secret prompts with no real values, licences and instructions. Include a versioned archive in the GitHub release and
   its digest in `SHA256SUMS`. Publish the same contents to `helico-tech/moot-cloudflare` with permission scoped to that
   repository. No hand edits there. A missing or mismatched package fails the release. A retry must not move a tag.
+- **Check the log settings in both copies.** Keep structured application logs on. In Wrangler’s `observability`, set
+  `logs.invocation_logs` and `traces.enabled` to `false` and `redact_query_string` to `true`. File keys and provider
+  callbacks use the query string. A webhook key is in the path. On the isolated candidate check the stored records,
+  including platform metadata, not just the text moot logged. The settings alone do not prove that the keys are absent.
 - **Before recording the release:** verify the archive, generated repository, button and `server.info` version.
   Publication never updates a user's installation. The copy made by the button is not assumed to follow upstream.
   Document the tested upgrade steps and schema compatibility in [hosting](hosting.md#5-cloudflare).

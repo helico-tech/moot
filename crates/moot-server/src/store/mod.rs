@@ -46,6 +46,7 @@ use std::time::{Duration, Instant};
 use backend::Backend;
 use moot_api::{ApiError, DID_NOT_WORK, DISK_FULL, ErrorCode, EventBody, Time};
 use people::id_in;
+pub(crate) use people::{bot_rename, find_user, forget_rename, no_user, remember_rename};
 use row::Row;
 use rusqlite::{Connection, OpenFlags, OptionalExtension, Result as QueryResult, TransactionBehavior};
 use tokio::sync::broadcast;
@@ -74,6 +75,7 @@ pub use channels::{
     remove_member, rename_workspace, set_notify, set_place, update_channel, workspace, workspace_name,
 };
 pub use events::{Frame, Live, Out, Page, Sent, events_after, list_events, newest_seq, start_over};
+pub(crate) use files::MAX_LOOSE_BYTES;
 pub use files::{
     NewFile, add_file, all_named, attach, avatar_of, file_for, is_avatar, is_named, is_upload_of, loose_file,
     remove_file, set_avatar,

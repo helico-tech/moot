@@ -1,4 +1,6 @@
-//! One writer scenario for native SQLite, PostgreSQL and local workerd. Not in distribution builds.
+//! Transaction scenarios for native storage and local workerd. Not in distribution builds.
+pub mod upload_metadata;
+
 use moot_api::{EventBody, Time, Workspace};
 
 use super::{Error, Out, Result, Sent, Transaction};

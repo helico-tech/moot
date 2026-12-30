@@ -9,6 +9,7 @@ pub use native::*;
 
 #[path = "ops/access.rs"]
 pub mod access;
+pub mod addresses;
 #[path = "ops/attachments.rs"]
 pub mod attachments;
 #[cfg(target_arch = "wasm32")]
@@ -18,6 +19,8 @@ pub mod chat;
 pub mod counts;
 #[path = "ops/directory.rs"]
 pub mod directory;
+#[path = "ops/download.rs"]
+pub mod download;
 #[path = "ops/history.rs"]
 pub mod history;
 pub mod identity;
@@ -32,6 +35,10 @@ pub mod invitations;
 pub mod mentions;
 #[path = "ops/preview.rs"]
 pub mod preview;
+#[path = "ops/profile.rs"]
+pub mod profile;
+#[path = "ops/removal.rs"]
+pub mod removal;
 #[path = "ops/row.rs"]
 pub mod row;
 pub mod secrets;
@@ -39,6 +46,8 @@ pub mod text;
 pub mod time;
 #[path = "ops/tokens.rs"]
 pub mod tokens;
+#[path = "ops/upload.rs"]
+pub mod upload;
 #[path = "ops/workspace_tokens.rs"]
 pub mod workspace_tokens;
 pub use text::{OURS, unseen};

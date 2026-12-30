@@ -376,8 +376,9 @@ stream with that `seq`. Nothing can fall between the two, as long as every list 
 - Upload first (`POST /api/v1/files`, 50 MB by default), then name the file ids in `message.send`. A program without a key at hand, such
   as `curl` in the shell of an agent, sends the bytes to an address that `file.upload` gives, and gets them from one of `file.download`. The
   addresses live in memory, for 10 minutes, and end with the session or the token that asked.
-  A file nobody attached within a day is removed; an avatar stays, and every member may read it. The
-  browser sends the size of a picture; the server never decodes one.
+  Each user, including a bot, may have up to [1 GB of unsent files](design/contract.md#7-files) per workspace.
+  Each copy counts. An unsent file expires after a day. Avatars do not count or expire, and every member may read them.
+  The browser sends the size of a picture; the server never decodes one.
 - Downloads are checked against the reader's channels. Only images, audio, video and PDF are
   shown in place; everything else, and every SVG, downloads. Every file has `nosniff` and a
   sandboxing CSP, and the pages of the web app have a CSP that allows only moot's own scripts.

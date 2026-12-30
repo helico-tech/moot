@@ -1,13 +1,12 @@
 use moot_api::{
-    ApiError, DeleteMessage, Done, EditMessage, EventBody, List, ListMessages, Message, MessagePage, OneMessage,
-    ReactToMessage, Role, SearchMessages, SendMessage, UserRef,
+    ApiError, DeleteMessage, Done, EditMessage, List, ListMessages, Message, MessagePage, OneMessage, ReactToMessage,
+    SearchMessages, SendMessage,
 };
 
 use super::Cx;
-use crate::auth::Caller;
-use crate::history::{self, Reaction, there};
-use crate::store::{self, Out, Sent, Transaction};
-use crate::{App, auth, push, text, time};
+use crate::history::{self, Reaction};
+use crate::store::{self, Out, Transaction};
+use crate::{App, auth, push, removal};
 
 pub async fn send(app: &App, cx: &Cx, input: SendMessage) -> Result<Message, ApiError> {
     let caller = cx.caller()?.clone();
@@ -40,60 +39,20 @@ pub async fn edit(app: &App, cx: &Cx, input: EditMessage) -> Result<Message, Api
     Ok(app.store.write(history::edit(cx.caller()?.id, input, app.clock.now())?).await?)
 }
 
-/// A message that somebody can delete.
-fn deletable(tx: &Transaction, id: i64, caller: &Caller) -> store::Result<Message> {
-    let message = there(tx, id, caller.id)?;
-    if message.user_id != caller.id && caller.role == Role::Member {
-        return Err(caller.refusal("Only an admin can do this, or the person who wrote it.").into());
-    }
-    Ok(message)
-}
-
 pub mod asks {
     use super::*;
-    use crate::ops::channel::called;
     use crate::ops::question::Asked;
 
     pub async fn delete(app: &App, cx: &Cx, input: DeleteMessage) -> Result<Asked, ApiError> {
         let (caller, now) = (cx.caller()?.clone(), app.clock.now());
-        let asked = app.store.read(move |tx| {
-            let message = deletable(tx, input.message_id, &caller)?;
-            let by = store::user(tx, &UserRef::Id(message.user_id))?.handle;
-            let (place, day) = (called(tx, message.channel_id)?, time::day(message.created_at, now));
-            let files = match message.files.len() {
-                0 => None,
-                1 => Some("1 file".into()),
-                n => Some(format!("{n} files")),
-            };
-            let line = format!("@{by} in {place}, {day}");
-            let lines = match (message.text.is_empty(), files) {
-                (true, files) => vec![format!("{line}: {}", files.unwrap_or_default())],
-                (false, None) => vec![format!("{line}: {}", text::quoted(&message.text))],
-                (false, Some(files)) => {
-                    vec![format!("{line}: {}", text::quoted(&message.text)), format!("and {files}")]
-                }
-            };
-            Asked::new(input, Some(lines))
-        });
-        Ok(asked.await?)
+        Ok(app.store.read(move |tx| removal::ask_delete(tx, &caller, input, now)).await?)
     }
 }
 
 pub async fn delete(app: &App, cx: &Cx, input: DeleteMessage, actor: store::Actor) -> Result<Done, ApiError> {
     let (caller, now) = (cx.caller()?.clone(), app.clock.now());
     let app = app.clone();
-    let delete = move |tx: &Transaction, out: &mut Out| {
-        let old = deletable(tx, input.message_id, &caller)?;
-        let files = store::delete_message(tx, old.id, now)?;
-        out.note(actor.on("message", old.id).of(old.user_id).in_channel(old.channel_id));
-        let message = store::message(tx, old.id)?;
-        out.events.push(Sent {
-            channel_id: Some(message.channel_id),
-            user_id: None,
-            body: EventBody::MessageDeleted { thread: store::thread_of(tx, &message)?, message },
-        });
-        Ok(files)
-    };
+    let delete = move |tx: &Transaction, out: &mut Out| removal::delete(tx, out, &input, &caller, actor, now);
     // Also when whoever asks is gone in between: the bytes do not stay behind.
     let to_the_end = auth::to_the_end(async move {
         let files = app.store.write(delete).await?;

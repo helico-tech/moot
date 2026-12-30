@@ -77,7 +77,7 @@ The most that one file can have.
 - **Accepted values:** Whole bytes from 1 to 18446744073709551615, or a whole number with decimal KB, MB or GB within that range.
 - **Default:** 50MB
 - **Example:** `max_upload = "100MB"`
-- **Rules:** Units ignore case and may follow a space. Allow enough local space for uploads in progress, even with remote storage. Empty flags and file values are errors. Blank variables count as unset. Restart serve to apply changes.
+- **Rules:** Units ignore case and may follow a space. Values above 1 GB still allow at most 1 GB per file. Each user can have up to 1 GB of unsent files per workspace. Allow enough local space for uploads in progress, even with remote storage. Empty flags and file values are errors. Blank variables count as unset. Restart serve to apply changes.
 
 ## Database
 

@@ -1,6 +1,6 @@
 use std::collections::HashSet;
 
-use moot_api::{File, Time};
+use moot_api::{ApiError, ErrorCode, File, Time};
 
 use super::channels::can_read;
 use super::{OptionalExtension, QueryResult, Result, Row, Transaction, bind::params};
@@ -54,8 +54,26 @@ fn file_of(r: &Row) -> QueryResult<File> {
     r.json(0).map(with_url)
 }
 
-/// Its bytes are in their place already.
+/// The most a workspace user can have waiting to be sent, even when several files share the same bytes.
+pub(crate) const MAX_LOOSE_BYTES: u64 = 1_000_000_000;
+
+/// The Worker also checks before writing to R2. Only the check inside `add_file` reserves the space.
+pub fn check_upload_size(tx: &Transaction, user_id: i64, size: u64) -> Result<()> {
+    let sql = format!(
+        "SELECT CAST(coalesce(sum(f.size), 0) AS BIGINT) FROM files f
+         WHERE f.user_id = ?1 AND f.message_id IS NULL AND NOT {AVATAR}"
+    );
+    let used: i64 = tx.prepare_cached(&sql)?.query_row([user_id], |r| r.get(0))?;
+    if (used as u64).saturating_add(size) > MAX_LOOSE_BYTES {
+        let text = "You can have up to 1 GB of unsent files here. Send or delete some files, then try again.";
+        return Err(ApiError::new(ErrorCode::TooLarge, text).into());
+    }
+    Ok(())
+}
+
+/// Its bytes are in their place already. Count in this write so two uploads cannot take the same space.
 pub fn add_file(tx: &Transaction, user_id: i64, file: &NewFile, now: Time) -> Result<File> {
+    check_upload_size(tx, user_id, file.size)?;
     let (width, height) = file.shown.unzip();
     let id: i64 = tx.query_row(
         "INSERT INTO files (user_id, name, type, size, sha256, width, height, created_at)
@@ -113,10 +131,10 @@ pub fn remove_file(tx: &Transaction, id: i64) -> Result<()> {
 /// An upload of this person that is on no message and is nobody's picture.
 pub fn loose_file(tx: &Transaction, id: i64, user_id: i64) -> Result<Option<File>> {
     let sql = format!(
-        "SELECT {} FROM files f WHERE id = ?1 AND user_id = ?2 AND message_id IS NULL AND NOT {AVATAR}",
+        "SELECT {} FROM files f WHERE id = CAST(?1 AS BIGINT) AND user_id = ?2 AND message_id IS NULL AND NOT {AVATAR}",
         file_column(tx)
     );
-    Ok(tx.prepare_cached(&sql)?.query_row([id, user_id], file_of).optional()?)
+    Ok(tx.prepare_cached(&sql)?.query_row(params![super::bind::comparison(id), user_id], file_of).optional()?)
 }
 
 /// Whether this person uploaded it and it is still there, on a message or not.
@@ -147,12 +165,10 @@ pub(super) fn remove_files_of(tx: &Transaction, message_id: i64) -> Result<Vec<S
 }
 
 /// How long an upload waits for its message: a day.
-#[cfg(not(target_arch = "wasm32"))]
-const LOOSE: i64 = 86_400_000;
+pub(super) const LOOSE: i64 = 86_400_000;
 
 /// What nobody sent. The same as above for their bytes.
-#[cfg(not(target_arch = "wasm32"))]
-pub(super) fn remove_loose_files(tx: &Transaction, now: Time) -> Result<Vec<String>> {
+pub fn remove_loose_files(tx: &Transaction, now: Time) -> Result<Vec<String>> {
     let sql = format!(
         "DELETE FROM files AS f WHERE message_id IS NULL AND created_at <= ?1 AND NOT {AVATAR} RETURNING sha256"
     );

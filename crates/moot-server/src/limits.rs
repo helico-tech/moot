@@ -9,6 +9,7 @@ use moot_api::{ApiError, ErrorCode, Limit};
 use tokio::sync::{OwnedSemaphorePermit, Semaphore};
 use tokio::time::{Instant, timeout};
 
+pub use crate::attachments::{DOWNLOADS, UPLOADS};
 use crate::auth::{self, Address, Asks, Caller, SignedIn};
 use crate::log::{Who, event};
 use crate::ops::Cx;
@@ -192,13 +193,6 @@ fn key_of(me: &SignedIn, session: fn(i64) -> Key, token: fn(i64) -> Key) -> Key 
     }
 }
 
-/// How many files one person uploads at once. An upload takes as long as its sender likes, and holds two of the files that the
-/// server may have open: a service of macOS has 256 of them.
-pub const UPLOADS: usize = 10;
-/// How many one person downloads at once. More than a browser asks for by itself: that is 6, or as many as there are pictures on
-/// the screen when a proxy speaks HTTP/2 with it.
-pub const DOWNLOADS: usize = 20;
-
 /// Who has how many files on their way right now, by their id in the workspace.
 #[derive(Debug, Default)]
 pub struct AtOnce(Mutex<HashMap<i64, Arc<Semaphore>>>);
@@ -224,8 +218,7 @@ impl AtOnce {
 fn too_many_at_once(user: i64, most: usize) -> ApiError {
     let limit = if most == UPLOADS { "uploads_at_once" } else { "downloads_at_once" };
     event::http::limited { limit, who: Who::User(user), behind_proxy: None }.log();
-    let message = format!("You have {most} files on their way already. Wait until one is there and try again.");
-    ApiError { retry_after: Some(10), ..ApiError::new(ErrorCode::RateLimited, message) }
+    crate::attachments::too_many_at_once(most)
 }
 
 /// `retry_after` is rounded up, so whoever waits that long gets through. The sentence is rounded up further: nobody counts

@@ -67,9 +67,27 @@ export class Streams {
     else this.publications.set(key.id, { key, count });
   }
 
-  async wakeAt(at) {
-    const storage = this.ctx.storage;
-    if ((await storage.getAlarm() ?? Infinity) > at) await storage.setAlarm(at);
+  // One alarm for directory repair and all readers. Only a completed alarm turn can
+  // remove the fallback. Preserve an earlier wake even on a manual or interrupted turn.
+  wakeAt(at, { arm, alarm, force, finish } = {}) {
+    return this.ctx.storage.transaction(async tx => {
+      const current = await tx.getAlarm();
+      const saved = await tx.get('repairAt');
+      const earlier = current != null && (alarm === undefined || current > alarm) ? current : Infinity;
+      // Before sockets were added an existing alarm had no separate directory marker.
+      const due = alarm !== undefined && (force || saved === undefined || (saved !== null && saved <= alarm));
+      let repair = saved;
+      if (arm !== undefined) repair = Math.min(arm, saved ?? Infinity);
+      if (due) repair = alarm + 60_000;
+      if (finish !== undefined) repair = finish;
+      const next = Math.min(at, repair ?? Infinity, finish === undefined ? earlier : Infinity);
+      if (next !== (current ?? Infinity)) {
+        if (next === Infinity) await tx.deleteAlarm();
+        else await tx.setAlarm(next);
+      }
+      if (repair !== saved) await tx.put('repairAt', repair);
+      return { earlier, repair, due };
+    });
   }
 
   // One read-only handoff per batch, even for a whole room. Never leave Server's gate waiting

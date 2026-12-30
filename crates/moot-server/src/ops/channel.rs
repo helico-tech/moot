@@ -7,9 +7,9 @@ use super::Cx;
 use crate::App;
 use crate::chat;
 pub use crate::chat::{can_write, named};
-pub use crate::membership::enter;
 use crate::membership::show_channel;
-use crate::store::{self, Transaction};
+pub use crate::membership::{called, enter};
+use crate::store;
 
 pub async fn create(app: &App, cx: &Cx, input: CreateChannel) -> Result<Channel, ApiError> {
     let me = cx.caller()?.id;
@@ -99,9 +99,4 @@ pub async fn mark_read(app: &App, cx: &Cx, input: MarkRead) -> Result<Membership
 pub async fn set_notify(app: &App, cx: &Cx, input: SetNotify) -> Result<Membership, ApiError> {
     let me = cx.caller()?.id;
     Ok(app.store.write(move |tx, out| chat::set_notify(tx, out, me, input)).await?)
-}
-
-/// What a line calls it. A direct message has no name.
-pub fn called(tx: &Transaction, channel_id: i64) -> store::Result<String> {
-    Ok(store::channel(tx, channel_id)?.name.map_or("a direct message".into(), |name| format!("#{name}")))
 }
