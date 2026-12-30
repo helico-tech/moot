@@ -95,6 +95,11 @@ export class CheckServer extends Server {
     }
     super(ctx, env, provider?.fetch, null); // keyMode installs the isolated transport sink.
     this.provider = provider;
+    const before = this.beforeSend;
+    this.beforeSend = async address => {
+      if (this.fault === 'push alarm') throw Error('private push failure');
+      return before(address);
+    };
     const storage = ctx.storage;
     const transaction = storage.transactionSync.bind(storage);
     storage.transactionSync = work => {
@@ -342,7 +347,7 @@ export class CheckServer extends Server {
       if (this.pushTime != null) Date.now = () => this.pushTime;
       expiry = this.db.server_expiry(true);
     } finally { Date.now = clock; }
-    const due = this.db.check_due(this.logEnv(), line => {
+    const due = this.db.due_diagnostics(this.logEnv(), line => {
       if (this.fault === 'count sink') throw Error('not-a-real-secret');
       this.counts.push(JSON.parse(line));
     });
@@ -505,14 +510,14 @@ export class CheckServer extends Server {
   }
   // Observe only transport admission, leaving ordinary HTTP dispatch and its clocks alone.
   keyMode(level) {
-    this.db.check_keys(() => ({ ...this.logEnv(), MOOT_LOG: level ?? this.reportLevel }), this.inspect);
+    this.db.observe_keys(() => ({ ...this.logEnv(), MOOT_LOG: level ?? this.reportLevel }), this.inspect);
   }
   inspect = record => {
     if (this.fault === 'individual sink') throw Error('not-a-real-secret');
     const line = JSON.parse(record);
     if (this.fault === 'reenter' && line.event === 'action.done') {
       this.rejected = false;
-      try { this.db.check_due(this.logEnv(), () => {}); } catch { this.rejected = true; }
+      try { this.db.due_diagnostics(this.logEnv(), () => {}); } catch { this.rejected = true; }
     }
     this.reports.push(line);
   };
@@ -520,12 +525,12 @@ export class CheckServer extends Server {
   recordLost(key, rows) {
     return turn(this.ctx, async () => {
       await this.armCleanup();
-      this.db.check_lost(key, rows, this.logEnv(), this.inspect);
+      this.db.record_lost(key, rows, this.logEnv(), this.inspect);
     });
   }
   async withActions(work) {
     if (!this.producers) return work(this.db);
-    const view = this.db.check_actions(this.logEnv(), this.inspect);
+    const view = this.db.with_actions(this.logEnv(), this.inspect);
     try { return await work(view); } finally { view.free(); }
   }
   reportMode(level, slow, http = false) { this.reportLevel = level; this.slow = slow; this.http = http; }
@@ -536,7 +541,7 @@ export class CheckServer extends Server {
       const original = Date.now;
       try {
         if (at != null) Date.now = () => at;
-        return this.db.check_http(observation, this.logEnv()) ?? true;
+        return this.db.record_http(observation, this.logEnv()) ?? true;
       } finally { Date.now = original; }
     });
   }
@@ -1196,47 +1201,17 @@ export class CheckServer extends Server {
   // The trusted network group and clock are fixture inputs, never HTTP headers.
   peer = '2001:db8::1';
   setPeer(address) { this.peer = address; }
-  incoming(workspace, hash, bytes, number) {
+  incoming(head, bytes) {
     if (this.fault === 'Server RPC') throw Error('private Server failure');
-    return turn(this.ctx, async () => {
-      await this.armCleanup();
-      const head = JSON.stringify({ workspace, hash, number, address: this.peer, now: this.pushNow(), run: this.deliveryRun() });
-      const before = async address => {
-        if (this.fault === 'push alarm') throw Error('private push failure');
-        const { key, looking } = await this.pushes.before(address);
-        return JSON.stringify([key, looking]);
-      };
-      try { return await this.db.incoming(head, bytes, this.sequence(), before); }
-      finally { await this.streams.flush(); }
-    });
+    return super.incoming(JSON.stringify({ ...JSON.parse(head), address: this.peer }), bytes);
   }
   addresses() {
     return JSON.stringify(this.ctx.storage.sql.exec('SELECT kind, hex(address) AS digest, full_at, charged_at FROM address_buckets ORDER BY address').toArray());
   }
-  mcpSite(number) {
-    return turn(this.ctx, async () => {
-      await this.armCleanup();
-      return this.db.mcp_site(this.peer, number, this.sequence());
-    });
-  }
-  async mcp(head, bytes, number) {
+  mcpSite(site, address, number) { return super.mcpSite(site, this.peer, number); }
+  mcp(head, bytes, number) {
     if (this.fault === 'Server RPC') throw Error('private Server failure');
-    let completed, pending, failed = false;
-    try {
-      const answer = await this.dispatch(null, undefined, async (send, schedule) => {
-        const arm = async access => {
-          try { await schedule(access); } catch (error) { failed = !access; throw error; }
-        };
-        const trusted = JSON.stringify({ ...JSON.parse(head), address: this.peer });
-        const reply = await this.db.mcp(this.site, trusted, bytes, number, send, arm);
-        if (typeof reply === 'string') { completed = reply; return; }
-        const [message, tool] = reply;
-        pending = tool;
-        return message;
-      });
-      if (failed) throw Error('Alarm unavailable');
-      return completed ?? pending.finish(answer);
-    } catch (error) { pending?.free(); throw error; }
+    return super.mcp(JSON.stringify({ ...JSON.parse(head), address: this.peer }), bytes, number);
   }
   usedToken(name) { return this.ctx.storage.sql.exec('SELECT last_used_at FROM tokens WHERE name = ? ORDER BY id LIMIT 1', name).one().last_used_at; }
   setClock(now) {

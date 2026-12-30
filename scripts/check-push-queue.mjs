@@ -2,14 +2,15 @@
 import assert from 'node:assert/strict';
 import { createECDH } from 'node:crypto';
 import { setTimeout as wait } from 'node:timers/promises';
+import { Miniflare } from 'miniflare';
 import { fixture } from './check-routing.mjs';
 
 const google = 'fcm.googleapis.com';
 const apple = 'web.push.apple.com';
 const browser = createECDH('prime256v1');
 browser.setPrivateKey(Buffer.alloc(32, 7));
-export const seed = (team, users = 1, count = 1, host = google) => team.browsers({ users, count, host,
-  p256dh: browser.getPublicKey().toString('base64url'), auth: Buffer.alloc(16, 9).toString('base64url') });
+const p256dh = browser.getPublicKey().toString('base64url'), auth = Buffer.alloc(16, 9).toString('base64url');
+export const seed = (team, users = 1, count = 1, host = google) => team.browsers({ users, count, host, p256dh, auth });
 
 const state = async server => JSON.parse(await server.pushState());
 const queue = async team => JSON.parse(await team.pushRows());
@@ -365,4 +366,126 @@ export async function pushQueue(run) {
     assert.equal((await queue(team(id))).rows.length, 0);
     console.log('PASS: automatic push alarms run to idle and preserve the directory repair deadline');
   });
+}
+
+// Only this isolated entry can call Fetch. The host below intercepts every subrequest.
+const intercepted = `
+  export { default, Fixture, CheckWorkspace } from './check.mjs';
+  import { CheckServer as Base } from './check.mjs';
+  export class CheckServer extends Base {
+    intercept() {
+      this.sent = [];
+      this.sendPush = async request => {
+        if (request.redirect !== 'manual') throw Error('Expected manual redirect');
+        try {
+          const response = await fetch(request);
+          response.body?.cancel().catch(() => {});
+          this.sent.push(response.body && !response.bodyUsed ? 'not discarded' : response.status);
+          return response.status;
+        } catch {
+          this.sent.push(request.signal.aborted ? 'aborted' : 'error');
+          throw Error('Fetch failed');
+        }
+      };
+    }
+  }`;
+
+export async function pushDeadline(config) {
+  const host = 'not-a-real-browser.push.services.mozilla.com';
+  const urls = [1, 2].map(id => `https://${host}/1/2/${id}`);
+  const logs = [], calls = [];
+  const markers = [host, 'synthetic message', p256dh, auth];
+  let phase, ignored, unexpected = 0;
+  const closing = Promise.withResolvers(), release = new AbortController();
+  const outboundService = { type: 'fetcher', async handler(request) {
+    const id = urls.indexOf(request.url) + 1;
+    const headers = request.headers;
+    const signed = headers.get('authorization')?.match(/^vapid t=([\w.-]+), k=([\w-]+)$/);
+    const body = Buffer.from(await request.arrayBuffer());
+    if (!id || request.method !== 'POST' || headers.get('content-encoding') !== 'aes128gcm' || headers.get('ttl') !== '43200' ||
+        headers.get('urgency') !== 'high' || !signed || body.length <= 100 || body.includes('synthetic')) {
+      unexpected++;
+      return new Response(null, { status: 403 });
+    }
+    markers.push(signed[1], signed[2]);
+    calls.push(id);
+    if (id === 1 && (phase === 'timeout' || phase === 'close')) {
+      if (phase === 'close') closing.resolve();
+      // Independent host watchdog: never depend on the Worker timer or on abort propagation to Node.
+      await wait(15_000, null, { signal: release.signal }).catch(() => {});
+      return new Response(null, { status: 504 });
+    }
+    if (phase === 'timeout') return Response.redirect('https://redirect.invalid/never', 307);
+    if (phase === 'slow') {
+      await wait(3500);
+      // A timely status must win even if the body never ends.
+      return new Response(new ReadableStream({
+        start(controller) { ignored = controller; controller.enqueue(new Uint8Array([1])); },
+        cancel() { ignored = null; },
+      }), { status: 201 });
+    }
+    return new Response(null, { status: 204 });
+  } };
+  const modules = { ...config.manifest.modules, 'deadline.mjs': { type: 'esm', contents: intercepted } };
+  const env = { ...config.env, MOOT_LOG: { type: 'text', value: 'debug' } };
+  const mf = new Miniflare({ host: '127.0.0.1', port: 0, cf: false, enableDevRegistry: false,
+    handleStructuredLogs: line => logs.push(line.message), workers: [{ dev: { outboundService },
+      config: { ...config, env, manifest: { mainModule: 'deadline.mjs', modules } } }] });
+  try {
+    const { server, call, create, team } = await fixture(mf);
+    await server.seed();
+    const boats = team((await create('boats')).id);
+    await seed(boats, 1, 2, host);
+    const now = Date.now() + 86_400_000;
+    await server.enablePush(now);
+    const send = async (name, at, answer) => {
+      phase = name;
+      assert.equal(await server.pushMessage('boats', name), 0);
+      await server.pushRun(at, answer);
+    };
+    // Prime the two independent histories with the existing synthetic receiver. Only the third timeout waits.
+    await send('first', now + 100, 'timeout');
+    await send('second', now + 200, 'timeout');
+    assert.equal((await state(server)).sent.length, 4);
+    await server.intercept();
+    const quiet = now + 300;
+    const start = performance.now();
+    await send('timeout', quiet);
+    const elapsed = Math.round(performance.now() - start);
+    assert.ok(elapsed >= 9900 && elapsed < 13000, `Stalled push took ${elapsed} ms`);
+    assert.deepEqual((await until(server, s => s.sent.length >= 2)).sent, [307, 'aborted']);
+    assert.deepEqual(calls.splice(0).sort(), [1, 2]);
+    const slow = performance.now();
+    await send('slow', quiet + 299_999);
+    const delayed = Math.round(performance.now() - slow);
+    assert.ok(delayed >= 3400 && delayed < 10_000, `Slow push took ${delayed} ms`);
+    assert.equal((await state(server)).sent.at(-1), 201);
+    assert.deepEqual(calls.splice(0), [2]);
+    assert.deepEqual((await queue(boats)).rows, []);
+    await send('resume', quiet + 300_000);
+    assert.deepEqual(calls.splice(0).sort(), [1, 2]);
+    console.log(`PASS: encrypted Fetch, manual redirect, timeout at ${elapsed} ms, success at ${delayed} ms and per-address rest`);
+
+    const member = { cookie: '__Host-moot_session=not-a-real-session-ben', origin: 'https://moot.example' };
+    await call('boats/push.unsubscribe', { endpoint: urls[1] }, member);
+    const began = performance.now();
+    const pending = send('close', quiet + 300_100);
+    await Promise.race([closing.promise, pending.then(() => assert.fail('Expected a pending Fetch'))]);
+    assert.deepEqual((await queue(boats)).rows, []); // consumed before Fetch
+    assert.equal(await server.pushMessage('boats', 'queued'), 0);
+    assert.equal((await queue(boats)).rows.length, 1);
+    assert.equal((await server.remove('boats'))[0], 200);
+    await pending;
+    assert.ok(performance.now() - began < 5000, 'Close must abort Fetch before its deadline');
+    assert.equal((await state(server)).sent.filter(s => s === 'aborted').length, 2);
+    await call('workspace.restore', { address: 'boats' });
+    assert.deepEqual((await queue(boats)).rows, []);
+    await server.pushRun(quiet + 300_200);
+    assert.deepEqual(calls, [1]);
+    assert.equal((await state(server)).running, 0);
+  } finally { release.abort(); ignored?.close(); await mf.dispose(); }
+  assert.equal(unexpected, 0);
+  assert.ok(logs.some(line => line.includes("op: 'workspace.create'")));
+  assert.ok(logs.every(line => markers.every(value => !line.includes(value))), 'Private push data reached logs');
+  console.log('PASS: closing cancels in-flight Fetch and queued pushes without replay after restore, no private data logged');
 }

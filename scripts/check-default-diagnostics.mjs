@@ -17,7 +17,7 @@ const modules = Object.fromEntries(['worker', 'push', 'memory', 'storage', 'r2',
   [`${name}.mjs`, { type: 'esm', contents: readFileSync(`../../crates/moot-cloudflare/${name}.mjs`, 'utf8') }]));
 modules['moot_cloudflare.js'] = { type: 'esm', contents: readFileSync('default-diagnostics/moot_cloudflare.js', 'utf8') };
 modules['moot_cloudflare_bg.wasm'] = { type: 'wasm', contents: readFileSync('default-diagnostics/moot_cloudflare_bg.wasm') };
-assert.ok(!/\b(mcp_begin|mcp_tools|incoming_begin|check_assets|end_test_session|check_provider)\(/.test(modules['moot_cloudflare.js'].contents));
+assert.ok(!/\b(mcp_tools|mcp_wire|check_assets|end_test_session|check_provider)\(/.test(modules['moot_cloudflare.js'].contents));
 const version = '00000000-0000-4000-8000-000000000001';
 const other = '00000000-0000-4000-8000-000000000002';
 const logs = [];
@@ -80,8 +80,8 @@ try {
   await call('server.info', {}, 503, {});
   await boot(version);
   assert.equal((await post('server.info', {}, 200, {})).headers.get('moot-deployment'), version);
-  for (const path of ['/mcp', '/first/mcp', '/first/hooks/not-a-real-hook']) {
-    assert.equal((await mf.dispatchFetch(site + path, { method: 'POST' })).status, 404);
+  for (const path of ['/mcp', '/first/mcp']) {
+    assert.equal((await mf.dispatchFetch(site + path, { method: 'POST', headers: { origin: 'https://elsewhere.example' } })).status, 403);
   }
   assert.equal((await mf.dispatchFetch(site + '/oidc/start')).status, 404);
   const account = await register();

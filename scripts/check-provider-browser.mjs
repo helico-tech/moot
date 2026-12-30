@@ -412,7 +412,7 @@ export async function providerBrowser(config, resourcePersistencePath) {
     const key = 'moot_not-a-real-hooks';
     const requester = await team.token(key, 'manage');
     const rpc = async (name, args, token = key) => {
-      const response = await mf.dispatchFetch(site + '/_admit/team/mcp', { method: 'POST', headers: {
+      const response = await mf.dispatchFetch(site + '/team/mcp', { method: 'POST', headers: {
         authorization: 'Bearer ' + token, 'content-type': 'application/json', accept: 'application/json, text/event-stream' },
         body: JSON.stringify({ jsonrpc: '2.0', method: 'tools/call', id: 1, params: { name, arguments: args } }) });
       assert.equal(response.status, 200);
@@ -451,7 +451,7 @@ export async function providerBrowser(config, resourcePersistencePath) {
     const posted = await incoming.poll();
     assert.ok(posted.post_url.startsWith(site + '/team/hooks/') && posted.secret === null);
     await server.enablePush(null, true); // Only the local synthetic receiver, with real presence.
-    const response = await mf.dispatchFetch(posted.post_url.replace(site, site + '/_incoming'), {
+    const response = await mf.dispatchFetch(posted.post_url, {
       method: 'POST', body: JSON.stringify({ text: 'Synthetic delivery' }) });
     assert.equal(response.status, 200);
     const sent = await question('webhook_create', outgoing);

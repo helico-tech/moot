@@ -4,7 +4,6 @@
 #[cfg(feature = "worker-checks")]
 mod check_provider;
 mod delivery;
-#[cfg(feature = "worker-checks")]
 mod mcp;
 mod push;
 // Compile just the page rules. The native router and embedded assets do not belong in Wasm.
@@ -97,6 +96,18 @@ impl RequestLog {
         if expires.fract() == 0.0 && expires <= 9_007_199_254_740_991.0 {
             self.request.temporary(log, slow, moot_api::Time(expires as i64));
         }
+    }
+
+    pub fn incoming(&mut self) {
+        self.request.incoming();
+    }
+
+    pub fn mcp(&mut self, workspace: bool) {
+        self.request.mcp(workspace);
+    }
+
+    pub fn tool(&mut self, op: &str) {
+        self.request.tool(op);
     }
 
     pub fn apart(&mut self, ms: f64) {

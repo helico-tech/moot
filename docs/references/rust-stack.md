@@ -508,9 +508,9 @@ and runs `ops::call`, as HTTP does.
 rmcp 3.17 needs Tokio even with default features off. Keep it native. `just test-cloudflare` compares the shared
 Rust in local workerd with the native client's two lists, instructions and unknown-tool errors, and with rmcp's
 result models for synthetic operation answers. It also sends HTTP probes to native rmcp over loopback, then checks
-both scopes in workerd. Only `worker-checks` builds the stateless adapter in `moot-cloudflare/src/mcp.rs`.
-One isolated wire fixture uses synthetic answers. A second check sends the same probes through the
-[Server and Workspace objects](worker.md#local-mcp). Neither MCP address is public on the Worker.
+both scopes in workerd. The Worker builds the stateless adapter in `moot-cloudflare/src/mcp.rs`.
+Only `worker-checks` includes the isolated wire fixture with synthetic answers. The same probes run on
+`/mcp` and `/{workspace}/mcp` through the [Server and Workspace objects](worker.md#local-mcp).
 A version in request `_meta` selects negotiated HTTP errors even when the version still uses the older result format.
 
 Keep the JSON-RPC request as bytes and the reply as a string through JavaScript. An id or operation argument

@@ -8,6 +8,7 @@ import {
 } from './r2.mjs';
 import { empty as isEmpty, open } from './storage.mjs';
 import { Streams } from './streams.mjs';
+import { incoming_hash, mcp_broken_body, mcp_origin, transport_unavailable } from './moot_cloudflare.js';
 import { RequestLog, ServerSettings, worker_settings, wrong_method, download_refusal, initSync, missing_download, nothing_here, page_policy, upload_refusal } from './moot_cloudflare.js';
 import wasm from './moot_cloudflare_bg.wasm';
 initSync({ module: wasm });
@@ -57,19 +58,23 @@ function decode(buffer) {
 
 // One deadline for the whole body, including acquisition of the app shell.
 // A fixed buffer avoids keeping an arbitrary number of tiny chunks alive.
-async function timedText(source) {
+async function timedBody(source, raw = false) {
   let timer, reader, ended = false;
   const read = async () => {
     const body = (await source())?.body;
-    if (!body) return '';
+    if (!body) return raw ? new Uint8Array() : '';
     if (ended) { body.cancel().catch(() => {}); return; }
     reader = body.getReader();
-    const bytes = new Uint8Array(limit);
+    const bytes = new Uint8Array(raw ? limit + 1 : limit);
     let used = 0;
     for (;;) {
       const { done, value } = await reader.read();
-      if (done) return decode(bytes.subarray(0, used));
-      if (value.byteLength > limit - used) return null;
+      if (done) return raw ? bytes.subarray(0, used) : decode(bytes.subarray(0, used));
+      if (value.byteLength > limit - used) {
+        if (!raw) return null;
+        bytes.set(value.subarray(0, bytes.length - used), used);
+        return bytes;
+      }
       bytes.set(value, used);
       used += value.byteLength;
       if (!value.byteLength) await new Promise(resolve => setTimeout(resolve, 0));
@@ -101,7 +106,7 @@ const pageHeaders = { 'x-content-type-options': 'nosniff', 'referrer-policy': 's
 async function filePage(env, site, policy, status, head) {
   try {
     if (!env.ASSETS) return;
-    const html = await withUploadBuffers(limit, () => timedText(() => appShell(env, site)));
+    const html = await withUploadBuffers(limit, () => timedBody(() => appShell(env, site)));
     if (!html?.trim() || html.includes('\0')) return;
     return new Response(head ? null : html, { status, headers: {
       'content-type': 'text/html; charset=utf-8', 'content-security-policy': policy,
@@ -121,16 +126,15 @@ export function settings(env) {
   return { site, max_upload };
 }
 
-async function route(request, env, log, url, match, number, cli) {
+async function route(request, env, log, match, number, cli) {
   const site = log.site;
-  if (!site) throw Error('Invalid Worker settings');
-  if (url.protocol !== 'https:' || url.origin !== site || !match) return [404];
+  if (!match) return [404];
   if (request.method !== 'POST') {
     const refusal = wrong_method(match[2], !!match[1]);
     return refusal ? unpack(refusal) : [404];
   }
   const began = Date.now();
-  const body = await withUploadBuffers(limit, () => timedText(() => request));
+  const body = await withUploadBuffers(limit, () => timedBody(() => request));
   log.apart(Date.now() - began);
   const get = name => request.headers.get(name);
   const message = JSON.stringify({ site, max_upload: log.max_upload, workspace: match[1], op: match[2],
@@ -142,6 +146,54 @@ async function route(request, env, log, url, match, number, cli) {
   const result = await withUploadBuffers(2 * ((body?.length ?? 0) + message.length),
     () => env.SERVER.getByName('server').request(message, undefined, number, cli));
   return unpack(result);
+}
+
+// Keep the full byte buffer (including the overflow marker) until the object call settles.
+// A partial body must never become an actionable JSON prefix.
+function withBytes(request, log, work) {
+  return withUploadBuffers(limit + 1, async () => {
+    const began = Date.now();
+    const bytes = await timedBody(() => request, true);
+    log.apart(Date.now() - began);
+    return work(bytes);
+  });
+}
+
+// Axum leaves malformed percent escapes literal, but rejects invalid UTF-8. Route by the
+// original workspace spelling. Only the digest of the decoded token crosses the binding.
+const capturePart = part => decodeURIComponent(part.replace(/%(?![0-9a-f]{2})/gi, '%25'));
+function incomingRequest(request, env, log, [, workspace, token]) {
+  let decoded;
+  try { capturePart(workspace); decoded = capturePart(token); } catch { /* Not a credential. */ }
+  const hash = decoded === undefined ? null : Array.from(incoming_hash(decoded));
+  const head = JSON.stringify({ site: log.site, workspace, hash, number: log.number, address: request.headers.get('cf-connecting-ip') });
+  return withBytes(request, log, bytes => withUploadBuffers(2 * head.length + (bytes?.buffer.byteLength ?? 0),
+    () => env.SERVER.getByName('server').incoming(head, bytes))).then(unpack);
+}
+
+async function mcpRequest(request, env, log, workspace, number) {
+  const get = name => request.headers.get(name);
+  const address = get('cf-connecting-ip');
+  const server = env.SERVER.getByName('server');
+  const refusal = mcp_origin(log.site, get('origin'), number);
+  if (refusal) return await server.mcpSite(log.site, address, number) ?? refusal;
+  return withBytes(request, log, bytes => {
+    if (!bytes) return mcp_broken_body(number);
+    const names = ['accept', 'content-type', 'mcp-method', 'mcp-name', 'mcp-protocol-version', 'mcp-session-id'];
+    const headers = Object.fromEntries(names.map(name => [name, get(name)]));
+    const head = JSON.stringify({ site: log.site, workspace, address, max_upload: log.max_upload,
+      method: request.method, authorization: get('authorization'), headers });
+    return withUploadBuffers(2 * head.length + bytes.buffer.byteLength, () => server.mcp(head, bytes, number));
+  });
+}
+
+function transportResponse(number, { status, kind, body }) {
+  const headers = new Headers({ ...pageHeaders, 'cache-control': 'no-store', 'x-request-id': number });
+  if (kind) headers.set('content-type', kind);
+  if (status === 405) headers.set('allow', 'POST');
+  if (status === 401) headers.set('www-authenticate', 'Bearer');
+  if (status === 429) headers.set('retry-after', String(JSON.parse(body).error.retry_after));
+  return new Response(new TextEncoder().encode(body), { status, headers });
 }
 
 // Only the protocol builds these requests. Neither browser headers nor a public RPC can supply a destination.
@@ -221,9 +273,11 @@ export default {
         (!match && (request.method === 'GET' || request.method === 'HEAD') && /^\/[^/]+\/files\//.test(url.pathname))) {
       return transfer(request, env, ctx, url, match).catch(() => failure(503, 'unavailable', didNotWork));
     }
-    const response = respond(request, env, url, match, ctx);
+    const mcp = /^\/(?:([a-zA-Z][^/]*)\/)?mcp$/.exec(url.pathname);
+    const hook = request.method === 'POST' && /^\/([^/]+)\/hooks\/([^/]+)$/.exec(url.pathname);
+    const response = respond(request, env, url, match, ctx, mcp, hook);
     // Keep this one bounded read and its admission alive across a client disconnect. Never redispatch.
-    if (match && request.method === 'POST') ctx?.waitUntil(response);
+    if (mcp || hook || (match && request.method === 'POST')) ctx?.waitUntil(response);
     return response;
   },
 };
@@ -237,27 +291,45 @@ function interrupted(creating) {
   return didNotWork;
 }
 
-async function respond(request, env, url, match, ctx) {
-  let log, number, response, error, temporary, context;
+async function respond(request, env, url, match, ctx, mcp, hook) {
+  let log, number, response, error, temporary, context, refusal;
   try {
     const bearer = /^bearer(?: |$)/i.test(request.headers.get('authorization') ?? '');
     const cli = request.headers.get('user-agent')?.startsWith('moot/');
     log = new RequestLog(env, match?.[2], !!match?.[1], request.method === 'POST', bearer, cli);
     number = log.number;
-    const [status, body, session, deployment, tie, extra, trusted] = number ? await route(request, env, log, url, match, number, cli)
-      : [500, { error: { code: 'internal', message: didNotWork } }];
-    response = answer(number, status, body, session, deployment, tie);
-    temporary = extra;
-    context = trusted;
-    if (status >= 400) error = body?.error;
+    if (mcp) log.mcp(!!mcp[1]);
+    if (hook) log.incoming();
+    if (!log.site) throw Error('Invalid Worker settings');
+    if (!number) {
+      error = { code: 'internal', message: didNotWork };
+      response = answer(null, 500, { error });
+    } else if (url.protocol !== 'https:' || url.origin !== log.site || ['api', 'files'].includes((mcp || hook)?.[1])) {
+      response = answer(number, 404);
+    } else if (mcp) {
+      const result = JSON.parse(await mcpRequest(request, env, log, mcp[1], number));
+      if (result.op) log.tool(result.op);
+      response = transportResponse(number, result);
+      refusal = result.refusal;
+    } else {
+      const [status, body, session, deployment, tie, extra, trusted] = hook
+        ? await incomingRequest(request, env, log, hook) : await route(request, env, log, match, number, cli);
+      response = hook && status === 200
+        ? new Response('ok', { headers: { 'content-type': 'text/plain', 'cache-control': 'no-store', 'x-request-id': number } })
+        : answer(number, status, body, session, deployment, tie);
+      temporary = extra;
+      context = trusted;
+      if (status >= 400) error = body?.error;
+    }
   } catch {
     error = { code: 'unavailable', message: interrupted(match?.[1] && match[2]) };
-    response = answer(number, 503, { error });
+    response = (mcp || hook) && number ? transportResponse(number, JSON.parse(transport_unavailable(number))) : answer(number, 503, { error });
   }
+  if (hook) for (const [name, value] of Object.entries(pageHeaders)) response.headers.set(name, value);
   // A private Server reply may raise this request's levels. Never forward it to the browser.
   try { if (temporary) log?.temporary?.(...temporary); } catch { /* Keep the configured levels. */ }
   try {
-    const args = [response.status, error?.code, error?.field];
+    const args = refusal ?? [response.status, error?.code, error?.field];
     const [line, observation] = context && log?.check_finish
       ? log.check_finish(...args, context) : [log?.finish(...args)];
     if (observation && ctx) ctx.waitUntil(observe(env, observation, line));
@@ -501,7 +573,7 @@ export class Server extends DurableObject {
     this.db = open(ctx.storage, 'server');
     this.pushes = new Pushes(this, turn);
     this.db.configure(configured, this.deployment);
-    if (keySink) this.db.check_keys(...keySink);
+    if (keySink) this.db.observe_keys(...keySink);
     this.streams = new Streams(ctx, this.db, () => this.sequence());
     // Only one deactivation or token revocation can be in flight under Server's gate. On a cold start,
     // resolve it before any reader, push check or new declaration can restore a word.
@@ -626,11 +698,15 @@ export class Server extends DurableObject {
     } catch { /* Leave the durable retry in place. */ }
   }
 
-  #check(message) {
-    const request = JSON.parse(message);
-    if (request.site !== this.site || this.ctx.id.toString() !== this.env.SERVER.idFromName('server').toString()) {
+  #checkSite(site) {
+    if (site !== this.site || this.ctx.id.toString() !== this.env.SERVER.idFromName('server').toString()) {
       throw Error('Wrong server');
     }
+  }
+
+  #check(message) {
+    const request = JSON.parse(message);
+    this.#checkSite(request.site);
     return request;
   }
 
@@ -675,14 +751,14 @@ export class Server extends DurableObject {
   httpProblem(observation) {
     return turn(this.ctx, async () => {
       try { await this.armCleanup(); } catch { return true; }
-      return this.db.check_http(observation, this.env) ?? true;
+      return this.db.record_http(observation, this.env) ?? true;
     });
   }
 
   recordLost(key, rows) {
     return turn(this.ctx, async () => {
       await this.armCleanup();
-      this.db.check_lost(key, rows, this.env, publish);
+      this.db.record_lost(key, rows, this.env, publish);
     });
   }
 
@@ -713,19 +789,23 @@ export class Server extends DurableObject {
       }
       this.finishDeparture(source, phase);
     };
-    let wake;
+    let wake, failedRepair;
     const arm = async access => {
       if (access) wake ??= await this.arm(true);
-      else await this.arm();
+      else {
+        try { await this.arm(); }
+        catch (error) { failedRepair = true; throw error; }
+      }
     };
     try {
       if (prepare) {
-        message = await prepare(send, arm);
+        message = await prepare(send);
         if (!message) return '';
       }
       const request = this.#check(message);
       if (this.#cold || this.db.needs_access_alarm(request.op)) await arm(true);
       const reply = await dispatch(send, active, withdraw, arm, message, request.op);
+      if (request.mcp_number && failedRepair) throw Error('Alarm unavailable');
       if (request.op !== 'server.info') return reply;
       // Receipt from the object that committed the configuration, not the ingress version.
       const fields = JSON.parse(reply);
@@ -740,7 +820,45 @@ export class Server extends DurableObject {
     }
   };
 
-  // Private MCP resolves the tool inside this same turn. It never inherits HTTP context.
+  incoming(head, bytes) {
+    const { workspace, hash, address, number } = this.#check(head);
+    return turn(this.ctx, async () => {
+      await this.armCleanup();
+      const send = this.sequence();
+      if (this.departure) await this.recoverDeparture(send);
+      const message = JSON.stringify({ workspace, hash, address, number, now: this.pushNow(), run: this.deliveryRun?.() });
+      try { return await this.db.incoming(message, bytes, send, this.pushes.enabled ? this.beforeSend : undefined); }
+      finally { await this.streams.flush(); }
+    });
+  }
+
+  mcpSite(site, address, number) {
+    this.#checkSite(site);
+    return turn(this.ctx, async () => {
+      await this.armCleanup();
+      return this.db.mcp_site(address, number, this.sequence());
+    });
+  }
+
+  async mcp(head, bytes, number) {
+    const { site, ...fields } = this.#check(head);
+    let completed, pending;
+    try {
+      const answer = await this.dispatch(null, undefined, async send => {
+        const reply = await this.db.mcp(site, JSON.stringify(fields), bytes, number, send);
+        if (typeof reply === 'string') { completed = reply; return; }
+        const [message, tool] = reply;
+        pending = tool;
+        return message;
+      });
+      if (completed) return completed;
+      const tool = pending;
+      pending = undefined; // finish consumes the invocation, even on a malformed receipt.
+      return tool.finish(answer);
+    } finally { pending?.free(); }
+  }
+
+  // MCP resolves the tool inside this same turn. It never inherits HTTP context.
   dispatch = async (message, body, prepare, number, cli) => {
     const received = Date.now();
     let uploadCookie, read;
@@ -931,13 +1049,13 @@ export class Server extends DurableObject {
   drain() {
     const expiry = this.db.server_expiry(true);
     let due;
-    try { due = this.db.check_due(this.env, publish); }
+    try { due = this.db.due_diagnostics(this.env, publish); }
     catch { due = Date.now() + minute; } // A failed observation cannot postpone an earlier expiry.
     return due == null ? expiry : Math.min(expiry ?? Infinity, due);
   }
 
   async repairDirectory(deadline) {
-    const view = this.db.check_actions(this.env, publish);
+    const view = this.db.with_actions(this.env, publish);
     try { return await view.repair(this.sequence(deadline), deadline); }
     finally { view.free(); }
   }
@@ -1303,7 +1421,7 @@ export class Workspace extends DurableObject {
       const verified = key.id !== 0 && (command.Call || command.Join) && this.db.event_guard(message);
       const changing = key.id !== 0 && (creating || command.Advance || command.Reconcile || command.Create || command.UndoToken || command.Commit ||
         directory || command.Stage || command.Discarded || command.Call?.staged || command.Send ||
-        command.Push?.Message || command.Post?.looking || (verified && !unsubscribe));
+        command.Push?.Message || (command.Post && command.Post.notification !== 'Failed') || (verified && !unsubscribe));
       // An ordered unsubscribe must not await after the fence. Other initial calls
       // prearm after identifying the caller in Rust, without a second charge.
       const writing = changing || command.Directory || (verified && unsubscribe);
@@ -1312,7 +1430,7 @@ export class Workspace extends DurableObject {
         catch (error) {
           if (!command.Post) throw error;
           // Record the failed prearm without permitting the post to commit.
-          command.Post.looking = null;
+          command.Post.notification = 'Failed';
           message = JSON.stringify([key, command]);
         }
       }

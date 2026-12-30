@@ -237,7 +237,9 @@ workspace.list_actions(): Query, Admin, manage, same, ListActions => Page<Action
 ```
 
 **`server.set_log`** gives each part the louder one of the setting and the wish. So nobody, also not a stolen token, can make the log silent with it. `slow` works in the same way: the smaller one counts. `for` is 15 minutes if not said, at most a day. A second call starts the time again. A restart or `moot server set-log` without arguments ends it. With `http=debug` there is one line per request, including the operation and how long it took, but not who asked.
-**It always works.** It leaves a line and an action, but on a full disk the action cannot be written, and just then one needs it. So here, and only here, the action is written when it can be, and the line says that it is missing.
+**On native it always works.** It leaves a line and an action, but on a full disk the action cannot be written, and just then one needs it. So here, and only here, the action is written when it can be, and the line says that it is missing.
+
+**On Cloudflare** the Server must save both the change and its action or refuse the call, even when storage is full. A change kept only in memory could end on eviction. If a request ends before a trusted Server reply, the entry uses the configured level, not a temporary change.
 
 **`server.list_problems`** has its own memory and does not depend on the level. One entry for the same event with the same key: first time, last time, count, the last line, and the last 20 numbers of requests. At most 50 entries for each event. So a full disk with a thousand failed writes is one entry, and it cannot push out the line that says why.
 
@@ -400,6 +402,8 @@ They have the number of the request, which is enough to follow one failure. A pe
 `debug` still says how much goes on and when. In a team of two that says a lot, so the page and the help of `set-log` say it: "With http=debug the log says what is asked and when, and not by whom."
 
 **IP addresses** are in two events only: `auth.guessing`, after 20 wrong keys from one address in ten minutes, and `http.limited`, when the limit counted by address. Not for somebody who mistypes once, not beside a person, and not in the access log. An IPv6 address is cut to its /64, and written as one. No setting: a switch for it would be one more thing to explain. They go with the log, after three months at most.
+
+[On Cloudflare](../adr/0020-worker-host-differences.md) only the first warning may show the grouped address. Count repeats by a bounded, pseudonymous digest. Do not log the digest or save an address to print later. A delayed `auth.guessing` summary keeps the last `tries`, `count` and `since`. Omit the address from delayed `http.limited` summaries too. Do not combine addresses when the store is full.
 What stands there is what the proxy in front said. Release 8 says that it must overwrite `X-Forwarded-For`.
 
 **Four locks:**
