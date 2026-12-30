@@ -210,8 +210,25 @@ fn busy(kv: &Function, key: &Key, now: Time, mut ids: impl Iterator<Item = i64>)
     }))
 }
 
-/// Neither warning depends on per-run delivery totals, browser subscriptions or the backlog.
-pub(crate) fn warning(tx: &Transaction, key: &Key, kv: &Function, now: Time) -> store::Result<bool> {
+/// Keep known positives even if another observation failed.
+pub(crate) fn warning(
+    tx: &Transaction,
+    key: &Key,
+    kv: &Function,
+    now: Time,
+    down: store::push_queue::Down,
+) -> store::Result<bool> {
+    let hooks = webhook_warning(tx, key, kv, now);
+    if matches!(hooks, Ok(true)) {
+        return Ok(true);
+    }
+    if store::push_queue::affected(tx, down)? {
+        return Ok(true);
+    }
+    hooks
+}
+
+fn webhook_warning(tx: &Transaction, key: &Key, kv: &Function, now: Time) -> store::Result<bool> {
     let hooks = store::webhook_warnings(tx)?;
     if hooks.iter().any(|(_, failing)| *failing) {
         return Ok(true);
@@ -249,7 +266,14 @@ impl PushTotals {
     pub fn measured(run: &store::LogRun, measure: &Function) -> Result<Self, ApiError> {
         let raw = measure.call1(&JsValue::UNDEFINED, &"pushes".into()).map_err(|_| unavailable())?;
         let saved = if raw.is_undefined() { None } else { Some(raw.as_string().ok_or_else(unavailable)?) };
-        Self::read(run, saved).ok_or_else(unavailable)
+        let totals = Self::read(run, saved).ok_or_else(unavailable)?;
+        for service in totals.services.keys() {
+            if service != "none" && !push_protocol::SERVICES.iter().any(|name| name.trim_start_matches('.') == service)
+            {
+                return Err(unavailable());
+            }
+        }
+        Ok(totals)
     }
 
     /// Account warnings and server.check must intersect these with live subscriptions.
@@ -548,10 +572,6 @@ impl Health {
         }
         let mut pushes = Vec::new();
         for (service, counts) in totals {
-            if service != "none" && !push_protocol::SERVICES.iter().any(|name| name.trim_start_matches('.') == service)
-            {
-                return Err(unavailable());
-            }
             let browsers = self.0.browsers.get(&service).map_or(0, |seen| seen.len() as u64);
             let skipped = [
                 ("deleted", counts.deleted),

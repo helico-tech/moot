@@ -207,9 +207,9 @@ pub enum Command {
     },
     Mine {
         uid: Uid,
-        warning: bool,
+        warning: Option<store::push_queue::Down>,
     },
-    WebhookWarning,
+    DeliveryWarning(store::push_queue::Down),
     HandleOfBot {
         uid: Uid,
         handle: String,
@@ -714,12 +714,12 @@ impl Database {
             )?),
             Command::Mine { uid, warning } => json(db.read(|tx| {
                 lifecycle::gate(tx, &key, false)?;
-                let warning = if warning { crate::delivery::warning(tx, &key, counts, now).ok() } else { None };
+                let warning = warning.and_then(|down| crate::delivery::warning(tx, &key, counts, now, down).ok());
                 Ok((membership::mine(tx, &uid, key.id, key.address)?, warning))
             })?),
-            Command::WebhookWarning => json(db.read(|tx| {
+            Command::DeliveryWarning(down) => json(db.read(|tx| {
                 lifecycle::gate(tx, &key, false)?;
-                crate::delivery::warning(tx, &key, counts, now)
+                crate::delivery::warning(tx, &key, counts, now, down)
             })?),
             Command::HandleOfBot { uid, handle } => json(db.read(|tx| {
                 lifecycle::gate(tx, &key, false)?;

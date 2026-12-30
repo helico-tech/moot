@@ -400,7 +400,7 @@ impl Server {
         self.signed_in(account.id, "passkey");
         self.sync(&pending).await?;
         let (workspace, _): (Option<MyWorkspace>, Option<bool>) =
-            self.call(&pending.key, Command::Mine { uid, warning: false }).await?;
+            self.call(&pending.key, Command::Mine { uid, warning: None }).await?;
         let workspace = workspace.ok_or_else(unavailable)?;
         json(SetupDone { account, workspace })
     }

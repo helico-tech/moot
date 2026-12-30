@@ -159,6 +159,16 @@ export class CheckServer extends Server {
       }
       return answer;
     };
+    const counts = this.warningCounts;
+    this.warningCounts = what => {
+      if (what === 'pushes' && this.diagnosticFailure === 'push counts') throw Error('not-a-real-secret');
+      if (what === 'pushes' && this.diagnosticFailure === 'unknown service') {
+        const totals = JSON.parse(counts(what));
+        totals.services = { unknown: totals.services['fcm.googleapis.com'] };
+        return JSON.stringify(totals);
+      }
+      return counts(what);
+    };
     const sequence = this.sequence;
     this.sequence = deadline => {
       const send = sequence(deadline);
@@ -1023,13 +1033,12 @@ export class CheckServer extends Server {
     const result = await gated(async () => {
       const admitted = this.clock?.[1] ?? Date.now();
       return this.requestTurn(message, (send, active, withdraw, arm) => {
-        let measure = JSON.parse(message).op === 'account.show' ? this.providerCounts : undefined;
+        let measure = JSON.parse(message).op === 'account.show' ? this.warningCounts : undefined;
         if (health) {
           this.health = health;
           measure = what => {
             if (what === 'connected') return this.streams.readers().length;
-            if (what === 'provider') return this.providerCounts(what);
-            if (what === 'pushes') return this.ctx.storage.kv.get('push-totals');
+            if (what === 'pushes' || what === 'provider') return this.warningCounts(what);
             health.measured++;
             if (this.fault === 'size') throw Error('not-a-real-secret');
             if (this.fault === 'fraction') return 1.5;

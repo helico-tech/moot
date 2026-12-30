@@ -117,12 +117,12 @@ export async function serverCheck(run) {
       assert.equal(other.server_wrong, !!what);
       assert.deepEqual(other.workspaces, []);
       assert.doesNotMatch(JSON.stringify(other), /private-team|hooks\.example|webhook|not-a-real/);
-      assert.equal(await server.lastLookup(), '1:WebhookWarning');
+      assert.equal(await server.lastLookup(), '1:DeliveryWarning');
       assert.ok(!Object.hasOwn(await poll(member), 'server_wrong'));
       assert.equal(await server.lastLookup(), undefined);
       assert.deepEqual(await state(server), before); // No R2 listing or database measurements.
     }
-    await server.faultAt('before WebhookWarning');
+    await server.faultAt('before DeliveryWarning');
     assert.ok(!Object.hasOwn(await poll(outside), 'server_wrong'));
     await server.faultAt(null);
     await ws.webhookWarning(0, null);

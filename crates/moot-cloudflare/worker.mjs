@@ -658,7 +658,7 @@ export class Server extends DurableObject {
       return result.reply;
     } catch (error) {
       // A transport failure may have happened after commit, except on the private warning read.
-      if (command !== 'WebhookWarning') this.streams.changed.add(id);
+      if (!command.DeliveryWarning) this.streams.changed.add(id);
       throw error;
     }
   };
@@ -736,6 +736,8 @@ export class Server extends DurableObject {
     this.#checkSite(request.site);
     return request;
   }
+
+  warningCounts = what => what === 'pushes' ? this.ctx.storage.kv.get('push-totals') : this.providerCounts(what);
 
   providerCounts = (_, value) => {
     if (value === undefined) return this.ctx.storage.kv.get('providerCounts');
@@ -926,12 +928,11 @@ export class Server extends DurableObject {
         const defer = cookie => { uploadCookie = cookie; };
         const bindings = number && this.diagnosticBindings();
         if (!bindings) return this.db.request(message, send, active, before, withdraw, arm, defer);
-        let measure = op === 'account.show' ? this.providerCounts : undefined;
+        let measure = op === 'account.show' ? this.warningCounts : undefined;
         if (op === 'server.check') {
           measure = what => {
             if (what === 'connected') return this.streams.readers().length;
-            if (what === 'pushes') return this.ctx.storage.kv.get('push-totals');
-            if (what === 'provider') return this.providerCounts(what);
+            if (what === 'pushes' || what === 'provider') return this.warningCounts(what);
             return this.ctx.storage.sql.databaseSize;
           };
           // A read may outlive the gate. Only the raw RPC, never a stream or repair update, can outlive it.
@@ -1549,7 +1550,7 @@ export class Workspace extends DurableObject {
       try { [reply, signal] = await this.db.receive(message, this.tokenCalls, this.webhookCounts, BigInt(this.now()), prearm, measure, wait, this.reportWebhook); }
       finally { [count, check] = this.db.take_changes(); }
       // A non-member warning read never schedules work, even after eviction.
-      if (command === 'WebhookWarning') return { reply };
+      if (command.DeliveryWarning) return { reply };
       const recheck = check || Object.hasOwn(command, 'Advance');
       const result = JSON.parse(reply);
       if (command === 'Probe' && result.Ok === false) this.#reservation = { key: JSON.stringify(key), order };

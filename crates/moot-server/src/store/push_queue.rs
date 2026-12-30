@@ -194,6 +194,26 @@ pub fn browsers(tx: &Transaction, key: &Key, needed: Needed) -> Result<Browsers>
     if needed.iter().any(|&n| n > 3) {
         return Err(Error::Value);
     }
+    scan_browsers(tx, |i, endpoint| {
+        if seen[i].len() < needed[i] {
+            seen[i].insert(secrets::hash(endpoint));
+        }
+        seen.iter().zip(needed).all(|(ids, limit)| ids.len() >= limit)
+    })?;
+    Ok(seen)
+}
+
+pub type Down = [bool; SERVICES.len()];
+
+/// The admin poll needs only one match. An incomplete scan cannot give an all-clear.
+pub fn affected(tx: &Transaction, down: Down) -> Result<bool> {
+    if !down.contains(&true) {
+        return Ok(false);
+    }
+    scan_browsers(tx, |i, _| down[i])
+}
+
+fn scan_browsers(tx: &Transaction, mut stop: impl FnMut(usize, &str) -> bool) -> Result<bool> {
     // Off subscriptions count towards the read budget too. Read one extra id to
     // distinguish an exact fit from a partial census, which proves nothing.
     let mut statement = tx.prepare_cached(
@@ -204,19 +224,16 @@ pub fn browsers(tx: &Transaction, key: &Key, needed: Needed) -> Result<Browsers>
         let sentinel = page * PAGE == DIAGNOSTIC_ROWS;
         let mut rows = statement.query([after, if sentinel { 1 } else { PAGE as i64 }])?;
         for _ in 0..PAGE {
-            let Some(row) = rows.next()? else { return Ok(seen) };
+            let Some(row) = rows.next()? else { return Ok(false) };
             if sentinel {
                 return Err(Error::Value);
             }
             after = row.get(0)?;
             let Some(endpoint) = row.optional_text(1)? else { continue };
             if let Some(i) = service(&endpoint)
-                && seen[i].len() < needed[i]
+                && stop(i, &endpoint)
             {
-                seen[i].insert(secrets::hash(&endpoint));
-                if seen.iter().zip(needed).all(|(ids, limit)| ids.len() >= limit) {
-                    return Ok(seen);
-                }
+                return Ok(true);
             }
         }
     }

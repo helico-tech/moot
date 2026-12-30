@@ -475,6 +475,59 @@ async function pushOutage(run) {
   }, 'push-window');
 }
 
+async function pushWarning(_, mf) {
+  const { server, call, team, create } = await fixture(mf);
+  const first = Date.now() + 86_400_000;
+  await server.seed();
+  await server.healthMode();
+  await server.enablePush(first - 100);
+  const other = team((await create('other')).id), boats = team((await create('boats')).id);
+  await seed(other, 16, 16, 'web.push.apple.com');
+  await seed(boats, 1, 3);
+  await server.pushMessage('boats', 'one');
+  await server.pushRun(first, 503);
+  await other.measurePushReads();
+  await boats.measurePushReads();
+  const poll = who => call('account.show', {}, who && { origin: site, cookie: `__Host-moot_session=not-a-real-session-${who}` });
+  assert.equal((await poll()).server_wrong, false);
+  assert.deepEqual([await other.pushDiagnosticRows(), await boats.pushDiagnosticRows()], [0, 0], 'no healthy census');
+  await server.pushRun(first + 600_000);
+  assert.equal((await poll()).server_wrong, true, 'admin sees the push warning in Mine');
+  assert.equal(await server.lastLookup(), '2:Mine');
+  assert.deepEqual([await other.pushDiagnosticRows(), await boats.pushDiagnosticRows()], [256, 3]);
+  const outside = await poll('cal');
+  assert.equal(outside.server_wrong, true);
+  assert.deepEqual(outside.workspaces, []);
+  assert.doesNotMatch(JSON.stringify(outside), /boats|other|push|googleapis|apple/);
+  assert.equal(await server.lastLookup(), '2:DeliveryWarning');
+  assert.ok(!Object.hasOwn(await poll('ben'), 'server_wrong'));
+  assert.equal(await server.lastLookup(), undefined);
+  for (const failure of ['push counts', 'unknown service']) {
+    await server.diagnosticFault(failure);
+    assert.ok(!Object.hasOwn(await poll(), 'server_wrong'), failure);
+  }
+  await server.diagnosticFault(null);
+  await boats.changePush('off');
+  assert.equal((await poll()).server_wrong, false, 'no active browser on the down service');
+  await seed(other, 1, 1, 'other.push.apple.com');
+  assert.ok(!Object.hasOwn(await poll(), 'server_wrong'), 'truncated scan is not an all-clear');
+  assert.ok(!Object.hasOwn(await poll('cal'), 'server_wrong'));
+  await boats.changePush('renew');
+  await seed(boats, 16, 16, 'web.push.apple.com');
+  await boats.measurePushReads();
+  assert.equal((await poll()).server_wrong, true, 'known positive after a truncated workspace');
+  assert.equal((await poll('cal')).server_wrong, true);
+  assert.equal(await boats.pushDiagnosticRows(), 64, 'stop at the first positive, even on a large workspace');
+  await boats.changeHook('disable');
+  await boats.seedReader(1);
+  await boats.webhookWarning(0, null);
+  assert.equal((await poll()).server_wrong, true, 'missing hook counts cannot hide a known push warning');
+  await boats.webhookWarning(1, null);
+  await server.diagnosticFault('push counts');
+  assert.equal((await poll('cal')).server_wrong, true, 'missing push counts cannot hide a known hook warning');
+  console.log('PASS: bounded admin push warning inside and outside memberships; no healthy scan, details or false all-clear');
+}
+
 async function pushLate(_, mf) {
   const { server, call, team, create } = await fixture(mf);
   const first = Date.now() + 86_400_000, due = first + 600_000;
@@ -660,6 +713,7 @@ async function webhookReports(_, mf) {
 }
 
 export async function incoming(run) {
+  await run(pushWarning, 'push-warning');
   await run(pushLate, 'push-late');
   await pushCensus(run);
   await run(pushBudget, 'push-budget');

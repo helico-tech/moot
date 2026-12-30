@@ -605,7 +605,7 @@ impl Server {
         })?;
         let mut warning = if me.server_admin && shown.account.server_admin { self.account_warning() } else { None };
         for key in &keys {
-            let command = Command::Mine { uid: me.uid, warning: warning.as_ref().is_some_and(check::Warning::needed) };
+            let command = Command::Mine { uid: me.uid, warning: warning.as_ref().and_then(check::Warning::needed) };
             let (mine, wrong): (Option<MyWorkspace>, Option<bool>) = self.call(key, command).await?;
             shown.workspaces.extend(mine);
             if let Some(warning) = &mut warning {
