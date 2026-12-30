@@ -17,3 +17,5 @@ Blocked by: 07, 08, 13, 14, 15, 16
 ## Question
 
 Which existing operations and events can grow compatibly and which need new rows? Set inputs, outputs, errors, repeat behaviour, rights, author and channel checks and event audiences. Walk the same send, update, read, submit and delete examples through web, HTTP, CLI and MCP. Decide what existing incoming and outgoing webhooks support and what remains unchanged.
+
+For the [native JSON document](06-technology.md), specify how the generated CLI accepts nested objects without changing ordinary text arguments. Today [the argument generator](../../../crates/moot/src/args.rs) skips objects and arrays of objects. Check a nested example against the generated CLI, MCP schema and web types.
