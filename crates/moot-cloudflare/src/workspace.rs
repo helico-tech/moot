@@ -1,5 +1,5 @@
 //! Private messages from Server. A browser never gets to supply a principal, object id or command.
-use moot_api::{ApiError, May, OneChat, Scope, Time};
+use moot_api::{ApiError, Limit, May, OneChat, Scope, Time};
 use moot_server::identity::{self, Asks, Caller};
 use moot_server::membership::{self, Person};
 use moot_server::store::{
@@ -53,8 +53,23 @@ pub enum Command {
     Forget,
 }
 
+/// Ordinary session reads are charged by Server. A bearer, a local allowance or an action can leave work here.
+#[wasm_bindgen]
+pub fn workspace_charges(op: &str, bearer: bool) -> bool {
+    bearer
+        || row::find(op).is_some_and(|row| row.limit != Limit::Others || row.on_top.is_some() || row.noting().is_some())
+}
+
 #[wasm_bindgen]
 impl Database {
+    /// One contributor to the Workspace alarm. Return an absolute UTC deadline or no work.
+    pub fn workspace_expiry(&self, cleanup: bool) -> Result<Option<f64>, JsValue> {
+        self.0
+            .workspace_expiry(Clock.now(), cleanup)
+            .map(|next| next.map(|at| at.0 as f64))
+            .map_err(|_| JsValue::UNDEFINED)
+    }
+
     /// A typed reply or a redacted error. Never let a driver exception cross the binding.
     pub fn receive(&self, message: &str, push: Option<Vec<u8>>) -> Result<String, JsError> {
         let result = serde_json::from_str(message)

@@ -551,3 +551,95 @@ export async function routing(run) {
     console.log('PASS: an empty database is not permission to remove any files or release the address');
   });
 }
+
+const expiryState = async team => JSON.parse(await team.expiryState());
+async function workspaceAlarm(team) {
+  const { deliveries } = await expiryState(team);
+  await team.armNow();
+  const stop = Date.now() + 5000;
+  while (Date.now() < stop) {
+    const after = await expiryState(team);
+    if (after.deliveries > deliveries) return after;
+    await wait(10);
+  }
+  assert.fail('Workspace alarm did not finish');
+}
+
+export async function workspaceExpiry(run) {
+  let first, other;
+  await run(async mf => {
+    const { server, call, create, team } = await fixture(mf);
+    await server.seed();
+    await create('harbour');
+    await create('bikes');
+    const harbour = team(1);
+    await harbour.seed();
+    await call('harbour/channel.show', general);
+    assert.equal(await harbour.wake(), null); // Ordinary sessions count on Server only.
+    await call('missing/channel.show', general, workspaceToken, 401);
+    assert.equal(await team(0).wake(), null);
+    // An installation from before the Workspace alarm. The first call after eviction is only a read.
+    first = await harbour.seedExpiry(false);
+    other = await team(2).seedExpiry(false);
+    assert.equal(await harbour.wake(), null);
+  });
+  await run(async mf => {
+    const { server, call, team } = await fixture(mf);
+    const harbour = team(1);
+    await call('harbour/channel.show', general);
+    assert.equal(await harbour.wake(), first + 600_000);
+    await call('harbour/message.send', { unknown: true }, admin, 400);
+    const charged = await expiryState(harbour);
+    assert.equal(charged.wake, charged.full);
+    assert.ok(charged.full <= Date.now() + 1000);
+    await call('harbour/message.send', { unknown: true }, admin, 400);
+    assert.equal(await harbour.wake(), charged.wake, 'a later charge cannot postpone a pending wake');
+    assert.equal((await server.remove('harbour'))[0], 200);
+    first = await harbour.seedExpiry(true);
+    const backlog = await workspaceAlarm(harbour); // A closed workspace still needs cleanup.
+    assert.deepEqual([backlog.closed, backlog.buckets, backlog.actions, backlog.legacy], [1, 3, 2, 1]);
+    assert.ok(backlog.wake > Date.now() && backlog.wake <= Date.now() + 1000);
+    const live = await workspaceAlarm(harbour);
+    assert.deepEqual([live.closed, live.buckets, live.actions, live.legacy], [1, 2, 1, 1]);
+    assert.equal(live.wake, first + 600_000);
+    await harbour.clearWake();
+    await call('workspace.restore', { address: 'harbour' });
+    assert.equal(await harbour.wake(), first + 600_000);
+    await harbour.refill();
+    const actions = await workspaceAlarm(harbour);
+    assert.deepEqual([actions.closed, actions.buckets, actions.actions], [0, 0, 1]);
+    assert.equal(actions.wake, first + 365 * 86_400_000 + 1);
+  });
+  await run(async mf => {
+    const { call, team } = await fixture(mf);
+    const harbour = team(1);
+    assert.equal(await harbour.wake(), first + 365 * 86_400_000 + 1);
+    await harbour.afterYear();
+    const idle = await workspaceAlarm(harbour);
+    assert.deepEqual([idle.actions, idle.buckets, idle.wake], [0, 0, null]);
+    assert.equal((await workspaceAlarm(harbour)).wake, null);
+    await harbour.expiryFault('deadline');
+    const before = Date.now();
+    await call('harbour/channel.show', general, workspaceToken);
+    const fallback = await expiryState(harbour);
+    assert.ok(fallback.wake >= before + 60_000 && fallback.wake <= Date.now() + 60_000);
+    assert.equal(fallback.buckets, 1);
+    await harbour.seedExpiry(true);
+    for (const fault of ['cleanup', 'commit']) {
+      await harbour.expiryFault(fault);
+      const at = Date.now();
+      const retry = await workspaceAlarm(harbour);
+      assert.deepEqual([retry.buckets, retry.actions], [67, 66]);
+      assert.ok(retry.wake >= at + 60_000 && retry.wake <= Date.now() + 60_000);
+    }
+    await harbour.expiryFault(null);
+    assert.equal((await workspaceAlarm(harbour)).buckets, 3);
+    await harbour.erase();
+    const gone = await workspaceAlarm(harbour);
+    assert.equal(gone.wake, null);
+    assert.equal(await harbour.state(), null, 'a late alarm must not initialize a missing workspace');
+    const untouched = await expiryState(team(2));
+    assert.deepEqual([untouched.oldest, untouched.buckets, untouched.actions], [other, 2, 1]);
+  });
+  console.log('PASS: indexed Workspace expiry batches, earlier wake, eviction, closure and restore, action anniversary, retry, idle and stale alarms');
+}

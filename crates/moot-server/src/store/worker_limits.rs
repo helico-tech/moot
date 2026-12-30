@@ -167,6 +167,33 @@ const DROP_ADDRESSES: &str = "DELETE FROM address_buckets WHERE rowid IN
 const DROP_BUCKETS: &str = "DELETE FROM rate_buckets WHERE rowid IN
     (SELECT rowid FROM rate_buckets WHERE full_at <= ?1 ORDER BY full_at LIMIT ?2)";
 
+impl Store {
+    /// A closed workspace keeps both tables until final removal. The alarm handles one batch per index.
+    pub fn workspace_expiry(&self, now: Time, cleanup: bool) -> Result<Option<Time>> {
+        if self.kind() != Kind::Workspace {
+            return Err(Error::WrongSchema);
+        }
+        let next = |tx: &Transaction| -> Result<Option<Time>> {
+            let full = tx.query_row("SELECT min(full_at) FROM rate_buckets", [], |r| r.get::<_, Option<i64>>(0))?;
+            let deadlines = [full.map(Time), super::actions::next_expiry(tx)?];
+            // A backlog must make progress without spinning or postponing the other index's wake.
+            Ok(deadlines.into_iter().flatten().map(|at| if at <= now { Time(now.0 + 1000) } else { at }).min())
+        };
+        if !cleanup {
+            return self.read(next);
+        }
+        const BATCH: i64 = 64;
+        self.write(
+            |tx, _| {
+                tx.execute(DROP_BUCKETS, [now.0, BATCH])?;
+                super::actions::remove_old_actions(tx, now, BATCH)?;
+                next(tx)
+            },
+            |_| {},
+        )
+    }
+}
+
 /// The alarm shares admission's clocks and never needs to scan all keys after a clock change.
 pub(super) fn remove_expired(tx: &Transaction, now: Time, batch: i64) -> Result<()> {
     tx.execute(DROP_ADDRESSES, [now.0, batch])?;

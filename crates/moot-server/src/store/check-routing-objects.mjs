@@ -293,9 +293,77 @@ export class CheckServer extends Server {
 }
 
 export class CheckWorkspace extends Workspace {
-  specialLimits(resumed) {
-    this.db ??= open(this.ctx.storage, 'workspace');
-    return this.db.special_limits(resumed);
+  async specialLimits(resumed) {
+    // The Rust refill test stops its clock at 120,000 ms and reopens at zero. Don't let a
+    // real wall-clock alarm collect its 1970 rows between the two halves of that test.
+    return this.ctx.blockConcurrencyWhile(async () => {
+      const storage = this.ctx.storage;
+      if (!resumed) await storage.deleteAlarm();
+      this.db ??= open(storage, 'workspace');
+      const result = this.db.special_limits(resumed);
+      if (resumed) {
+        const next = this.db.workspace_expiry(false);
+        if (next != null) await storage.setAlarm(next);
+      }
+      return result;
+    });
+  }
+  deliveries = 0;
+  async alarm() {
+    await super.alarm();
+    this.deliveries++;
+  }
+  async armNow() { await this.ctx.storage.setAlarm(Date.now()); }
+  async wake() { return this.ctx.storage.getAlarm(); }
+  async clearWake() { await this.ctx.storage.deleteAlarm(); }
+  async expiryState() {
+    const storage = this.ctx.storage;
+    const [row] = this.state() == null ? [] : storage.sql.exec(`SELECT closed,
+      (SELECT count(*) FROM actions) AS actions,
+      (SELECT min(time) FROM actions INDEXED BY actions_time) AS oldest,
+      (SELECT count(*) FROM rate_buckets) AS buckets,
+      (SELECT min(full_at) FROM rate_buckets INDEXED BY rate_buckets_full) AS full,
+      (SELECT count(*) FROM rate_buckets WHERE charged_at IS NULL) AS legacy
+      FROM workspace`).toArray();
+    return JSON.stringify({ ...row, wake: await this.wake(), deliveries: this.deliveries });
+  }
+  seedExpiry(backlog) {
+    const sql = this.ctx.storage.sql, now = Date.now();
+    sql.exec('DELETE FROM rate_buckets');
+    sql.exec('DELETE FROM actions');
+    sql.exec(`INSERT INTO rate_buckets VALUES ('token', 100, ?, NULL), ('makes', 101, ?, ?)`,
+      now + 600_000, now + day + 1000, now + day);
+    sql.exec(`INSERT INTO actions (time, key, op, "on") VALUES (?, 'session', 'channel.archive', 'channel')`, now);
+    if (backlog) {
+      const rows = 'WITH RECURSIVE n(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM n WHERE i < 65) ';
+      sql.exec(rows + `INSERT INTO rate_buckets SELECT json_extract(?, '$[' || (i % 7) || ']'), i, 1, 0 FROM n`,
+        JSON.stringify(['token', 'messages', 'searches', 'uploads', 'makes', 'webhook', 'token_destroys']));
+      sql.exec(rows + `INSERT INTO actions (time, key, op, "on") SELECT 0, 'session', 'channel.archive', 'channel' FROM n`);
+    }
+    return now;
+  }
+  refill() { this.ctx.storage.sql.exec('UPDATE rate_buckets SET full_at = 1, charged_at = 0'); }
+  afterYear() { this.ctx.storage.sql.exec('UPDATE actions SET time = 0'); }
+  expiryFault(fault) {
+    const storage = this.ctx.storage;
+    let cleaning;
+    const db = open({
+      transactionSync: work => storage.transactionSync(() => {
+        cleaning = false;
+        const result = work();
+        if (cleaning && fault === 'commit') throw Error('not-a-real-secret');
+        return result;
+      }),
+      sql: { exec(statement, ...values) {
+        if (statement.includes('DELETE FROM actions')) cleaning = true;
+        if ((cleaning && fault === 'cleanup') || (fault === 'deadline' && statement.includes('SELECT min(full_at)'))) {
+          throw Error('not-a-real-secret');
+        }
+        return storage.sql.exec(statement, ...values);
+      } },
+    }, 'workspace');
+    this.db?.free();
+    this.db = db;
   }
   bucket(owner, debt, kind = 'token') { return bucket(this.ctx.storage.sql, kind, owner, debt); }
   async seed() {

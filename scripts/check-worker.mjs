@@ -1,7 +1,7 @@
 // Local fixtures only. No external requests or persistent test installation.
 import { reports } from './check-report.mjs';
 import { temporary } from './check-temporary-log.mjs';
-import { routing } from './check-routing.mjs';
+import { routing, workspaceExpiry } from './check-routing.mjs';
 import assert from 'node:assert/strict';
 import { mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -221,6 +221,7 @@ try {
   });
   console.log('PASS: both schemas, refusal, rollback before and after the stamp, restart, retry, FTS triggers and shared Rust search pages');
   await routing(run);
+  await workspaceExpiry(check => run((_, mf) => check(mf), join(dir, 'workspace-expiry')));
   await temporary(check => run((_, mf) => check(mf), join(dir, 'temporary')));
   await reports((check, group = 'reports') => run((_, mf) => check(mf), join(dir, group)));
 } finally { rmSync(dir, { recursive: true, force: true }); }
