@@ -64,7 +64,7 @@ impl LogRun {
     }
 
     /// Forward only canonical wishes, not the account or the deployment identity.
-    pub fn extra(self, db: &Store, now: Time) -> Option<(String, String, Time)> {
+    pub fn extra(mut self, db: &Store, now: Time) -> Option<(String, String, Time)> {
         self.active.as_ref()?;
         let version = self.version;
         self.finish(db, Some(version), now).ok().flatten()
@@ -73,13 +73,13 @@ impl LogRun {
     /// A transfer released the gate. The original run must still be current, even if
     /// there was no override at admission. Commit the new observation before forwarding it.
     pub fn finish(
-        mut self,
+        &mut self,
         db: &Store,
         version: Option<[u8; 32]>,
         now: Time,
     ) -> Result<Option<(String, String, Time)>> {
         self.refresh(db, version, now)?;
-        Ok(self.active.map(|one| {
+        Ok(self.active.as_ref().map(|one| {
             let words = one.extra.show(None);
             (words.log, words.slow, one.expires)
         }))

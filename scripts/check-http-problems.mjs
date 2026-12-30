@@ -73,6 +73,15 @@ async function transfers(run) {
       for (const line of lines) assert.deepEqual([line.event, line.via, line.request, line.user, line.workspace],
         [event, via, number, workspace ?? undefined, workspace ?? undefined]);
     };
+    await server.keyMode('info');
+    await team.expiryFault('touch');
+    const info = await tool('server_info', {});
+    await team.expiryFault(null);
+    assert.deepEqual(info.observations.map(o => [o.http.op, o.http.workspace]), [['server.info', null]]);
+    assert.deepEqual(info.lines.map(l => [l.event, l.user, l.workspace]), [['http.slow', undefined, undefined]]);
+    assert.deepEqual(JSON.parse(await server.takeReports()).map(l => [l.event, l.user, l.workspace, l.request]),
+      [['db.not_noted', 1, 1, info.number]]);
+    assert.deepEqual((await lookup(info.number)).map(p => p.event).sort(), ['db.not_noted', 'http.slow']);
     const failed = await tool('webhook_list', {}, {}, 'unavailable');
     await observed(failed, 'webhook.list', 'mcp', 1, 'http.unavailable');
     assert.equal(failed.lines.length, 1, 'logical refusal, not HTTP 200');

@@ -126,7 +126,24 @@ impl Server {
                 Ok(false) => Err(identity::sign_in_first()),
                 Err(error) => Err(error),
             };
-            let _ = self.call::<bool>(&key, Command::McpBearer { hash, touch: true }).await;
+            // Only a confirmed failed write identifies a member for this warning. An
+            // absent bearer or a lost handoff is not evidence that the write failed.
+            if let Ok(Some(user)) = self.call::<Option<i64>>(&key, Command::McpBearer { hash, touch: true }).await
+                && let Some(run) = &run
+                && let Some((settings, sink)) = self.access.key_sink.get()
+                && let Ok(env) = settings.call0(&JsValue::UNDEFINED)
+                && let Ok(settings) = crate::config(&env)
+            {
+                let base = moot_server::log::Policy { levels: settings.log, slow: settings.log_slow };
+                let call = super::CredentialCall {
+                    op: row.id,
+                    how: moot_api::AskedHow::Mcp,
+                    number: Some(number),
+                    account: None,
+                    member: Some((key.id, user)),
+                };
+                super::producers::credential(&self.db, run, base, sink, &call, super::CredentialEvent::TokenNotNoted);
+            }
             let mut reply = call.finish(result.map_err(way_in), number);
             // This resolved server.info never enters the ordinary dispatcher. A workspace
             // token authorizes it, but a Server operation has no Workspace caller context.

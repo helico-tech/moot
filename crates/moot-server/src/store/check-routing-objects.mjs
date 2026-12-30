@@ -330,7 +330,9 @@ export class CheckServer extends Server {
       if (this.fault === 'handle check' && command.Call?.op === 'user.update') this.failRead = true;
       // The next Server read after inspection belongs to final admission, before publication RPC.
       if (this.fault === 'final admission' && command.Call?.stream?.Inspect) this.failRead = true;
-      if (this.fault === `after ${op}` || (this.fault === 'after publication' && command.Call?.staged)) {
+      if (this.fault === `after ${op}` || (this.fault === 'after publication' && command.Call?.staged) ||
+          (this.fault === 'after confirmation' && command.Call?.op === 'file.download' && !command.Call.initial) ||
+          (this.fault === 'lost MCP touch' && command.McpBearer?.touch)) {
         throw new Error('Lost reply');
       }
       return reply;
@@ -2680,7 +2682,7 @@ export class CheckWorkspace extends Workspace {
     const cmd = JSON.parse(message)[1];
     this.bootstrap = cmd.Push?.Expire?.Scan?.after === 0;
     this.fileTurn = !!(cmd.Commit || cmd.Directory?.pending.change.Profile?.changes_avatar || cmd.Call?.op === 'file.show');
-    if ((cmd.Commit || cmd.Directory || cmd.Send || cmd.Create) && this.terminalWait != null) {
+    if ((cmd.Commit || cmd.Directory || cmd.Send || cmd.Create || call?.initial === false) && this.terminalWait != null) {
       this.times = [2000, 2000 + this.terminalWait];
       this.terminalWait = null;
     }

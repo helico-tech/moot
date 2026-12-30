@@ -912,13 +912,13 @@ export class Server extends DurableObject {
     // Raw streams own a different continuation. Only numbered plans have a FileLog.
     let receipt = Array.isArray(first) && first[0] !== 'stream' ? first[2] : undefined;
     let metadata;
-    const observe = () => {
+    const observe = (failedRefresh = false) => {
       if (!receipt) return;
       try {
         const env = this.diagnosticBindings()?.env;
         const log = receipt;
         receipt = undefined; // finish consumes the Wasm handle.
-        metadata = log.finish(this.db, env);
+        metadata = log.finish(this.db, env, failedRefresh);
       } catch { /* A diagnostic cannot change a committed receipt. */ }
     };
     try {
@@ -929,8 +929,9 @@ export class Server extends DurableObject {
       const refresh = wire?.[0] === 200;
       if (receipt || refresh) {
         const current = await turn(this.ctx, () => {
-          observe();
-          return refresh && this.db.refresh_file(uploadCookie);
+          const renewed = refresh && this.db.refresh_file(uploadCookie);
+          observe(renewed === undefined);
+          return renewed;
         }).catch(() => false);
         if (current) wire[2] = uploadCookie;
       }
@@ -949,9 +950,13 @@ export class Server extends DurableObject {
       // Dropping the claim consumes or releases its address before we read the deadline.
       return finish(this.ctx, this.#remember(transfer.finally(() => incoming.free())));
     }
+    if (first[0] === 'issued') return first[1];
+    const confirm = (plan, bytes) => first[2]
+      ? first[2].confirm(this.db, message, this.sequence(), plan, bytes)
+      : this.db.finish_file(message, this.sequence(), plan, bytes);
     if (first[0] === 'download') {
       const budget = 2 * (message.length + 3 * first[1].length);
-      return finish(this.ctx, withUploadBuffers(budget, () => this.#download(message, first[1], observe)));
+      return finish(this.ctx, withUploadBuffers(budget, () => this.#download(message, first[1], confirm, observe)));
     }
     if (first[0] !== 'stage') throw new Error('Invalid upload plan');
 
@@ -968,7 +973,7 @@ export class Server extends DurableObject {
         }
         const staged = JSON.stringify({ plan, ...file });
         // Re-run the unchanged request, including auth, routing, membership and token rights.
-        const result = await turn(this.ctx, () => this.db.finish_file(message, this.sequence(), staged));
+        const result = await turn(this.ctx, () => confirm(staged));
         if (typeof result === 'string') return result;
         if (result[0] !== 'discard') throw new Error('Invalid publication reply');
         if (file.name !== plan.checked) await this.#discard(plan.key, file);
@@ -1025,11 +1030,11 @@ export class Server extends DurableObject {
     }
   }
 
-  async #download(message, plan, observe) {
+  async #download(message, plan, recheck, observe) {
     const [source, delivery, error] = JSON.parse(plan);
     const checked = JSON.stringify(source);
     const confirm = bytes => turn(this.ctx, async () => {
-      const reply = await this.#remember(this.db.finish_file(message, this.sequence(), checked, bytes));
+      const reply = await this.#remember(recheck(checked, bytes));
       observe(); // Still inside the inline reservation. A missing object instead finishes in finishRequest.
       return reply;
     });

@@ -42,12 +42,22 @@ pub(super) async fn prepare(server: &mut Server, request: Request, addresses: Rc
             let plan = serde_json::to_string(&(plan, content)).map_err(|_| JsValue::UNDEFINED)?;
             Ok(server.file_plan("stage", plan))
         }
-        Ok(Prepared::Address(Owner { key, membership }, coming)) => server.reply((|| {
-            let here = format!("{site}/{}", key.address);
-            let owner = (key.id, membership.user);
-            let grant = Grant { key, membership, login: login?.ok_or_else(unavailable)? };
-            json(upload::address(&here, addresses.for_upload(owner, &grant, coming, Clock.now())?))
-        })()),
+        Ok(Prepared::Address(Owner { key, membership }, coming)) => {
+            // Issuing an address has no second Workspace turn, only a possible session renewal.
+            if let Some((op, wait)) = server.log.as_ref().and_then(|log| log.pending_timing) {
+                server.record_timing(&key, &op, wait);
+            }
+            let answer = (|| {
+                let here = format!("{site}/{}", key.address);
+                let owner = (key.id, membership.user);
+                let grant = Grant { key, membership, login: login?.ok_or_else(unavailable)? };
+                json(upload::address(&here, addresses.for_upload(owner, &grant, coming, Clock.now())?))
+            })();
+            if answer.is_ok() && server.log.as_ref().is_some_and(|log| log.upload_renewal.get() && log.run.is_some()) {
+                return Ok(server.file_plan("issued", response(answer)?));
+            }
+            server.reply(answer)
+        }
         Err(error) => server.reply(Err(error)),
     }
 }

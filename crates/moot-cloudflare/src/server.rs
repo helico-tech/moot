@@ -204,6 +204,7 @@ struct CheckLog {
     sources: Vec<moot_api::SettingSource>,
     pending_timing: Option<(row::Row, i64)>,
     approval_wait: Cell<Option<i64>>,
+    upload_renewal: Cell<bool>,
     admission: Option<[Time; 2]>,
 }
 
@@ -241,6 +242,7 @@ struct Server {
     withdraw: Option<Function>,
     arm: Option<Function>,
     log: Option<CheckLog>,
+    file_result: Option<Rc<FileResult>>,
     transport: OnceCell<producers::Transport>,
     #[cfg(feature = "worker-checks")]
     visit: provider_log::Visit,
@@ -273,6 +275,7 @@ impl Server {
             arm: None,
             defer_upload_cookie: None,
             log: None,
+            file_result: None,
             transport: Default::default(),
             #[cfg(feature = "worker-checks")]
             visit: Default::default(),
@@ -390,7 +393,10 @@ impl Server {
                 }
                 if op == "file.upload" {
                     if let (Some(defer), Some(value)) = (&self.defer_upload_cookie, cookie) {
-                        let _ = defer.call1(&JsValue::UNDEFINED, &value.into());
+                        let deferred = defer.call1(&JsValue::UNDEFINED, &value.into());
+                        if let Some(log) = &self.log {
+                            log.upload_renewal.set(deferred.is_ok());
+                        }
                     }
                     return;
                 }
@@ -1080,7 +1086,8 @@ impl Server {
                     if matches!(
                         reply.answer,
                         Ok(CallResult::Directory(_) | CallResult::Commit(_) | CallResult::Notify(_))
-                    ) {
+                    ) || (matches!(op.id, "file.upload" | "file.download") && reply.answer.is_ok())
+                    {
                         check.pending_timing = wait.map(|ms| (op, ms));
                     } else if let Some(ms) = wait {
                         self.record_timing(&key, &op, ms);
@@ -1089,6 +1096,13 @@ impl Server {
                 if bearer && not_noted {
                     self.credential(CredentialEvent::TokenNotNoted);
                 }
+            }
+            if !initial
+                && let Some(result) = &self.file_result
+                && let Some((_, Some(wait), _)) = reply.member
+            {
+                // A recheck that never reached the handler (or lost its reply) cannot complete a timing.
+                result.confirmed.set(Some((key.clone(), wait)));
             }
             let answer = match reply.answer {
                 Ok(CallResult::Answer(value)) => Ok(value),
@@ -1147,6 +1161,10 @@ impl Server {
             return answer.map(Admitted::Done);
         }
         let fields = self.server_input(&asks, op, body, request, now);
+        // Native MCP notes every resolved server tool, even an input or permission refusal.
+        if request.mcp_number.is_some() && fields.is_err() {
+            self.touch_server(&asks, request).await;
+        }
         if op.id == "server.check" {
             fields?;
             let answer = self.check(asks.account()?, request).await;
@@ -1156,10 +1174,6 @@ impl Server {
             return answer;
         }
 
-        // Native MCP notes every resolved server tool, even an input or permission refusal.
-        if request.mcp_number.is_some() && fields.is_err() {
-            self.touch_server(&asks, request).await;
-        }
         let answer = if registration {
             let address = request.workspace.as_deref().ok_or_else(unavailable)?.to_lowercase();
             let key = self.db.read(|tx| lifecycle::route(tx, &address))?.unwrap_or_else(Key::nowhere);
@@ -1250,9 +1264,9 @@ impl Server {
                     }
                     error
                 })?;
+                let how = check.call.as_ref().map_or_else(|| request.how(), |call| call.how);
                 let run = check.run.as_mut().ok_or_else(unavailable)?;
                 let effective = run.change(&self.db, me, actor()?, &change, check.base, now).map_err(check_error)?;
-                let how = crate::asked_how(me.token().is_some(), check.cli);
                 let changed = moot_server::log::event::server::log_changed {
                     account: me.id,
                     minutes: change.minutes(),
@@ -1431,27 +1445,68 @@ impl Server {
     }
 }
 
+/// Only the terminal Server can confirm an admitted Workspace reply or failed renewal.
+#[derive(Default)]
+struct FileResult {
+    confirmed: Cell<Option<(Key, i64)>>,
+    not_noted: Cell<bool>,
+}
+
 /// One private receipt per invocation, never part of a plan or a second admission.
 #[wasm_bindgen]
 pub struct FileLog {
     run: store::LogRun,
     context: Option<moot_server::log::HttpContext>,
+    timing: Option<([Time; 2], (row::Row, i64))>,
+    credential: Option<(CredentialCall, moot_server::log::Policy, Function)>,
+    result: Rc<FileResult>,
 }
 
 #[wasm_bindgen]
 impl FileLog {
-    pub fn finish(self, db: &Database, env: &JsValue) -> Option<String> {
-        let extra = self.run.finish(&db.0, deployment(env), Clock.now()).ok()?;
+    pub fn confirm(
+        &self,
+        db: &Database,
+        message: &str,
+        binding: Function,
+        plan: String,
+        content: Option<js_sys::Uint8Array>,
+    ) -> Promise {
+        let server = Server::new(db, binding).map(|mut server| {
+            server.file_result = Some(self.result.clone());
+            server
+        });
+        db.dispatch(message, server, Some(plan), content)
+    }
+
+    pub fn finish(mut self, db: &Database, env: &JsValue, failed_refresh: bool) -> Option<String> {
+        let finished = Clock.now();
+        let extra = self.run.finish(&db.0, deployment(env), finished).ok()?;
+        if let (Some(([received, admitted], (op, initial))), Some((key, wait))) =
+            (self.timing, self.result.confirmed.take())
+        {
+            let timing = store::Timing { received, admitted, finished, workspace_wait_ms: initial.max(wait) };
+            let _ = self.run.record_timing(&db.0, &key, &op, timing);
+        }
+        if (failed_refresh || self.result.not_noted.get())
+            && let Some((call, base, sink)) = self.credential
+        {
+            producers::credential(&db.0, &self.run, base, &sink, &call, CredentialEvent::SessionNotNoted);
+        }
         let context = self.context.and_then(|value| serde_json::to_string(&value).ok());
         serde_json::to_string(&(extra, context)).ok()
     }
 }
 
 impl Server {
-    fn file_plan(&mut self, kind: &str, plan: String) -> JsValue {
+    fn file_plan(&mut self, kind: &str, plan: impl Into<JsValue>) -> JsValue {
         let parts = js_sys::Array::of2(&kind.into(), &plan.into());
-        if let Some(CheckLog { run: Some(run), context, .. }) = self.log.take() {
-            parts.push(&FileLog { run, context }.into());
+        if let Some(CheckLog { run: Some(run), context, admission, pending_timing, call, base, inspect, .. }) =
+            self.log.take()
+        {
+            let timing = admission.zip(pending_timing);
+            let credential = call.map(|call| (call, base, inspect));
+            parts.push(&FileLog { run, context, timing, credential, result: Rc::default() }.into());
         }
         parts.into()
     }
@@ -1497,7 +1552,16 @@ impl Database {
                             Ok(plan) if preparing => Ok(server.file_plan("download", plan.to_string())),
                             Ok(answer) => {
                                 // Encode once, before releasing the inline transfer reservation.
-                                let cookie = server.cookie.get().filter(|value| refresh_file(&server.db, value));
+                                let cookie =
+                                    server.cookie.get().filter(|value| match refresh_file(&server.db, value) {
+                                        Ok(renewed) => renewed,
+                                        Err(_) => {
+                                            if let Some(result) = &server.file_result {
+                                                result.not_noted.set(true);
+                                            }
+                                            false
+                                        }
+                                    });
                                 encode(Ok(answer), cookie, None, None, None)
                             }
                             Err(error) if preparing => server.reply(Err(error)),
@@ -1533,16 +1597,19 @@ impl Database {
 
 /// Only after a successful file operation, including any R2 cleanup. The browser
 /// may have signed out or rotated this session while Server released its turn.
-fn refresh_file(db: &Store, cookie: &str) -> bool {
+fn refresh_file(db: &Store, cookie: &str) -> store::Result<bool> {
     let now = Clock.now();
     db.write(
         |tx, _| {
             let Some(me) = store::session(tx, &secrets::hash(cookie), now)? else { return Ok(false) };
-            store::use_session(tx, me.session()?.id, now, Time(now.0 - identity::HOUR))
+            let before = Time(now.0 - identity::HOUR);
+            if me.used_at.is_some_and(|at| at > before) {
+                return Ok(false); // Another call renewed it while this transfer was outside the gate.
+            }
+            store::use_session(tx, me.session()?.id, now, before)
         },
         |_| {},
     )
-    .unwrap_or(false)
 }
 
 fn response(result: Result<Value>) -> std::result::Result<JsValue, JsValue> {
@@ -1654,8 +1721,8 @@ impl Database {
         self.dispatch(message, server, None, None)
     }
 
-    pub fn refresh_file(&self, cookie: &str) -> bool {
-        refresh_file(&self.0, cookie)
+    pub fn refresh_file(&self, cookie: &str) -> Option<bool> {
+        refresh_file(&self.0, cookie).ok()
     }
 
     pub fn finish_file(
@@ -1719,6 +1786,7 @@ impl Database {
                 sources,
                 pending_timing: None,
                 approval_wait: Cell::default(),
+                upload_renewal: Cell::default(),
                 admission,
                 producers,
                 call: None,

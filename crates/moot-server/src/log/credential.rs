@@ -48,7 +48,10 @@ impl SavedCredential {
             (BadToken | BadSession, "/{workspace}/api/v1/events") => "/{workspace}/api/v1/events",
             _ => {
                 let op = row::find(&self.op)?;
-                if !bad && self.workspace.is_some() != (op.scope == Scope::Workspace) {
+                // On a Workspace MCP URL, server.info uses the Workspace token.
+                let workspace = op.scope == Scope::Workspace
+                    || (op.id == "server.info" && matches!(self.credential, TokenNotNoted));
+                if !bad && self.workspace.is_some() != workspace {
                     return None;
                 }
                 op.id

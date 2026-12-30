@@ -644,10 +644,11 @@ impl Database {
                     lifecycle::gate(tx, &key, false)?;
                     store::token_caller(tx, key.id, None, &hash, now)
                 })?;
-                if touch && let Some(caller) = &caller {
-                    self.touch_token(caller, now);
+                if !touch {
+                    return Ok(Value::Bool(caller.is_some()));
                 }
-                Ok(Value::Bool(caller.is_some()))
+                // Discovery gets only a boolean. Only a failed write needs a member for its warning.
+                json(caller.filter(|caller| self.touch_token(caller, now)).map(|caller| caller.id))
             }
             Command::CheckDatabase { closed, run } => {
                 let size = crate::database_size(turn.measure.as_ref().ok_or_else(unavailable)?)?;

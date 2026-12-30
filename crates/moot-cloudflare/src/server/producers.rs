@@ -135,9 +135,20 @@ impl Server {
     pub(super) fn credential(&self, event: CredentialEvent) {
         let Some(check) = &self.log else { return };
         let (Some(call), Some(run)) = (&check.call, &check.run) else { return };
-        if let Ok(Some(line)) = self.db.record_credential(run, check.base, call, event, Clock.now()) {
-            let _ = check.inspect.call1(&JsValue::UNDEFINED, &line.into());
-        }
+        credential(&self.db, run, check.base, &check.inspect, call, event);
+    }
+}
+
+pub(super) fn credential(
+    db: &Store,
+    run: &store::LogRun,
+    base: Policy,
+    sink: &Function,
+    call: &CredentialCall,
+    event: CredentialEvent,
+) {
+    if let Ok(Some(line)) = db.record_credential(run, base, call, event, Clock.now()) {
+        let _ = sink.call1(&JsValue::UNDEFINED, &line.into());
     }
 }
 
