@@ -5,6 +5,29 @@ The [official Deploy to Cloudflare button](https://developers.cloudflare.com/wor
 provisioning, stored logs, hostname change and browser upgrade still need checks on an approved, isolated account.
 Use only made-up data there. No button or upgrade path is approved for a live team yet.
 
+## Before publication — isolated test only
+
+No tag or published release is needed for this trial. The browser tester needs no local build tools.
+
+1. Get the approved **full integrated source commit** from the coordinator. It must include the key helper
+   from `0264a819`. The coordinator runs `just build-cloudflare` locally twice from that same tracked source
+   and schema. **A** changes only the workspace version and corresponding lockfile versions to `0.0.0` in a
+   temporary copy. **B** uses the unchanged, higher workspace version. Get the approved A template, B archive,
+   exact checksum line from B's build and `deploy/cloudflare/operator-key.html` from that exact commit directly
+   from the coordinator. Record both versions and the commit. Do not look for a release tag or `SHA256SUMS`.
+2. Follow **First installation to test** with A. For either key, use the supplied helper offline instead of
+   downloading it from a tag. After setup and any domain or recovery checks, confirm the final domain and
+   settings. Check the setup secret is gone and confirm any rescue secret removal as described below. Record
+   the resulting A Worker version ID. Make some test history and a private upload. Keep a signed-in session.
+3. For this approved same-schema pair only, use the supplied B archive and checksum instead of a published
+   release and upgrade guide. Follow the repository checks in update step 1 below, then steps 3–5 with those
+   files. Compare the pin against the coordinator's line before merging. Record B's Worker version ID.
+4. Test rollback **only** to the recorded compatible A version using Cloudflare's previous Worker versions.
+   Stop if settings, secrets, bindings or domain differ, or if rescue secret removal is unconfirmed. Keep B's
+   pin and archive in the repository. Verify A, then redeploy the recorded B version in Cloudflare and verify
+   again. Each time check the deployment ID, reported version, domain, settings, bindings, sessions, passkeys,
+   history and private upload. This trial does not establish rollback safety for a different release.
+
 ## First installation to test
 
 1. You need a Cloudflare account with Workers, SQLite Durable Objects and [R2 enabled](https://developers.cloudflare.com/r2/get-started/),
@@ -26,9 +49,12 @@ Use only made-up data there. No button or upgrade path is approved for a live te
    R2 bucket, `ASSETS` is the built app and `VERSION` is Worker version metadata. Keep public Fetch routing and
    Worker-first asset handling. Leave application logs on, invocation logs and traces off, and query redaction on.
    Before trusting logs, test that stored metadata also omits webhook paths, file keys and provider credentials.
-5. Deploy. Visit `/setup` at that address. Choose **Use a setup key**, paste the key in the masked field, make a
-   passkey and create the first administrator and workspace. Check you can sign out and back in. Successful setup
-   disables that key permanently. Remove the secret in the dashboard and deploy again. Keep `MOOT_URL`.
+5. Deploy. Immediately after provisioning, **before setup**, open `wrangler.json` in the cloned repository.
+   Compare `name` and the `FILES` binding's `bucket_name` with the actual Worker and private bucket in Cloudflare.
+   Stop if either is missing or different. Do not create another bucket or start setup.
+6. Visit `/setup` at that address. Choose **Use a setup key**, paste the key in the masked field, make a passkey
+   and create the first administrator and workspace. Check you can sign out and back in. Successful setup disables
+   that key permanently. Remove the secret in the dashboard and deploy again. Keep `MOOT_URL`.
 
 ## Make a key in the browser
 
@@ -56,7 +82,7 @@ field. It works once and expires ten minutes after generation. Register a passke
 After use or cancellation, remove the rescue secret, deploy and repeat the `/link` check against the **new** ID.
 Do not roll back with an unconfirmed removal. A missing or wrong ID is not confirmation. Never reuse a key.
 
-## Updating an existing copy — procedure to verify
+## Updating an existing copy — published releases only
 
 The generated repository does not update your copy. Do not press the installation button again. First check the
 release's migration and rollback notes and arrange recovery of **both** object records and R2 uploads. If there is
