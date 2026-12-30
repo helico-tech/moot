@@ -20,7 +20,7 @@ use openidconnect::{
 use crate::credentials::{self, Shows};
 use crate::identity::{FRESH, ProviderIdentity, SignedIn};
 use crate::input::invalid;
-use crate::passkeys::{Attempts, Site, What, Whose};
+use crate::passkeys::{Attempts, ConnectionGeneration, Site, What, Whose};
 use crate::questions::Question;
 use crate::session::{Invited, Way};
 use crate::store::Uid;
@@ -78,6 +78,7 @@ pub enum Aim {
     },
     /// The account of this session is theirs from now on.
     Connect {
+        generation: ConnectionGeneration,
         session: i64,
         to: String,
         /// Of a program that asked for it.
@@ -212,7 +213,9 @@ pub fn take(
 ) -> Option<What> {
     let what = attempts.take(key?, site, now).ok()?;
     match &what {
-        What::ToProvider { browser: tied, .. } | What::AtProvider { browser: tied, .. } if Some(*tied) == browser => {
+        What::ToProvider { aim, browser: tied } | What::AtProvider { aim, browser: tied, .. }
+            if Some(*tied) == browser && !matches!(aim, Aim::Connect { generation, .. } if !generation.current()) =>
+        {
             Some(what)
         }
         _ => None,

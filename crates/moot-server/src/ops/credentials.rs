@@ -1,6 +1,7 @@
 //! The same ways in and freshness checks on both hosts. A session is not a permanent approval.
 use crate::identity::{OpenSession, ProviderIdentity, SignedIn, With, still_there};
-use crate::passkeys::{New, Site};
+use crate::oidc::Why;
+use crate::passkeys::{Attempts, ConnectionGeneration, New, Site};
 use crate::preview::Asked;
 use crate::session::{Opening, has_passkey};
 use crate::store::{self, Out, Transaction};
@@ -35,14 +36,23 @@ pub fn ask_connect(
     Asked::new(input, Some(vec![name.to_owned()]))
 }
 
-/// False if this identity belongs to a different account.
-pub fn connect(tx: &Transaction, me: &SignedIn, who: &ProviderIdentity, now: Time) -> store::Result<bool> {
+/// Check under the same writer that invalidates outstanding attempts on disconnect.
+pub fn connect(
+    tx: &Transaction,
+    me: &SignedIn,
+    who: &ProviderIdentity,
+    generation: &ConnectionGeneration,
+    now: Time,
+) -> store::Result<Result<(), Why>> {
+    if !generation.current() {
+        return Ok(Err(Why::Late));
+    }
     still_there(tx, me, now)?;
     if store::account_at(tx, who)?.is_some_and(|other| other != me.id) {
-        return Ok(false);
+        return Ok(Err(Why::Taken));
     }
     store::connect_to_provider(tx, me.id, who)?;
-    Ok(true)
+    Ok(Ok(()))
 }
 
 /// A passkey on a different host cannot replace the provider here.
@@ -73,6 +83,7 @@ pub fn ask_disconnect(
 pub fn disconnect(
     tx: &Transaction,
     out: &mut Out,
+    attempts: &Attempts,
     me: &SignedIn,
     here: Option<&str>,
     now: Time,
@@ -81,6 +92,7 @@ pub fn disconnect(
     if can_disconnect(tx, me, here)? {
         store::disconnect_from_provider(tx, me.id)?;
         only_here(tx, out, me)?;
+        attempts.disconnected(me.id);
     }
     Ok(Done {})
 }

@@ -33,6 +33,8 @@ pub struct Small {
     /// In the place of its page about itself: the status and the body.
     pub broken: Arc<Mutex<Option<(u16, String)>>>,
     pub clock: Arc<Mutex<Option<moot_server::Clock>>>,
+    /// Pause the next exchange after accepting its code, without holding up other requests.
+    pub pause: Arc<Mutex<Option<Arc<tokio::sync::Barrier>>>>,
 }
 
 /// What goes into the ID token, before it is signed.
@@ -70,10 +72,18 @@ impl Small {
             given: Default::default(),
             broken: Default::default(),
             clock: Default::default(),
+            pause: Default::default(),
         };
         let it = small.clone();
         let handler = async move |method: Method, uri: Uri, headers: HeaderMap, body: String| {
             let (status, body) = it.serve(&method, &uri, &headers, &body);
+            if uri.path() == "/token" {
+                let pause = it.pause.lock().unwrap().take();
+                if let Some(pause) = pause {
+                    pause.wait().await;
+                    pause.wait().await;
+                }
+            }
             (StatusCode::from_u16(status).unwrap(), [("content-type", "application/json"), ("location", "/x")], body)
         };
         tokio::spawn(axum::serve(listener, handler.into_make_service()).into_future());

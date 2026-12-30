@@ -266,15 +266,12 @@ async fn finish(server: &Server, cx: &Cx, aim: Aim, who: Identity, asked_at: Opt
             })
             .await?)
         }
-        Aim::Connect { session, to, question } => {
+        Aim::Connect { generation, session, to, question } => {
             let (me, now) = (
                 cx.asks.account.clone().filter(|me| me.session_id() == Some(session)).ok_or(Why::Late)?,
                 server.clock.now(),
             );
-            let connected = server.accounts.write(move |tx, _| crate::credentials::connect(tx, &me, &who, now));
-            if !connected.await? {
-                return Err(Why::Taken);
-            }
+            server.accounts.write(move |tx, _| crate::credentials::connect(tx, &me, &who, &generation, now)).await??;
             if let Some(question) = question {
                 did(server, &question, Done {});
             }

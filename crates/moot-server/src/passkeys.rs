@@ -5,7 +5,7 @@ use std::collections::{HashMap, VecDeque};
 use std::net::IpAddr;
 #[cfg(not(target_arch = "wasm32"))]
 use std::net::SocketAddr;
-use std::sync::{Mutex, PoisonError};
+use std::sync::{Arc, Mutex, PoisonError, Weak};
 
 #[cfg(not(target_arch = "wasm32"))]
 use axum::http::HeaderMap;
@@ -206,12 +206,43 @@ struct Attempt {
 
 /// What `start` keeps for `finish`. After a restart all are gone.
 #[derive(Default)]
-pub struct Attempts(Mutex<VecDeque<Attempt>>);
+pub struct Attempts {
+    pending: Mutex<VecDeque<Attempt>>,
+    connections: Mutex<HashMap<i64, Arc<()>>>,
+}
+
+/// Only the account's entry owns this generation. A callback can outlive its one-use attempt,
+/// but holding the callback cannot keep a generation alive across disconnect.
+#[derive(Clone)]
+pub struct ConnectionGeneration(Weak<()>);
+
+impl ConnectionGeneration {
+    pub(crate) fn current(&self) -> bool {
+        self.0.strong_count() != 0
+    }
+}
 
 impl Attempts {
+    pub fn connecting(&self, account: i64, now: Time) -> Result<ConnectionGeneration, ApiError> {
+        let mut active = self.connections.lock().unwrap_or_else(PoisonError::into_inner);
+        if active.len() >= ATTEMPTS && !active.contains_key(&account) {
+            // Bound even exchanges that have already left the queue. Never evict another live account.
+            self.pending.lock().unwrap_or_else(PoisonError::into_inner).retain(|one| !is_over(one, now));
+            active.retain(|_, generation| Arc::weak_count(generation) != 0);
+            if active.len() >= ATTEMPTS {
+                return Err(too_late());
+            }
+        }
+        Ok(ConnectionGeneration(Arc::downgrade(active.entry(account).or_default())))
+    }
+
+    pub(crate) fn disconnected(&self, account: i64) {
+        self.connections.lock().unwrap_or_else(PoisonError::into_inner).remove(&account);
+    }
+
     pub fn add(&self, whose: Whose, site: &Site, what: What, now: Time) -> Result<String, ApiError> {
         let key = auth::secret()?;
-        let mut all = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut all = self.pending.lock().unwrap_or_else(PoisonError::into_inner);
         // The oldest is in front.
         while all.front().is_some_and(|old| is_over(old, now)) {
             all.pop_front();
@@ -230,7 +261,7 @@ impl Attempts {
 
     /// Whatever comes of it, nobody gets it a second time.
     pub fn take(&self, key: &str, site: &Site, now: Time) -> Result<What, ApiError> {
-        let mut all = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut all = self.pending.lock().unwrap_or_else(PoisonError::into_inner);
         let place = all.iter().position(|one| one.key == key).ok_or_else(too_late)?;
         let one = all.remove(place).filter(|one| !is_over(one, now)).ok_or_else(too_late)?;
         if one.site == *site {
@@ -459,12 +490,28 @@ mod tests {
     }
 
     #[test]
+    fn connection_generations_are_bounded_and_only_disconnect_their_own_account() {
+        let attempts = Attempts::default();
+        let start = |id| attempts.connecting(id, Time(0));
+        let mut active: Vec<_> = (1..=ATTEMPTS as i64).map(|id| start(id).unwrap()).collect();
+        let same = start(1).unwrap();
+        assert!(start(0).is_err());
+        active.pop();
+        let other = start(0).unwrap();
+        attempts.disconnected(1);
+        let new = start(1).unwrap();
+        assert!(!active[0].current() && !same.current());
+        assert!(other.current() && new.current() && active[1..].iter().all(ConnectionGeneration::current));
+        assert_eq!(attempts.connections.lock().unwrap().len(), ATTEMPTS);
+    }
+
+    #[test]
     fn whoever_makes_too_many_attempts_loses_their_own() {
         let site = &sites(None, Some(8484))[0];
         let all = Attempts::default();
         let (_, state) = ask_for_one(site).unwrap();
         let add = |whose, now| all.add(whose, site, What::SignIn(state.clone()), Time(now)).unwrap();
-        let count = || all.0.lock().unwrap().len();
+        let count = || all.pending.lock().unwrap().len();
         let at = |ip: &str| Whose::Address(ip.parse().unwrap());
         let others = [add(at("203.0.113.9"), 0), add(at("2001:db8:1:7::"), 0), add(Whose::Account(1), 0)];
 
@@ -494,7 +541,7 @@ mod tests {
             IpAddr::V6(((0x2001_0db8_0100_0000 | (u128::from(i % 50) << 16) | u128::from(i / 50)) << 64).into())
         };
         for flood in [&v4 as &dyn Fn(u32) -> IpAddr, &v6] {
-            all.0.lock().unwrap().clear();
+            all.pending.lock().unwrap().clear();
             let others = [add(at("203.0.113.9"), 1), add(at("2001:db8:1:7::"), 1), add(Whose::Account(1), 1)];
             for i in 0..ATTEMPTS as u32 + 100 {
                 add(Whose::Address(flood(i)), 1);
@@ -506,7 +553,7 @@ mod tests {
         }
 
         // Of ever more people with one each the oldest goes.
-        all.0.lock().unwrap().clear();
+        all.pending.lock().unwrap().clear();
         let first = add(Whose::Account(3), 1);
         for i in 0..ATTEMPTS as i64 {
             add(Whose::Account(10 + i), 1);

@@ -238,6 +238,33 @@ export async function providerBrowser(config, resourcePersistencePath) {
     await post('auth.use_link', { token: new URL(made.url).hash.slice(1) }, '', 404);
     await back(await authorize(), site + '/login?provider=unknown');
     console.log('PASS: final-credential and host protections, passkey priority after Fetch, unlink revokes other sessions, links and account tokens');
+
+    // All starts use the same retained session, with the tie from each separate response.
+    const retained = await sessionOf(approved);
+    const waiting = await started(await post(start, { to: path }, approved), approved);
+    const ready = await go(start, approved, 'private-subject-ready');
+    const exchanging = await go(start, approved, 'private-subject-paused', 'pause');
+    const paused = back(exchanging, late);
+    await waitForExchange();
+    await back(await go(start, approved, 'private-subject-winner'), page);
+    assert.equal((await account(approved)).connected, true);
+    const removed = await post(disconnect, {}, approved);
+    assert.equal(removed.headers.has('set-cookie'), false);
+    await server.resumeProvider();
+    await paused;
+    const calls = (await providerState()).calls.length;
+    await follow(waiting.start, waiting.browser, late);
+    await back(ready, late);
+    await back(exchanging, late);
+    assert.equal((await providerState()).calls.length, calls);
+    assert.deepEqual(await sessionOf(approved), retained);
+    assert.equal((await account(approved)).connected, false);
+    for (const suffix of ['ready', 'paused', 'winner']) {
+      await back(await authorize('', 'ok', undefined, `private-subject-${suffix}`), site + '/login?provider=unknown');
+    }
+    await back(await go(start, approved, 'private-subject-new'), page);
+    assert.equal((await account(approved)).connected, true);
+    console.log('PASS: disconnect cancels unstarted, pending and exchanging links without changing the retained session or blocking a new link');
   }
   async function invitations(anotherAna) {
     await post('workspace.create', { name: 'Team', address: 'team' }, session + 'not-a-real-session-cal');

@@ -142,7 +142,8 @@ impl Server {
                         .map(|secret| self.going(me, secret, "provider.connect").map(Box::new))
                         .transpose()?;
                     self.db.read(|tx| credentials::not_connected(tx, me.id, &provider.protocol.issuer()))?;
-                    oidc::Aim::Connect { session: me.session()?.id, to, question }
+                    let generation = self.access.attempts.connecting(me.id, now)?;
+                    oidc::Aim::Connect { generation, session: me.session()?.id, to, question }
                 } else {
                     let link = secret.as_deref().map(secrets::hash);
                     oidc::again(self.shows(me, std::slice::from_ref(&site))?, me, to, link)?
@@ -153,7 +154,10 @@ impl Server {
                 self.provider()?;
                 input::read::<moot_api::OnlyQuestion>(input)?;
                 let me = asks.account()?;
-                json(self.db.write(|tx, out| credentials::disconnect(tx, out, me, Some(site.host()), now), |_| {})?)
+                json(self.db.write(
+                    |tx, out| credentials::disconnect(tx, out, &self.access.attempts, me, Some(site.host()), now),
+                    |_| {},
+                )?)
             }
             "auth.use_link" => {
                 let UseSignInLink { token } = input::read(input)?;

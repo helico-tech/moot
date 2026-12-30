@@ -692,6 +692,41 @@ async fn connecting_is_for_the_session_that_began() {
     assert_eq!(who(&through(&small, &s.nobody(), "auth.use_provider", nothing(), "9").await.1).await, "ada");
 }
 
+#[tokio::test]
+async fn disconnect_cancels_even_the_same_sessions_pending_connections() {
+    let (s, small) = server().await;
+    let ben = with_a_passkey(&s, "ben").await;
+    let start = "provider.start";
+    let (unstarted, waiting) = begin(&ben, start, nothing()).await;
+    let (at, ready) = go(&ben, start, nothing()).await;
+    let queued = small.sign_in(&at, "6");
+    let (at, browser) = go(&ben, start, nothing()).await;
+    let callback = small.sign_in(&at, "7");
+    let pause = std::sync::Arc::new(tokio::sync::Barrier::new(2));
+    *small.pause.lock().unwrap() = Some(pause.clone());
+    let (response, ()) = tokio::join!(redirect(&browser, &callback), async {
+        tokio::time::timeout(Duration::from_secs(5), pause.wait()).await.unwrap();
+        assert_eq!(through(&small, &ben, start, nothing(), "8").await.0, "/");
+        assert_eq!(ben.call("account.show", nothing()).await["connected"], true);
+        ben.call("provider.disconnect", nothing()).await;
+        pause.wait().await;
+    });
+    assert!(response["location"].to_str().unwrap().ends_with("/?provider=late"));
+    assert!(!response.contains_key("set-cookie"));
+    for (client, path) in [(&waiting, &unstarted), (&ready, &queued), (&browser, &callback)] {
+        assert_eq!(come_back(client, path).await.0, "/login?provider=late");
+    }
+    assert_eq!(ben.call("account.show", nothing()).await["connected"], false);
+    for subject in ["6", "7", "8"] {
+        assert_eq!(
+            through(&small, &s.nobody(), "auth.use_provider", nothing(), subject).await.0,
+            "/login?provider=unknown"
+        );
+    }
+    assert_eq!(through(&small, &ben, start, nothing(), "9").await.0, "/");
+    assert_eq!(ben.call("account.show", nothing()).await["connected"], true);
+}
+
 /// Of the secrets nothing is on the disk. The log is looked at in the browser's test of this.
 #[tokio::test]
 async fn nothing_secret_is_kept() {

@@ -10,7 +10,7 @@ use moot_server::{
     Clock, credentials,
     identity::{self, Asks, ProviderIdentity, SignedIn},
     oidc::{self, Aim, AsyncHttpClient, Browser, Error, HttpRequest, HttpResponse, Protocol, Why},
-    passkeys::{self, Site, What},
+    passkeys::{self, ConnectionGeneration, Site, What},
     questions::{Question, State},
     secrets,
     session::{self, Opening},
@@ -204,6 +204,7 @@ impl Verified {
         server: &Server,
         site: &Site,
         session: i64,
+        generation: &ConnectionGeneration,
         question: Option<&Question>,
         now: Time,
     ) -> Result<(), Why> {
@@ -215,20 +216,17 @@ impl Verified {
                 return Err(Why::Late);
             }
         }
-        let connected = server
+        server
             .db
             .write(
                 |tx, _| {
                     // Another callback must not silently replace the connection that won the race.
                     credentials::not_connected(tx, me.id, &self.who.issuer)?;
-                    credentials::connect(tx, &me, &self.who, now)
+                    credentials::connect(tx, &me, &self.who, generation, now)
                 },
                 |_| {},
             )
-            .map_err(|_| Why::Failed)?;
-        if !connected {
-            return Err(Why::Taken);
-        }
+            .map_err(|_| Why::Failed)??;
         if let Some(question) = question {
             server.access.questions.finish(question, json(Done {}), now);
         }
@@ -271,8 +269,8 @@ impl Verified {
     async fn finish(self, server: &Server, site: &Site) -> Result<String, Why> {
         let now = Clock.now();
         match &self.aim {
-            Aim::Connect { session, to, question } => {
-                self.connect(server, site, *session, question.as_deref(), now)?;
+            Aim::Connect { generation, session, to, question } => {
+                self.connect(server, site, *session, generation, question.as_deref(), now)?;
                 return Ok(format!("{}{}", site.address(), to));
             }
             Aim::Again { session, to, question } => {

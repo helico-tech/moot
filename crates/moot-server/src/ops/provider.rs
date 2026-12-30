@@ -11,8 +11,13 @@ pub async fn start(server: &Server, cx: &Cx, input: AskProvider) -> Result<ToPro
     let (me, to) = (cx.account()?, provider::path(input.to)?);
     let question = input.secret.map(|secret| going(server, None, cx, &secret, "provider.connect")).transpose()?;
     let id = me.id;
+    let generation = server.attempts.connecting(id, server.clock.now())?;
     server.accounts.read(move |tx| credentials::not_connected(tx, id, &issuer)).await?;
-    provider::begin(server, cx, Aim::Connect { session: me.session()?.id, to, question: question.map(Box::new) })
+    provider::begin(
+        server,
+        cx,
+        Aim::Connect { generation, session: me.session()?.id, to, question: question.map(Box::new) },
+    )
 }
 
 pub async fn again(server: &Server, cx: &Cx, input: AskProvider) -> Result<ToProvider, ApiError> {
@@ -47,5 +52,9 @@ pub async fn disconnect(server: &Server, cx: &Cx, _: OnlyQuestion) -> Result<Don
     provider::of(server)?;
     let me = cx.account()?.clone();
     let (here, now) = (here(server, cx), server.clock.now());
-    Ok(server.accounts.write(move |tx, out| credentials::disconnect(tx, out, &me, here.as_deref(), now)).await?)
+    let attempts = server.attempts.clone();
+    Ok(server
+        .accounts
+        .write(move |tx, out| credentials::disconnect(tx, out, &attempts, &me, here.as_deref(), now))
+        .await?)
 }
