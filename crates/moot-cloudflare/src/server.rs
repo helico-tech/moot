@@ -468,17 +468,21 @@ impl Server {
         Ok(looking)
     }
 
-    async fn push_browsers(&self) -> Result<store::push_queue::Browsers> {
+    async fn push_browsers(&self, mut needed: store::push_queue::Needed) -> Result<store::push_queue::Browsers> {
         let mut all = store::push_queue::Browsers::default();
         for key in self.db.read(lifecycle::push_keys)? {
+            if needed.iter().all(|n| *n == 0) {
+                break;
+            }
             let sample: store::push_queue::Browsers =
-                self.call(&key, Command::Push(crate::push::Push::Browsers)).await?;
-            for (seen, browsers) in all.iter_mut().zip(sample) {
+                self.call(&key, Command::Push(crate::push::Push::Browsers(needed))).await?;
+            for ((seen, browsers), limit) in all.iter_mut().zip(sample).zip(&mut needed) {
                 for browser in browsers {
-                    if seen.len() == 3 {
+                    seen.insert(browser);
+                    if seen.len() >= *limit {
+                        *limit = 0;
                         break;
                     }
-                    seen.insert(browser);
                 }
             }
         }
@@ -1839,7 +1843,8 @@ impl Database {
         future_to_promise(async move {
             let server = server.ok_or(JsValue::UNDEFINED)?;
             let review = review.ok_or(JsValue::UNDEFINED)?;
-            let browsers = if review.needs_browsers() { server.push_browsers().await.ok() } else { None };
+            let needed = review.needed();
+            let browsers = if needed.iter().any(|n| *n > 0) { server.push_browsers(needed).await.ok() } else { None };
             Ok(review.finish(&server.db, browsers).into())
         })
     }

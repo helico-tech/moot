@@ -21,7 +21,7 @@ use crate::{
 pub enum Push {
     Expire(push_expiry::Check),
     Page(i64),
-    Browsers,
+    Browsers(push_queue::Needed),
     Take {
         target: Target,
         workspaces: Option<u32>,
@@ -82,7 +82,7 @@ pub fn keep(
 pub fn workspace(db: &Store, key: &Key, command: Push) -> Result<Value, ApiError> {
     match command {
         Push::Expire(check) => json(db.write(|tx, _| push_expiry::check(tx, key, check), |_| {})?),
-        Push::Browsers => json(db.read(|tx| push_queue::browsers(tx, key))?),
+        Push::Browsers(needed) => json(db.read(|tx| push_queue::browsers(tx, key, needed))?),
         Push::Page(after) => json(db.read(|tx| push_queue::page(tx, key, after))?),
         Push::Gone(browser) => json(db.write(|tx, _| push_queue::gone(tx, key, browser), |_| {})?),
         Push::Take { target, workspaces, looking, site } => {

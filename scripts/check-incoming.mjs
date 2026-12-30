@@ -502,8 +502,56 @@ async function pushLate(_, mf) {
   console.log('PASS: a delayed alarm cannot mix failures more than ten minutes apart');
 }
 
+async function pushCensus(run) {
+  const first = Date.now() + 86_400_000, due = first + 600_000;
+  for (const mode of ['single', 'missing', 'boundary', 'overflow']) {
+    await run(async (_, mf) => {
+      const { server, call, team, create } = await fixture(mf);
+      await server.seed();
+      await server.healthMode();
+      await server.enablePush(first - 100);
+      await seed(team((await create('boats')).id));
+      const other = team((await create('other')).id);
+      await seed(other, 16, 16, mode === 'single' ? 'fcm.googleapis.com' : 'web.push.apple.com');
+      if (mode === 'missing' || mode === 'overflow') await seed(other, 1, 1, mode === 'missing' ? 'other.push.apple.com' : 'fcm.googleapis.com');
+      await server.pushMessage('boats', 'one');
+      await server.pushRun(first, 503);
+      await server.pushRun(first + 100);
+      await other.measurePushReads();
+      await server.pushRun(due);
+      const rows = await other.pushDiagnosticRows();
+      assert.equal(rows, mode === 'single' ? 32 : mode === 'boundary' ? 256 : 257, mode);
+      await server.pushRun(due + 100);
+      assert.equal(await other.pushDiagnosticRows(), rows, 'no idle retry of an incomplete census');
+      assert.equal((await server.pushHealth()).wake, null);
+      const report = await call('server.check', {});
+      assert.equal(report.wrong.some(w => w.what === 'push_fails'), mode === 'boundary', mode);
+    }, `push-census-${mode}`);
+  }
+  console.log('PASS: single-service census stops early; missing services and the 256-row boundary never certify a partial census');
+}
+
+async function pushBudget(_, mf) {
+  const { server, call, team, create } = await fixture(mf);
+  const now = Date.now() + 86_400_000;
+  await server.seed();
+  await server.healthMode();
+  await server.enablePush(now);
+  const boats = team((await create('boats')).id);
+  await seed(boats, 20, 20);
+  for (let user = 2; user <= 20; user++) await server.sayPush('boats', user, now);
+  await boats.measurePushReads();
+  await call('boats/message.send', { channel: 'general', text: '@channel note', nonce: 'busy' });
+  assert.equal(await boats.pushDiagnosticRows(), 257, 'one bounded diagnostic scan, not one page per reader');
+  assert.equal(JSON.parse(await boats.pushRows()).rows.length, 20, 'all eligible browsers still queued');
+  assert.deepEqual((await call('server.check', {})).pushes[0].skipped, [], 'no partial looking count');
+  console.log('PASS: bounded message diagnostics leave delivery eligibility intact');
+}
+
 export async function incoming(run) {
   await run(pushLate, 'push-late');
+  await pushCensus(run);
+  await run(pushBudget, 'push-budget');
   await run(pushReceipts, 'push-receipts');
   await run(pushSkips, 'push-skips');
   await pushOutage(run);

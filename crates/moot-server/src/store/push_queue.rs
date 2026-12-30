@@ -15,6 +15,7 @@ use crate::push_turns::{Places, WAITING, Whose};
 use crate::secrets;
 
 const PAGE: usize = 32;
+const DIAGNOSTIC_ROWS: usize = 256;
 
 /// A fixed-size receipt. Never send a list of active users or their endpoints back to Server.
 #[derive(Default, PartialEq, Serialize, Deserialize)]
@@ -30,53 +31,47 @@ fn service(endpoint: &str) -> Option<usize> {
     SERVICES.iter().position(|s| s.trim_start_matches('.') == name)
 }
 
-fn skipped(tx: &Transaction, message: i64, looking: &[i64]) -> Result<Notes> {
+/// The extra query must not scan the channel again. Seek by active user, including
+/// off rows in the limit. Omit the observation rather than report a partial count.
+fn looking_counts(tx: &Transaction, message: i64, looking: &str) -> Result<[u64; SERVICES.len()]> {
     let sql = format!(
-        "SELECT count(*) FROM ({NOTIFIED}) n WHERE NOT EXISTS
-        (SELECT 1 FROM push_subscriptions p WHERE p.user_id = n.id AND NOT p.off)"
+        "SELECT id, CASE WHEN NOT off AND EXISTS ({NOTIFIED} AND u.id = b.user_id) THEN endpoint END
+         FROM push_subscriptions b INDEXED BY push_user
+         WHERE b.user_id IN (SELECT value FROM json_each(?2)) LIMIT ?3"
     );
-    let no_subscription = tx.query_row(&sql, [message], |r| r.get::<_, u32>(0))?;
-    let mut notes = Notes { no_subscription: no_subscription.into(), ..Default::default() };
-    if !looking.is_empty() {
-        let sql = format!(
-            "SELECT p.id, p.endpoint FROM push_subscriptions p
-            WHERE p.id > ?3 AND NOT p.off AND p.user_id IN (SELECT value FROM json_each(?2))
-            AND p.user_id IN ({NOTIFIED}) ORDER BY p.id LIMIT ?4"
-        );
-        let looking = serde_json::to_string(looking)?;
-        let mut statement = tx.prepare_cached(&sql)?;
-        let mut after = 0i64;
-        loop {
-            let mut rows = statement.query(params![message, looking, after, PAGE as i64])?;
-            let mut count = 0;
-            while let Some(row) = rows.next()? {
-                after = row.get(0)?;
-                if let Some(i) = service(&row.text(1)?) {
-                    notes.looking[i] += 1;
-                }
-                count += 1;
-            }
-            if count < PAGE {
-                break;
-            }
+    let mut statement = tx.prepare_cached(&sql)?;
+    let mut rows = statement.query(params![message, looking, (DIAGNOSTIC_ROWS + 1) as i64])?;
+    let mut counts = [0; SERVICES.len()];
+    for _ in 0..DIAGNOSTIC_ROWS {
+        let Some(row) = rows.next()? else { return Ok(counts) };
+        if let Some(i) = row.optional_text(1)?.as_deref().and_then(service) {
+            counts[i] += 1;
         }
     }
-    Ok(notes)
+    if rows.next()?.is_some() {
+        return Err(Error::Value);
+    }
+    Ok(counts)
 }
 
 /// In the message transaction, after mentions, only on the new-message branch. Nobody active
 /// at that point can become eligible by going away while the queue drains.
 pub fn enqueue(tx: &Transaction, key: &Key, message: i64, looking: &[i64]) -> Result<Notes> {
     lifecycle::gate(tx, key, false)?;
-    // Missing diagnostic reads must not turn a message into a failed write.
-    let mut notes = skipped(tx, message, looking).unwrap_or_default();
+    let observe = !looking.is_empty() && looking.len() <= DIAGNOSTIC_ROWS;
     let looking = serde_json::to_string(looking)?;
-    let from = format!(
-        "FROM ({NOTIFIED}) n JOIN push_subscriptions p ON p.user_id = n.id
-                        JOIN push_browsers b ON b.subscription_id = p.id
-                        WHERE NOT p.off AND p.user_id NOT IN (SELECT value FROM json_each(?2))"
+    // Count people without subscriptions during the mandatory audience count, not in another scan.
+    let sql = format!(
+        "SELECT count(b.id) FILTER (WHERE p.user_id NOT IN (SELECT value FROM json_each(?2))),
+                             count(*) FILTER (WHERE p.id IS NULL)
+        FROM ({NOTIFIED}) n LEFT JOIN push_subscriptions p INDEXED BY push_user ON p.user_id = n.id AND NOT p.off
+        LEFT JOIN push_browsers b ON b.subscription_id = p.id"
     );
-    let count: usize = tx.query_row(&format!("SELECT count(*) {from}"), params![message, looking], |r| r.get(0))?;
+    let (count, none): (usize, u32) = tx.query_row(&sql, params![message, looking], |r| Ok((r.get(0)?, r.get(1)?)))?;
+    let mut notes = Notes { no_subscription: none.into(), ..Default::default() };
+    if observe {
+        notes.looking = looking_counts(tx, message, &looking).unwrap_or_default();
+    }
     if count == 0 {
         return Ok(notes);
     }
@@ -91,7 +86,10 @@ pub fn enqueue(tx: &Transaction, key: &Key, message: i64, looking: &[i64]) -> Re
     // As on native, keep the newest tail even when one message has more than WAITING browsers.
     let sql = format!(
         "INSERT INTO push_queue(message_id, browser)
-        SELECT ?1, browser FROM (SELECT p.user_id, p.id, b.id AS browser {from}
+        SELECT ?1, browser FROM (SELECT p.user_id, p.id, b.id AS browser
+          FROM ({NOTIFIED}) n JOIN push_subscriptions p ON p.user_id = n.id
+          JOIN push_browsers b ON b.subscription_id = p.id
+          WHERE NOT p.off AND p.user_id NOT IN (SELECT value FROM json_each(?2))
           ORDER BY p.user_id DESC, p.id DESC LIMIT ?3) ORDER BY user_id, id"
     );
     tx.execute(&sql, params![message, looking, WAITING as i64])?;
@@ -185,33 +183,44 @@ pub fn take(tx: &Transaction, key: &Key, offer: &Target, signed_in: bool, lookin
     }))
 }
 
-/// Three distinct failures suffice without a census. For fewer than three failures,
-/// three live browsers already disprove “all”. Bound every SQL page and the RPC reply.
+/// A zero skips this service. Otherwise stop as soon as enough distinct browsers
+/// disprove “all failed”. Never send one workspace the hashes from another.
+pub type Needed = [usize; SERVICES.len()];
 pub type Browsers = [BTreeSet<[u8; 32]>; SERVICES.len()];
 
-pub fn browsers(tx: &Transaction, key: &Key) -> Result<Browsers> {
+pub fn browsers(tx: &Transaction, key: &Key, needed: Needed) -> Result<Browsers> {
     lifecycle::gate(tx, key, false)?;
     let mut seen = Browsers::default();
-    let mut statement = tx
-        .prepare_cached("SELECT id, endpoint FROM push_subscriptions WHERE id > ?1 AND NOT off ORDER BY id LIMIT ?2")?;
+    if needed.iter().any(|&n| n > 3) {
+        return Err(Error::Value);
+    }
+    // Off subscriptions count towards the read budget too. Read one extra id to
+    // distinguish an exact fit from a partial census, which proves nothing.
+    let mut statement = tx.prepare_cached(
+        "SELECT id, CASE WHEN NOT off THEN endpoint END FROM push_subscriptions WHERE id > ?1 ORDER BY id LIMIT ?2",
+    )?;
     let mut after = 0i64;
-    loop {
-        let mut rows = statement.query([after, PAGE as i64])?;
-        let mut count = 0;
-        while let Some(row) = rows.next()? {
+    for page in 0..=DIAGNOSTIC_ROWS / PAGE {
+        let sentinel = page * PAGE == DIAGNOSTIC_ROWS;
+        let mut rows = statement.query([after, if sentinel { 1 } else { PAGE as i64 }])?;
+        for _ in 0..PAGE {
+            let Some(row) = rows.next()? else { return Ok(seen) };
+            if sentinel {
+                return Err(Error::Value);
+            }
             after = row.get(0)?;
-            let endpoint = row.text(1)?;
+            let Some(endpoint) = row.optional_text(1)? else { continue };
             if let Some(i) = service(&endpoint)
-                && seen[i].len() < 3
+                && seen[i].len() < needed[i]
             {
                 seen[i].insert(secrets::hash(&endpoint));
+                if seen.iter().zip(needed).all(|(ids, limit)| ids.len() >= limit) {
+                    return Ok(seen);
+                }
             }
-            count += 1;
-        }
-        if count < PAGE || seen.iter().all(|one| one.len() == 3) {
-            return Ok(seen);
         }
     }
+    Err(Error::Value)
 }
 
 // Server database below. Only the serialized Server turn moves a wake or admits a batch.

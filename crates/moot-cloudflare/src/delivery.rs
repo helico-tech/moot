@@ -316,8 +316,17 @@ impl PushReview {
         Some(Self { observer, totals, now })
     }
 
-    pub fn needs_browsers(&self) -> bool {
-        self.totals.failures().any(|f| f.ready(self.now) && f.recent().len() < 3)
+    pub fn needed(&self) -> store::push_queue::Needed {
+        std::array::from_fn(|i| {
+            let Some(f) = service(i).and_then(|name| self.totals.services.get(name)).and_then(|s| s.failures.as_ref())
+            else {
+                return 0;
+            };
+            match f.recent().len() {
+                n @ 1..=2 if f.ready(self.now) => n + 1,
+                _ => 0,
+            }
+        })
     }
 
     pub fn finish(mut self, db: &store::Store, browsers: Option<store::push_queue::Browsers>) -> Option<String> {

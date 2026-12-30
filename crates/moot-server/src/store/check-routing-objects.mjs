@@ -1953,6 +1953,7 @@ export class CheckWorkspace extends Workspace {
     const storage = this.ctx.storage;
     const exec = (...args) => {
       const rows = Array.from(storage.sql.exec(...args).raw());
+      if (/^SELECT (?:p\.)?id, [\s\S]*endpoint[\s\S]*FROM push_subscriptions/i.test(args[0])) this.diagnosticRows += rows.length;
       this.maxRows = Math.max(this.maxRows, rows.length);
       for (const row of rows) for (const value of row) {
         if (typeof value === 'string') this.maxText = Math.max(this.maxText, value.length);
@@ -1961,8 +1962,9 @@ export class CheckWorkspace extends Workspace {
     };
     this.db?.free();
     this.db = open({ transactionSync: work => storage.transactionSync(work), sql: { exec } }, 'workspace');
-    this.maxRows = this.maxText = 0;
+    this.diagnosticRows = this.maxRows = this.maxText = 0;
   }
+  pushDiagnosticRows() { return this.diagnosticRows; }
   pushReadSizes() { return [this.maxRows, this.maxText]; }
   pushRows() {
     const sql = this.ctx.storage.sql;
