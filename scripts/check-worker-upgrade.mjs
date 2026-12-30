@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import { createHash, randomBytes } from 'node:crypto';
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { resolve } from 'node:path';
+import { setTimeout as wait } from 'node:timers/promises';
 import { Log, LogLevel, Miniflare } from 'miniflare';
 import { authenticator } from './check-authenticator.mjs';
 
@@ -217,6 +218,35 @@ async function inspect(build, kind, name) {
   return objects.getByName(name);
 }
 
+const snapshot = async object => JSON.parse(await object.fingerprint());
+
+async function workspaceAlarms(room) {
+  const due = Date.now() + 600_000;
+  await room.arm(due);
+  const before = await snapshot(room);
+  lastCall = 'unconfirmed stamp';
+  assert.equal(await room.cold(due, 'before'), 'refused');
+  assert.deepEqual(await snapshot(room), before);
+  lastCall = 'failed open after compatible stamp';
+  assert.equal(await room.cold(due, 'commit'), 'refused');
+  const { guard, membership } = await room.deadlines();
+  assert.deepEqual([guard, membership, (await snapshot(room)).alarm], [due + 60_000, due + 30_000, due + 30_000]);
+  lastCall = 'failed cleanup after open';
+  assert.equal(await room.cold(guard, 'cleanup'), 'refused');
+  const retry = guard + 60_000;
+  assert.equal((await snapshot(room)).alarm, retry);
+  assert.equal((await room.deadlines()).guard, retry);
+  lastCall = 'retry';
+  assert.equal(await room.cold(retry), 'ok');
+  assert.equal((await room.deadlines())?.guard, undefined);
+  lastCall = 'alarm after removal';
+  await room.erase();
+  const empty = await snapshot(room);
+  assert.equal(await room.cold(), 'ok');
+  assert.deepEqual(await snapshot(room), empty);
+  console.log('PASS: no writes before validation, failed compatible open keeps retry and earlier wake, no recreation after removal');
+}
+
 async function schemas({ team, object }) {
   const migrations = read('crates/moot-server/src/store/migrations.rs');
   const paths = [...migrations.matchAll(/include_str!\(".*?migrations\/([^"]+\.sql)"\)/g)].map(match => match[1]);
@@ -227,15 +257,23 @@ async function schemas({ team, object }) {
     assert.ok(count[kind] > prefix);
     const name = `interrupted-${kind}`;
     const old = await inspect(a, kind, name);
+    if (kind === 'workspace') {
+      const empty = await snapshot(old);
+      assert.equal(await old.cold(), 'ok');
+      assert.deepEqual(await snapshot(old), empty);
+    }
     await old.prefix(kind, files.slice(0, prefix).map(path => read(`crates/moot-server/migrations/${path}`)));
-    const before = await old.fingerprint();
+    const before = await snapshot(old);
     assert.equal(await old.migrate(kind, 'commit'), 'Could not open the database.');
     const retry = await inspect(b, kind, name);
-    assert.equal(await retry.fingerprint(), before);
+    assert.deepEqual(await snapshot(retry), before);
     assert.equal(await retry.migrate(kind), count[kind]);
     assert.equal(await retry.migrate(kind), count[kind]);
     if (kind === 'server') assert.deepEqual(await retry.serverPrefix(prefix), [4, 50, 1000, 100]);
-    else assert.deepEqual(await retry.tokenKinds(), [0, 1]);
+    else {
+      assert.deepEqual(await retry.tokenKinds(), [0, 1]);
+      await workspaceAlarms(retry);
+    }
   }
   console.log(`PASS: interrupted populated prefixes, restart and atomic retry to ${count.server}/${count.workspace}`);
 
@@ -243,8 +281,12 @@ async function schemas({ team, object }) {
     const name = kind === 'workspace' ? team : 'server';
     const current = await inspect(b, kind, name);
     assert.equal(await current.migrate(kind), count[kind]);
+    lastCall = 'compatible cold alarm';
+    assert.equal(await current.cold(), 'ok');
+    const due = Date.now() + 600_000;
+    await current.arm(due);
     assert.equal(await current.future(kind), count[kind] + 1);
-    const before = await current.fingerprint();
+    const before = await snapshot(current);
     await boot(`future ${kind}`, a);
     if (kind === 'workspace') {
       await call('team/message.send', { channel: 'general', text: 'Refuse this' }, owner, 503);
@@ -252,8 +294,20 @@ async function schemas({ team, object }) {
     } else await call('server.info', {}, {}, 503);
     const refused = await inspect(a, kind, name);
     assert.equal(await refused.migrate(kind), 'This database needs a newer moot.');
-    assert.equal(await refused.fingerprint(), before);
+    assert.deepEqual(await snapshot(refused), before);
+    // Direct delivery must not displace a still-scheduled alarm. Workerd itself consumes a real one.
+    lastCall = 'cold alarm with pending wake';
+    assert.equal(before.alarm, due);
+    assert.equal(await refused.cold(due), 'refused');
+    assert.deepEqual(await snapshot(refused), before);
+    lastCall = 'workerd alarm';
+    await refused.fire();
+    const stop = Date.now() + 5000;
+    while (!await refused.delivered() && Date.now() < stop) await wait(10);
+    assert.equal(await refused.delivered(), 'refused');
+    assert.deepEqual(await snapshot(refused), { ...before, alarm: null });
     assert.equal(await stored(), object);
+    console.log(`PASS: future ${kind} cold alarm preserved pending wake; actual delivery consumed only the platform alarm`);
   }
   console.log('PASS: both future schemas refused; application tables, rows, key-value data and R2 unchanged');
 }

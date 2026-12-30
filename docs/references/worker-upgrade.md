@@ -62,5 +62,19 @@ return HTTP 503, and the store must explicitly require a newer moot. The other w
 only the first is incompatible. The test compares digests of the affected object's schema, rows and key-value
 data before and after refusal, and checks the private bytes. It never lowers a stamp.
 
+### Alarms during rollback
+
+The inspection module also runs fresh application objects on that storage. Calling the alarm handler directly
+must leave a pending alarm at exactly the same time. For a real workerd delivery the platform consumes the
+alarm. The fixture catches the refusal so the platform does not retry it. Neither object may change application
+data, including saved deadlines, or set a replacement alarm for an incompatible database.
+
+`Server` checks the stamp in its constructor. A cold `Workspace` alarm skips an empty or removed object and
+opens a populated database before consuming deadlines. If storage fails **after** confirming compatibility,
+the one-minute retry guard still applies and an earlier wake still wins. The check interrupts the open on both
+sides of that decision, retries on compatible storage and delivers an alarm after removal. If the stamp cannot
+be checked, moot leaves scheduling alone and propagates the failure. Platform retries are finite. A prolonged
+failure can leave cleanup waiting for the next admitted request on a compatible build.
+
 The official button, browser-only upgrade, real deployment metadata and logs, secret and domain retention,
 custom-domain recovery, hosted rollout and platform rollback still need separate, authorized verification.
