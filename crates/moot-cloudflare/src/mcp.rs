@@ -241,8 +241,8 @@ fn respond(
     };
     let id = id.as_ref();
     let method = method.as_str();
-    let modern = match negotiate::check(headers, id, method, &params) {
-        Ok(modern) => modern,
+    let mode = match negotiate::check(headers, id, method, &params) {
+        Ok(mode) => mode,
         Err(reply) => return reply,
     };
     // Notifications never execute tools, even if they name one.
@@ -252,22 +252,32 @@ fn respond(
     let mut result = match method {
         "initialize" if negotiate::initial(&params) => negotiate::initialize(&params),
         "server/discover" if params.is_object() => return Reply::rpc(200, id, "result", negotiate::discover()),
-        "ping" if !modern => json!({}),
+        "ping" if !mode.modern => json!({}),
         "tools/list" => json!(mcp_tools::catalogue(scope)),
         "tools/call" => {
+            let status = if mode.missing_caps { 400 } else { 200 };
             let call = match call(bytes, params) {
                 Ok(call) => call,
-                Err(error) => return Reply::rpc(200, id, "error", error),
+                Err(error) => return Reply::rpc(status, id, "error", error),
             };
             let row = match mcp_tools::resolve(scope, &call.name) {
                 Ok(row) => row,
-                Err(error) => return Reply::rpc(200, id, "error", json!(error)),
+                Err(error) => return Reply::rpc(status, id, "error", json!(error)),
             };
             json!(mcp_tools::answer(row, run(row, Value::Object(call.arguments)).map_err(numbered)))
         }
-        _ => return Reply::rpc(if modern { 404 } else { 200 }, id, "error", json!({"code":-32601,"message":method})),
+        _ => {
+            return Reply::rpc(
+                if mode.negotiated { 404 } else { 200 },
+                id,
+                "error",
+                json!({"code":-32601,"message":method}),
+            );
+        }
     };
-    if !modern && let Some(map) = result.as_object_mut() {
+    if !mode.modern
+        && let Some(map) = result.as_object_mut()
+    {
         for key in ["resultType", "ttlMs", "cacheScope"] {
             map.remove(key);
         }

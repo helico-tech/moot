@@ -104,6 +104,21 @@ fn probes() -> Vec<(String, &'static str, String, Headers)> {
     let all = vec![(VERSION, LATEST), (METHOD, "tools/call"), (NAME, "server_info")];
     let info = call("server_info");
     let new = modern(info.clone());
+    for (label, mut body) in [
+        ("null state", info.clone()),
+        ("unknown tool", call("missing")),
+        ("unknown method", rpc("unsupported")),
+        ("success", info.clone()),
+        ("ping", rpc("ping")),
+    ] {
+        if label == "null state" {
+            body["params"]["requestState"] = Value::Null;
+        }
+        for (caps, meta) in [("absent", json!({META:OLD})), ("present", json!({META:OLD,CAPS:{}}))] {
+            body["params"]["_meta"] = meta;
+            post(&format!("negotiated legacy {label} caps {caps}"), body.clone(), vec![(VERSION, OLD)]);
+        }
+    }
     for (label, name) in [
         ("matching", "=?base64?c2VydmVyX2luZm8=?="),
         ("wrong", "=?base64?b3RoZXI=?="),

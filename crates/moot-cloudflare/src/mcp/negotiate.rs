@@ -90,9 +90,17 @@ fn standard(headers: &Value, method: &str, params: &Value, init: bool) -> Result
     Ok(())
 }
 
+// A version in _meta selects negotiated HTTP errors even for an older result format.
+#[derive(Default)]
+pub(super) struct Mode {
+    pub modern: bool,
+    pub negotiated: bool,
+    pub missing_caps: bool,
+}
+
 /// Legacy clients send neither standard headers nor per-request metadata. A modern header is checked
 /// against the body before any method is selected. Client information is optional, capabilities are not.
-pub(super) fn check(headers: &Value, id: Option<&Value>, method: &str, params: &Value) -> Result<bool, Reply> {
+pub(super) fn check(headers: &Value, id: Option<&Value>, method: &str, params: &Value) -> Result<Mode, Reply> {
     let header = headers["mcp-protocol-version"].as_str();
     let mismatch = |message: String| Reply::error(id, -32020, message);
     if repeated(header) {
@@ -127,7 +135,7 @@ pub(super) fn check(headers: &Value, id: Option<&Value>, method: &str, params: &
         }
     }
     if init || id.is_none() {
-        return Ok(false);
+        return Ok(Mode::default());
     }
     let missing = "request _meta is missing or has malformed required fields";
     let caps = capabilities(&meta[CAPS]);
@@ -136,7 +144,7 @@ pub(super) fn check(headers: &Value, id: Option<&Value>, method: &str, params: &
             let fields = if caps { PROTOCOL.to_string() } else { format!("{PROTOCOL}, {CAPS}") };
             return Err(Reply::error(id, -32602, format!("Invalid params: {missing}: {fields}")));
         }
-        return Ok(false);
+        return Ok(Mode::default());
     };
     let h =
         header.ok_or_else(|| mismatch("request _meta protocolVersion requires MCP-Protocol-Version header".into()))?;
@@ -157,5 +165,5 @@ pub(super) fn check(headers: &Value, id: Option<&Value>, method: &str, params: &
     if (modern || method == "server/discover") && !caps {
         return Err(Reply::error(id, -32602, format!("{missing}: {CAPS}")));
     }
-    Ok(modern)
+    Ok(Mode { modern, negotiated: true, missing_caps: !caps })
 }
