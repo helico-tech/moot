@@ -41,6 +41,7 @@ e2e-cloudflare *args: _worker-ui _browser
 
 # Build and verify the precompiled Worker archive and deployment repository locally.
 build-cloudflare: _worker-tools _npm
+    node scripts/check-cloudflare-distribution.mjs
     node scripts/build-cloudflare.mjs
 
 _worker-ui: _worker-tools _npm
