@@ -2,8 +2,16 @@
 # Build the web app and install the pinned local tools before this recipe (see justfile).
 set -eu
 cd "$(dirname "$0")/.."
-unset MINIFLARE_WORKERD_PATH
+unset MINIFLARE_WORKERD_PATH NODE_USE_ENV_PROXY HTTP_PROXY HTTPS_PROXY ALL_PROXY http_proxy https_proxy all_proxy
+unset DEBUG PWDEBUG PLAYWRIGHT_HTML_OUTPUT_DIR PLAYWRIGHT_JSON_OUTPUT_FILE
 case ${1:-} in serve|test) command=$1; shift ;; *) echo 'Usage: browser-worker.sh serve | test [Playwright filters]' >&2; exit 2 ;; esac
+# Do not let a filter turn on Playwright diagnostics or substitute a configuration/reporter.
+for arg in "$@"; do
+  case $arg in
+    --workers=*|--grep|--grep=*|--grep-invert|--grep-invert=*|-g|--list|--repeat-each=*) ;;
+    -*) echo 'Use a file, --grep, --grep-invert, --workers=N, --repeat-each=N or --list.' >&2; exit 2 ;;
+  esac
+done
 out=target/check-worker
 target=wasm32-unknown-unknown
 build() {
@@ -15,7 +23,9 @@ build default
 if grep -q browser_fixture "$out/default/moot_cloudflare.js"; then echo 'Test export in default Worker.' >&2; exit 1; fi
 cp scripts/browser-worker.mjs scripts/check-outbound.mjs "$out/"
 if [ "$command" = serve ]; then exec node "$out/browser-worker.mjs"; fi
-build browser --features worker-checks
+# Do not use worker-checks: the storage suite has a different webhook policy for its fixtures.
+cargo clippy --locked -p moot-server -p moot-cloudflare --features browser-checks --target "$target" --lib -- -D warnings
+build browser --features browser-checks
 MOOT_E2E_PIN=$(node "$out/browser-worker.mjs" pin)
 export MOOT_E2E_PIN
 cd crates/moot-web/ui

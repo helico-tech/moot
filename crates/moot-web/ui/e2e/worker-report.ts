@@ -12,7 +12,8 @@ export default class WorkerReport implements Reporter {
   onBegin(_: FullConfig, suite: Suite) { console.log(`Worker: ${suite.allTests().length} browser cases`); }
   onError(error: TestError) { failure(error); }
   onTestEnd(test: TestCase, result: TestResult) {
-    console.log(`${result.status === test.expectedStatus ? "PASS" : "FAIL"} ${test.titlePath().slice(1).join(" › ")}`);
+    const status = result.status === "skipped" ? "SKIP" : result.status === test.expectedStatus ? "PASS" : "FAIL";
+    console.log(`${status} ${test.titlePath().slice(1).join(" › ")}`);
     if (result.status !== test.expectedStatus) result.errors.forEach(failure);
   }
 }

@@ -11,6 +11,7 @@ repository.workspace = true
 workspace = true
 
 [features]
+browser-checks = []
 worker-checks = []
 
 [dependencies]

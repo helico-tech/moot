@@ -1,6 +1,7 @@
 import { createHash, generateKeyPairSync, randomBytes, sign } from "node:crypto";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
+import { httpsPage } from "./server";
 
 /* A small login provider, "Harbour ID". What it says wrong is tested in Rust: crates/moot-server/tests/it/provider.rs. */
 
@@ -29,7 +30,7 @@ export async function loginProvider(people: string[]) {
   };
   const answers: Record<string, (asked: Asked, req: IncomingMessage, res: ServerResponse) => unknown> = {
     "/.well-known/openid-configuration": () => ({
-      issuer: url, authorization_endpoint: `${url.replace("localhost", "moot.test")}/authorize`, token_endpoint: `${url}/token`, jwks_uri: `${url}/keys`,
+      issuer: url, authorization_endpoint: page?.url ?? `${url.replace("localhost", "moot.test")}/authorize`, token_endpoint: `${url}/token`, jwks_uri: `${url}/keys`,
       response_types_supported: ["code"], subject_types_supported: ["public"], id_token_signing_alg_values_supported: ["RS256"],
     }),
     "/keys": () => ({ keys: [{ ...publicKey.export({ format: "jwk" }), kid: "1", use: "sig", alg: "RS256" }] }),
@@ -65,7 +66,9 @@ export async function loginProvider(people: string[]) {
     if (!res.writableEnded) res.setHeader("content-type", "application/json").end(JSON.stringify(said ?? {}));
   });
   await new Promise<void>((ready) => { server.listen(0, "127.0.0.1", ready); });
-  const loopback = `http://localhost:${(server.address() as AddressInfo).port}`;
+  const port = (server.address() as AddressInfo).port;
+  const page = await httpsPage(port, "/authorize", "127.0.0.1");
+  const loopback = `http://localhost:${port}`;
   url = process.env.MOOT_E2E_WORKER ? "https://id.example" : loopback;
   return {
     /** What moot is told of it. */
@@ -74,6 +77,6 @@ export async function loginProvider(people: string[]) {
     visits,
     /** Its clock stands still, at the time that moot has. */
     at: (time: number) => { now = () => time; },
-    [Symbol.asyncDispose]: async () => { server.closeAllConnections(); await new Promise((done) => server.close(done)); },
+    [Symbol.asyncDispose]: async () => { await page?.close(); server.closeAllConnections(); await new Promise((done) => server.close(done)); },
   };
 }

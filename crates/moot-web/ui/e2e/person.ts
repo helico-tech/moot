@@ -39,13 +39,6 @@ export async function likeSafari(context: BrowserContext) {
 
 /** From here on `page.goto("/c/1")` is a page of the workspace, in every page of this browser. */
 export function atHome(context: BrowserContext, server: Server) {
-  if (server.worker) void context.route("https://id.example/authorize**", async (route) => {
-    const port = server.worker?.providerPort;
-    if (!port || port < 1024) return route.abort();
-    const { search } = new URL(route.request().url());
-    const response = await context.request.get(`http://127.0.0.1:${port}/authorize${search}`, { maxRedirects: 0 });
-    await route.fulfill({ response });
-  });
   context.on("page", (page) => {
     const goto = page.goto.bind(page);
     page.goto = (path, options) => goto(server.at(path), options);
@@ -80,7 +73,9 @@ const ASKS: Record<Asks, true> = {
 export function callerOf(server: Server, who: Who, cookie?: string, workspace = server.workspace) {
   const { url } = server;
   const post = async (op: Op, input: unknown, cookie = "") => {
-    const answer = await fetch(url + pathOf(op, workspace), { method: "POST", headers: { "content-type": "application/json", origin: url, cookie }, body: JSON.stringify(input) });
+    const address = url + pathOf(op, workspace);
+    const init = { method: "POST", headers: { "content-type": "application/json", origin: url, cookie }, body: JSON.stringify(input) };
+    const answer = await (server.worker ? server.worker.post(address, init) : fetch(address, init));
     if (!answer.ok) throw Object.assign(new Error(), { answer: await answer.text(), op });
     return answer;
   };

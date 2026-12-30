@@ -4,9 +4,11 @@ import { once } from 'node:events';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { request as https } from 'node:https';
+import { connect as dial, createServer as tcp } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { connect, setDefaultCACertificates } from 'node:tls';
+import { stripVTControlCharacters } from 'node:util';
 import { Miniflare } from 'miniflare';
 import { isolated } from './check-outbound.mjs';
 
@@ -43,6 +45,26 @@ async function trustLocal(port) {
   } finally { socket.destroy(); }
 }
 
+// Chromium follows redirects outside page.route. Give the fixture's single HTML page a
+// genuine second HTTPS origin for provider redirects and same-site cookie checks.
+export async function httpsPage(port, path, host) {
+  if (!Number.isInteger(port) || port < 1024 || port > 65535 || !['localhost', '127.0.0.1'].includes(host) ||
+      !['/', '/authorize'].includes(path)) throw Error('Invalid loopback fixture');
+  const config = { name: 'page', compatibilityDate: '2026-12-17', compatibilityFlags: ['global_fetch_strictly_public'],
+    manifest: { mainModule: 'page.mjs', modules: { 'page.mjs': esm('export default { fetch: request => fetch(request) }') } } };
+  const handler = async request => {
+    const url = new URL(request.url);
+    if (request.method !== 'GET' || url.pathname !== path) return new Response(null, { status: 404 });
+    const answer = await fetch(`http://127.0.0.1:${port}${path}${url.search}`, { redirect: 'manual' });
+    return new Response(answer.body, { status: answer.status, headers: { 'content-type': 'text/html' } });
+  };
+  const site = new Miniflare({ host: '127.0.0.1', https: true, port: 0, cf: false, enableDevRegistry: false,
+    handleStructuredLogs: () => {}, workers: [isolated({ config, dev: { outboundService: { type: 'fetcher', handler } } })] });
+  try {
+    return { url: `https://${host}:${(await site.ready).port}${path}`, close: () => site.dispose() };
+  } catch (error) { await site.dispose(); throw error; }
+}
+
 export class BrowserWorker {
   #dir;
   #relay;
@@ -52,7 +74,7 @@ export class BrowserWorker {
   // The unmodified CLI does not trust a development certificate. Use a private HTTP
   // listener, with exactly one pinned HTTPS upstream for both calls and watch.
   async cli() {
-    if (this.cliUrl) return this.cliUrl;
+    if (this.cliUrl && (!this.#mf || this.#relay?.listening)) return this.cliUrl;
     const forward = (input, response, socket) => {
       const stream = socket && input.method === 'GET' && /^\/test\/api\/v1\/events\?since=\d+$/.test(input.url);
       const op = response && input.method === 'POST' && /^\/(?:[\w-]+\/)?api\/v1\/[\w.]+$/.test(input.url);
@@ -85,6 +107,40 @@ export class BrowserWorker {
     this.cliUrl = `http://127.0.0.1:${this.#relay.address().port}`;
     return this.cliUrl;
   }
+  // Keep the advertised port across restarts. Relay opaque TLS bytes so tests can hold
+  // a connection open without answering, or cut it in the middle of an upload.
+  #listener;
+  #ends = new Set();
+  #paused = false;
+  pause() {
+    this.#paused = true;
+    for (const end of this.#ends) end.pause();
+  }
+  resume() {
+    this.#paused = false;
+    for (const end of this.#ends) end.resume();
+  }
+  async #listen() {
+    this.#listener = tcp(near => {
+      if (!this.#upstream) return near.destroy();
+      const far = dial(this.#upstream, '127.0.0.1');
+      for (const [from, to] of [[near, far], [far, near]]) {
+        this.#ends.add(from);
+        from.on('error', () => to.destroy()).on('close', () => { this.#ends.delete(from); to.destroy(); });
+        from.pipe(to);
+        if (this.#paused) from.pause();
+      }
+    });
+    this.#listener.listen(this.#port, '127.0.0.1');
+    await once(this.#listener, 'listening');
+    this.#port = this.#listener.address().port;
+  }
+  // A second person's API call must still reach the real Worker while the browser is cut off.
+  post(url, init) {
+    if (new URL(url).origin !== this.url) throw Error('Not this Worker');
+    return this.#paused ? this.#mf.dispatchFetch(url, init) : fetch(url, init);
+  }
+  #upstream;
   #mf;
   #port = 0;
   #key = randomBytes(32).toString('base64url');
@@ -125,18 +181,14 @@ export class BrowserWorker {
         env: { ...login, SERVER: object('Server'), WORKSPACES: object('Workspace'), FILES: { type: 'r2' }, ASSETS: { type: 'assets' },
           VERSION: { type: 'json', value: { id: this.#version } }, MOOT_SETUP_KEY: text(this.#key), MOOT_URL: text(this.url),
           ...(settings.MOOT_MAX_UPLOAD && { MOOT_MAX_UPLOAD: text(settings.MOOT_MAX_UPLOAD) }) } };
-      return { host: '127.0.0.1', https: true, port: this.#port, cf: false, enableDevRegistry: false,
-        resourcePersistencePath: this.#dir, handleStructuredLogs: line => log(line.message), workers: [isolated({ config,
+      return { host: '127.0.0.1', https: true, port: 0, cf: false, enableDevRegistry: false,
+        resourcePersistencePath: this.#dir, handleStructuredLogs: line => log(stripVTControlCharacters(line.message)), workers: [isolated({ config,
           dev: { outboundService: { type: 'fetcher', handler: request => this.outbound(request) } } })] };
     };
     try {
+      await this.#listen();
       this.#mf = new Miniflare(options());
-      const { port } = await this.#mf.ready;
-      // Set the trusted address from our actual listener, never from an incoming request.
-      if (!this.#port) {
-        this.#port = Number(port);
-        await this.#mf.setOptions(options());
-      }
+      this.#upstream = Number((await this.#mf.ready).port);
       return await trustLocal(this.#port);
     } catch (error) {
       await this.stop();
@@ -144,6 +196,10 @@ export class BrowserWorker {
     }
   }
   async stop() {
+    this.#listener?.close();
+    for (const end of this.#ends) end.destroy();
+    this.#upstream = undefined;
+    this.#paused = false;
     this.#relay?.close();
     for (const socket of this.#sockets) socket.destroy();
     await this.#mf?.dispose();
@@ -153,6 +209,10 @@ export class BrowserWorker {
 
 if (import.meta.main) {
   const dir = mkdtempSync(join(tmpdir(), 'moot-worker-'));
+  // Miniflare handles SIGINT and SIGTERM with process.exit(). In that path an async
+  // finally block never gets a turn, so remove the setup key and storage synchronously.
+  const cleanup = () => rmSync(dir, { recursive: true, force: true });
+  process.once('exit', cleanup);
   const worker = new BrowserWorker(dir);
   try {
     const pin = await worker.start({}, () => {});
@@ -164,5 +224,5 @@ if (import.meta.main) {
       await new Promise(done => { process.once('SIGINT', done); process.once('SIGTERM', done); });
     }
   } catch { console.error('Could not run the local Worker.'); process.exitCode = 1; }
-  finally { await worker.stop(); rmSync(dir, { recursive: true, force: true }); }
+  finally { await worker.stop(); cleanup(); process.off('exit', cleanup); }
 }

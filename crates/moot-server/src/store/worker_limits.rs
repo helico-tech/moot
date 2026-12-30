@@ -18,14 +18,14 @@ pub enum AddressLimit {
     WrongWebhook,
 }
 
-#[cfg(feature = "worker-checks")]
+#[cfg(feature = "browser-checks")]
 thread_local! {
     static BROWSER_FIXTURE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 
 impl Store {
     /// One fresh isolate per browser case, like MOOT_TEST_LIMITS=off in the native fixture.
-    #[cfg(feature = "worker-checks")]
+    #[cfg(feature = "browser-checks")]
     pub fn browser_fixture() {
         BROWSER_FIXTURE.set(true);
     }
@@ -162,7 +162,7 @@ impl MakerCorrection {
 }
 
 fn deadline(limit: Limit, full_at: i64, charged_at: Option<i64>, now: Time) -> Result<(i64, Option<Duration>)> {
-    #[cfg(feature = "worker-checks")]
+    #[cfg(feature = "browser-checks")]
     if BROWSER_FIXTURE.get() {
         return Ok((now.0, None));
     }

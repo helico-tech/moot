@@ -23,12 +23,24 @@ type Env = Record<string, string>;
 interface BrowserWorker {
   readonly url: string;
   readonly setupLink: string;
-  providerPort?: number;
   webhookPort?: number;
   cliUrl?: string;
   cli(): Promise<string>;
   start(settings: Env, log: (line: string) => void): Promise<void>;
+  post(url: string, init: RequestInit): Promise<Response>;
+  pause(): void;
+  resume(): void;
   stop(): Promise<void>;
+}
+
+type PageSite = { url: string; close(): Promise<void> };
+const runtime = () => import(pathToFileURL(path.join(root, "target/check-worker/browser-worker.mjs")).href) as Promise<{
+  BrowserWorker: new (dir: string) => BrowserWorker;
+  httpsPage(port: number, path: string, host: string): Promise<PageSite>;
+}>;
+
+export async function httpsPage(port: number, path: string, host: string) {
+  if (process.env.MOOT_E2E_WORKER) return (await runtime()).httpsPage(port, path, host);
 }
 
 export type Serve = {
@@ -38,7 +50,7 @@ export type Serve = {
   env?: Env;
 };
 
-/** One `moot serve` with a folder and a port of its own. */
+/** One native server or local Worker with a folder and a port of its own. */
 export class Server {
   /** Its data folder. */
   readonly dir: string;
@@ -75,8 +87,7 @@ export class Server {
     await mkdir(server.dir, { mode: 0o700 });
     try {
       if (process.env.MOOT_E2E_WORKER) {
-        const module = pathToFileURL(path.join(root, "target/check-worker/browser-worker.mjs")).href;
-        const { BrowserWorker } = await import(module) as { BrowserWorker: new (dir: string) => BrowserWorker };
+        const { BrowserWorker } = await runtime();
         server.#worker = new BrowserWorker(server.dir);
         server.#env = { HOME: server.#home, XDG_CONFIG_HOME: server.#home, TMPDIR: server.#home };
       }
@@ -150,8 +161,8 @@ export class Server {
   }
 
   /** It answers nobody until `resume`: a slow server, for a step where `page.route` would change what the browser does. */
-  pause() { this.#child?.kill("SIGSTOP"); }
-  resume() { this.#child?.kill("SIGCONT"); }
+  pause() { this.#worker?.pause(); this.#child?.kill("SIGSTOP"); }
+  resume() { this.#worker?.resume(); this.#child?.kill("SIGCONT"); }
 
   /** It ends at once, as when the power goes: every connection breaks where it is. */
   async crash() {

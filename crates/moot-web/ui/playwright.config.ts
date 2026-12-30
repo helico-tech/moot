@@ -4,7 +4,7 @@ import { defineConfig } from "@playwright/test";
 // network sees it: plain HTTP on a name that is not localhost. Where a browser finds `moot.localhost` by itself is not up to us.
 const hosts = "--host-resolver-rules=MAP moot.test 127.0.0.1, MAP moot.localhost 127.0.0.1";
 const worker = !!process.env.MOOT_E2E_WORKER;
-const chromium = { channel: "chromium", launchOptions: { args: worker ? [`--ignore-certificate-errors-spki-list=${process.env.MOOT_E2E_PIN}`, "--host-resolver-rules=MAP localhost 127.0.0.1, MAP * ~NOTFOUND"] : [hosts] } };
+const chromium = { channel: "chromium", launchOptions: { args: worker ? [`--ignore-certificate-errors-spki-list=${process.env.MOOT_E2E_PIN}`, "--host-resolver-rules=MAP localhost 127.0.0.1, MAP 127.0.0.1 127.0.0.1, MAP * ~NOTFOUND"] : [hosts] } };
 // Drawn by the graphics card, round corners differ by a shade from one run to the next, and so does the picture's sha256.
 const camera = { channel: "chromium", launchOptions: { args: [hosts, "--disable-gpu-rasterization"] } };
 const others = ["**/shots/**", "**/speed.spec.ts"];
@@ -35,7 +35,7 @@ export default defineConfig({
     locale: "en-US",
     timezoneId: "UTC",
     serviceWorkers: "block",
-    ...(worker && { ignoreHTTPSErrors: true, proxy: { server: "http://127.0.0.1:1", bypass: "localhost,127.0.0.1" } }),
+    ...(worker && { screenshot: "off" as const, ignoreHTTPSErrors: true, proxy: { server: "http://127.0.0.1:1", bypass: "localhost,127.0.0.1" } }),
     trace: worker ? "off" : "retain-on-failure",
     video: worker ? "off" : "retain-on-failure",
     contextOptions: { reducedMotion: "reduce" },
