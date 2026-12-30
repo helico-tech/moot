@@ -6,7 +6,7 @@ use moot_api::{
 use super::{ADMINS, Cx, file, invalid};
 use crate::auth::Caller;
 use crate::log::event;
-use crate::store::{self, NewUser, Out, Sent, Transaction, Uid};
+use crate::store::{self, Out, Sent, Transaction, Uid};
 use crate::{App, auth, membership, text};
 
 /// What a picture of somebody can be: every browser shows these.
@@ -318,27 +318,15 @@ async fn move_out_or_in(
 }
 
 pub async fn create_bot(app: &App, cx: &Cx, input: CreateBot, actor: store::Actor) -> Result<User, ApiError> {
-    let handle = text::handle(&input.handle).map_err(|e| e.at("handle"))?;
-    let name = text::name(&input.name).map_err(|e| e.at("name"))?;
+    let bot = membership::Bot::new(input)?;
     let (app, now, me) = (app.clone(), app.clock.now(), cx.caller()?.id);
     auth::to_the_end(async move {
         // The handles of the accounts stand still meanwhile: no bot gets one of those, also not of somebody who is not in here.
         let _turn = app.my_turn().await?;
-        let wanted = handle.clone();
+        let wanted = bot.handle.clone();
         let of_an_account = !app.accounts.read(move |tx| store::handle_is_free(tx, &wanted, None, now)).await?;
         let make = app.maker(me);
-        let bot = app.store.write(move |tx, out| {
-            if of_an_account || store::is_handle_taken(tx, &handle, None)? {
-                return Err(ApiError::new(ErrorCode::Conflict, "That handle is taken.").at("handle").into());
-            }
-            make(tx, out)?;
-            let id =
-                store::add_user(tx, &NewUser { account: None, handle: &handle, name: &name, role: Role::Member }, now)?;
-            let bot = store::user(tx, &UserRef::Id(id))?;
-            out.note(actor.on("user", id).of(id));
-            out.events.push(Sent::to_everyone(EventBody::UserCreated { user: bot.clone() }));
-            Ok(bot)
-        });
+        let bot = app.store.write(move |tx, out| bot.create(tx, out, of_an_account, actor, now, make));
         Ok(bot.await?)
     })
     .await

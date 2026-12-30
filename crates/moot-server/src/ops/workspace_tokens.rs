@@ -1,10 +1,19 @@
-//! The tokens a workspace member can take away.
+//! The tokens a workspace member can see and take away.
 use crate::access::ADMINS;
 use crate::identity::Caller;
 use crate::preview::Asked;
 use crate::store::{self, Actor, Out, Transaction, View};
 use crate::tokens::{lines, which_one};
-use moot_api::{ApiError, Done, ErrorCode, RevokeToken, Role, Time, Token, UserKind, UserRef};
+use moot_api::{ApiError, Done, ErrorCode, List, ListTokens, RevokeToken, Role, Time, Token, UserKind, UserRef};
+
+/// How many one person or bot can have. The list always fits on one page.
+pub const MOST: u32 = 50;
+
+pub fn list(tx: &Transaction, caller: &Caller, input: ListTokens, now: Time) -> store::Result<List<Token>> {
+    let of = whose(tx, caller, input.user.as_ref(), now)?;
+    let items = store::tokens_of(tx, of, View { now, mine: caller.token() })?;
+    Ok(List { count: items.len() as u32, limit: MOST, truncated: false, next_cursor: None, items })
+}
 
 /// The two ids resolved by the authorized preview, never by the client.
 #[derive(Clone, Copy, PartialEq)]

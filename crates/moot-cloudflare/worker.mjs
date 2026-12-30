@@ -194,6 +194,14 @@ async function pushKey() {
 }
 
 export class Workspace extends DurableObject {
+  tokenCalls = (user, value) => {
+    const kv = this.ctx.storage.kv;
+    const key = `token-calls:${user}`;
+    if (value === undefined) return kv.get(key);
+    if (value === '') kv.delete(key);
+    else kv.put(key, value);
+  };
+
   receive(message) {
     return turn(this.ctx, async () => {
       const [key, command] = JSON.parse(message);
@@ -211,7 +219,7 @@ export class Workspace extends DurableObject {
         throw new Error('Missing workspace');
       }
       this.db ??= open(storage, 'workspace');
-      const [reply, signal] = this.db.receive(message, creating ? await pushKey() : undefined);
+      const [reply, signal] = this.db.receive(message, creating ? await pushKey() : undefined, this.tokenCalls);
       const changed = this.db.take_changes() || Object.hasOwn(command, 'Advance');
       if (!Object.hasOwn(JSON.parse(reply), 'Ok')) return { reply, changed };
       if (command === 'VerifyPurge') {

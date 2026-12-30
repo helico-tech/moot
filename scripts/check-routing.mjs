@@ -153,7 +153,7 @@ async function users(call) {
   }
   await list({}, {}, 401);
   await show(1, serverToken, 401);
-  assert.equal((await call('bikes/user.show', { user: 2 })).handle, 'cal');
+  assert.equal((await call('bikes/user.show', { user: 2 })).handle, 'cal-new');
   await call('bikes/user.list', {}, member, 404);
   console.log('PASS: user pages include bots, exact cursors, handle and id lookups stay in the workspace');
 }
@@ -495,6 +495,172 @@ async function revokeTokens(call, server, team) {
   assert.deepEqual(await call('bikes/client.boot', {}), boot);
   assert.deepEqual((await call('bikes/event.list', { since: boot.seq })).items, []);
   console.log('PASS: token self-revoke, hidden targets, changed rights, single charges, rollback and private audit');
+}
+
+const directoryToken = name => ({ authorization: `Bearer moot_not-a-real-directory-${name}` });
+
+async function directoryOps(mf, call, server, team) {
+  const ids = await team.seedDirectory();
+  const cal = session('cal'), reader = directoryToken('reader'), manager = directoryToken('manager');
+  const helper = directoryToken('helper');
+  const list = (who, user, status) => call('bikes/token.list', { user }, who, status);
+  const rename = (name, who, status) => call('bikes/workspace.update', { name }, who, status);
+  const bot = (handle, who, status) => call('bikes/user.create_bot', { name: '  Stock   bot ', handle }, who, status);
+  const copy = async () => (await call('workspace.list', {})).items.find(w => w.id === 2).name;
+  const mine = async () => (await call('account.show', {}, cal)).workspaces[0].name;
+  const boot = () => call('bikes/client.boot', {}, cal);
+  for (const [who, status] of [[{}, 401], [serverToken, 401], [member, 404]]) {
+    await list(who, false, status);
+    await rename(false, who, status);
+    await bot(false, who, status);
+  }
+  for (const who of [cal, reader, helper]) {
+    await rename(false, who, 403);
+    await bot(false, who, 403);
+  }
+  await list(reader, false, 400);
+  const first = await list(reader, '@ANA');
+  assert.deepEqual(first.items.map(t => [t.id, t.current, t.last_used_at, t.last_hour]),
+    [[ids.reader, true, null, 4], [ids.manager, false, null, 0]]);
+  assert.deepEqual({ ...first, items: [] }, { count: 2, limit: 50, truncated: false, next_cursor: null, items: [] });
+  assert.doesNotMatch(JSON.stringify(first), /not-a-real|hash|secret/i);
+  assert.ok((await list(admin)).items[0].last_used_at);
+  assert.deepEqual((await list(cal)).items.map(t => [t.id, t.current]), [[ids.cal, false]]);
+  await list(cal, 1, 403);
+  await list(cal, 3, 403);
+  await list(reader, 3, 403); // a read token does not have its owner's admin rights
+  await list(admin, 2, 403);
+  await list(admin, JSON.rawJSON('9223372036854775807'), 404);
+  await list(directoryToken('idle'), undefined, 401);
+  assert.deepEqual((await list(manager, '@HELPER')).items.map(t => [t.id, t.current, t.last_hour]),
+    [[ids.helper, false, 2]]);
+  assert.equal((await list(helper)).items[0].current, true);
+  const saved = await team.calls(3);
+  assert.doesNotMatch(saved, /not-a-real|helper|secret|hash|Bearer/);
+  assert.equal(JSON.parse(saved).tokens[ids.helper].each.length, 60);
+  await team.calls(3, 'old');
+  assert.equal((await list(admin, 3)).items[0].last_hour, 0);
+  await list(helper);
+  await team.calls(3, 'full');
+  assert.equal((await list(helper)).items[0].last_hour, 1);
+  assert.deepEqual(Object.keys(JSON.parse(await team.calls(3)).tokens), [String(ids.helper)]);
+  await team.calls(3, 'wrong owner');
+  assert.equal((await list(admin, 3)).items[0].last_hour, 0);
+  await team.primeAllowance('token', ids.helper, 30_000);
+  await list(helper, undefined, 429);
+  assert.equal((await list(admin, 3)).items[0].last_hour, 0);
+  await team.primeAllowance('token', ids.helper, 0);
+  await list(helper);
+  await call('bikes/token.revoke', { sure: true }, helper);
+  assert.equal(await team.calls(3), undefined);
+  assert.equal((await list(admin, 3)).count, 0);
+
+  const before = await boot();
+  const socket = await openSocket(mf, `${site}/bikes/api/v1/events?since=${before.seq}`, reader);
+  const next = async () => JSON.parse((await socket.next()).data);
+  assert.equal((await next()).type, 'presence');
+  assert.equal((await next()).seq, before.seq);
+  assert.equal((await rename('  ', admin, 400)).error.field, 'name');
+  await call('bikes/workspace.update', { name: 'Mine', pending: {} }, admin, 400);
+  await call('bikes/user.create_bot', { handle: 'stock', name: 'Stock', of_an_account: false }, admin, 400);
+  await server.socketFixture('extra session');
+  await server.faultAt('expire after preview');
+  await bot('stock', session('extra'), 401);
+  await server.faultAt(null);
+  await server.socketFixture('end extra');
+  await team.failNextAction();
+  await rename('Rolled back', admin, 500);
+  assert.deepEqual((await boot()).workspace, before.workspace);
+  assert.equal(await server.runRepair(), true);
+  await server.disarm();
+  const allowance = await team.tokenAllowances(ids.manager, true);
+  const renamed = await rename('  Harbour \t Bikes\u200b ', manager);
+  assert.deepEqual(renamed, { ...before.workspace, name: 'Harbour Bikes' });
+  assert.equal((await team.tokenAllowances(ids.manager, false)).token - allowance.token, 50);
+  assert.equal(await copy(), renamed.name);
+  assert.equal(await mine(), renamed.name);
+  assert.equal((await server.info('bikes')).dirty, 0);
+  assert.deepEqual(await rename(renamed.name), renamed);
+  assert.equal((await boot()).seq, before.seq + 1);
+  await server.pendingHandle();
+  const maker = await team.primeAllowance('makes', 1, 29 * 60_000);
+  assert.equal((await bot('channel', admin, 400)).error.field, 'handle');
+  for (const handle of ['ana', 'cal', ' CAL-NEW ', '@Ben', 'retained', 'helper']) {
+    const { error } = await bot(handle, manager, 409);
+    assert.deepEqual([error.message, error.field], ['That handle is taken.', 'handle']);
+  }
+  await team.failNextAction();
+  await bot('stock', admin, 500);
+  assert.equal((await team.tokenAllowances(1, false)).makes, maker);
+  const made = await bot(' @STOCK ', manager);
+  assert.deepEqual([made.handle, made.name, made.role, made.kind], ['stock', 'Stock bot', 'member', 'bot']);
+  assert.equal((await team.tokenAllowances(1, false)).makes, maker + 60_000);
+  await bot('stock', admin, 409);
+  await bot('ben', admin, 409);
+  await bot('another', admin, 429);
+  assert.equal((await list(admin, made.id)).count, 0);
+  const changed = await rename('Workshop');
+  assert.equal(await copy(), changed.name);
+  assert.equal((await server.info('bikes')).dirty, 1); // the pending account handle still needs repair
+  assert.equal((await boot()).users[1].handle, 'cal');
+  assert.equal(await server.runRepair(), true);
+  const repaired = await boot();
+  assert.equal(repaired.users[1].handle, 'cal-new');
+  assert.deepEqual(repaired.users.at(-1), made);
+  assert.deepEqual(repaired.workspace, changed);
+  const replay = await call('bikes/event.list', { since: before.seq }, cal);
+  assert.deepEqual(replay.items.map(e => e.type), ['workspace.updated', 'user.created', 'workspace.updated', 'user.updated']);
+  assert.deepEqual(replay.items.slice(0, 3).map(e => e.data), [{ workspace: renamed }, { user: made }, { workspace: changed }]);
+  // The repair fixture runs without the live alarm flush. Compare the three operation events here.
+  for (const item of replay.items.slice(0, 3)) assert.deepEqual(await next(), item);
+  socket.socket.close();
+  assert.equal((await list(admin)).items[0].last_hour, 6); // five calls and one open, not socket rechecks
+  const actions = (await team.channelActions()).filter(a => ['workspace.update', 'user.create_bot'].includes(a.op));
+  assert.deepEqual(actions.map(a => [a.op, a.by_id, a.key, a.token_id, a.on, a.target_id]), [
+    ['workspace.update', 1, 'token', ids.manager, 'workspace', 2],
+    ['user.create_bot', 1, 'token', ids.manager, 'user', made.id],
+    ['workspace.update', 1, 'session', null, 'workspace', 2],
+  ]);
+  await server.faultAt('expire manage');
+  const expired = await rename('Too late', manager, 403);
+  await server.faultAt(null);
+  assert.equal(expired.error.open_url, `${site}/bikes/settings/tokens`);
+  assert.deepEqual(expired, await rename('Too late', manager, 403));
+  assert.equal((await list(admin)).items[1].may, 'write');
+  assert.equal(await server.runRepair(), true);
+  const last = await team.primeAllowance('makes', 1, 29 * 60_000);
+  const ordinary = await server.allowances(true);
+  await server.faultAt('after Directory');
+  await bot('runner', admin, 503);
+  await server.faultAt(null);
+  assert.equal((await server.allowances(false)).session - ordinary.session, 50);
+  await bot('runner', admin, 409);
+  assert.equal((await team.tokenAllowances(1, false)).makes, last + 60_000);
+  const runner = (await boot()).users.at(-1);
+  assert.equal(runner.handle, 'runner');
+  const action = (await team.channelActions()).at(-1);
+  assert.deepEqual([action.op, action.key, action.target_id], ['user.create_bot', 'session', runner.id]);
+  assert.equal((await server.info('bikes')).memberships, 2);
+  await server.failNameCopy();
+  assert.equal((await rename('Confirmed')).name, 'Confirmed');
+  assert.equal(await mine(), 'Confirmed');
+  assert.equal(await copy(), changed.name);
+  assert.equal((await server.info('bikes')).dirty, 1);
+  assert.equal(await server.runRepair(), true);
+  assert.equal(await copy(), 'Confirmed');
+  await team.calls(1, 'fail removal');
+  assert.deepEqual(await call('bikes/token.revoke', { sure: true }, manager), {});
+  assert.ok(JSON.parse(await team.calls(1)).tokens[ids.manager]); // the statistics write failed, not the revoke
+  assert.equal((await list(admin)).count, 1);
+  assert.equal(JSON.parse(await team.calls(1)).tokens[ids.manager], undefined);
+  await server.faultAt('after Directory');
+  await rename('Final', admin, 503);
+  await server.faultAt(null);
+  assert.equal((await server.info('bikes')).dirty, 1);
+  assert.equal(await copy(), 'Confirmed');
+  assert.equal(await mine(), 'Final');
+  assert.equal((await boot()).workspace.name, 'Final');
+  console.log('PASS: token visibility, socket counts, bot handle reservations and maker order, rename audit, live replay and copy recovery');
 }
 
 async function confirming(mf, call, server, team) {
@@ -844,6 +1010,7 @@ export async function routing(run) {
     await call('workspace.restore', { address: 'bikes' });
     await invitations(call, server, team(2));
     await revokeTokens(call, server, team(2));
+    await directoryOps(mf, call, server, team(2));
     console.log('PASS: trusted routing, UID membership, private channel, token scope, origin, switching and retry after lost invite reply');
     await server.faultAt('after Initialize');
     await create('repair', 503);
@@ -852,9 +1019,15 @@ export async function routing(run) {
   });
   await run(async (_, mf) => {
     const { server, call, create, team } = await fixture(mf);
+    const counts = async () => (await call('bikes/token.list', {})).items[0].last_hour;
+    assert.equal(await counts(), 6);
+    await mf.unsafeEvictDurableObject('check', 'CheckWorkspace', { name: '2' });
+    assert.equal(await counts(), 6);
     await server.expireRequests(); // A fresh creation allowance for the interrupted repairs.
     await server.faultAt('before Probe');
     assert.equal(await server.runRepair(), false);
+    assert.equal((await server.info('bikes')).dirty, 0);
+    assert.equal((await call('workspace.list', {})).items.find(w => w.id === 2).name, 'Final');
     await create('repair', 409);
     await call('repair/channel.show', general, admin, 404);
     await server.faultAt(null);
@@ -968,6 +1141,7 @@ export async function routing(run) {
     assert.equal((await server.remove('north'))[0], 200);
     await call('workspace.restore', { address: 'bikes' });
     await call('bikes/channel.show', general);
+    assert.equal((await call('bikes/token.list', {})).items[0].last_hour, 0); // different generation
     console.log('PASS: pending work counts toward capacity; a refused restore does not touch the closed workspace');
     const missing = await server.info('north');
     const orphan = `workspaces/${missing.id}/${missing.incarnation}/file`;

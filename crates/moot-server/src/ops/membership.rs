@@ -1,9 +1,10 @@
 //! The workspace side of creation, invitations and switching. No call to the server while a transaction is open.
 use crate::input::Page;
-use crate::store::{self, Handles, NewUser, Out, Result, Sent, Transaction, Uid};
+use crate::store::{self, Actor, Handles, NewUser, Out, Result, Sent, Transaction, Uid};
+use crate::text;
 use moot_api::{
-    Account, ApiError, Channel, ChannelKind, ChannelRef, ErrorCode, EventBody, Invite, InviteShown, Level, List,
-    ListUsers, Me, MyWorkspace, Notify, OneUser, Role, Standing, Time, User, UserRef,
+    Account, ApiError, Channel, ChannelKind, ChannelRef, CreateBot, ErrorCode, EventBody, Invite, InviteShown, Level,
+    List, ListUsers, Me, MyWorkspace, Notify, OneUser, Role, Standing, Time, UpdateWorkspace, User, UserRef, Workspace,
 };
 
 /// One snapshot for the page. A later write has a later sequence and comes on the stream.
@@ -31,6 +32,58 @@ pub fn list_users(input: ListUsers) -> std::result::Result<impl FnOnce(&Transact
 
 pub fn show_user(tx: &Transaction, input: OneUser) -> Result<User> {
     store::user(tx, &input.user)
+}
+
+pub fn workspace_name(input: UpdateWorkspace) -> std::result::Result<String, ApiError> {
+    text::name(&input.name).map_err(|e| e.at("name"))
+}
+
+pub fn rename(tx: &Transaction, out: &mut Out, name: String, actor: Actor) -> Result<Workspace> {
+    let before = store::workspace(tx)?;
+    if before.name == name {
+        return Ok(before);
+    }
+    store::rename_workspace(tx, &name)?;
+    out.note(actor.on("workspace", before.id));
+    let workspace = Workspace { name, ..before };
+    out.events.push(Sent::to_everyone(EventBody::WorkspaceUpdated { workspace: workspace.clone() }));
+    Ok(workspace)
+}
+
+/// The account check and the workspace write must use exactly the same handle.
+#[cfg_attr(target_arch = "wasm32", derive(serde::Serialize, serde::Deserialize))]
+pub struct Bot {
+    pub handle: String,
+    name: String,
+}
+
+impl Bot {
+    pub fn new(input: CreateBot) -> std::result::Result<Self, ApiError> {
+        let handle = text::handle(&input.handle).map_err(|e| e.at("handle"))?;
+        let name = text::name(&input.name).map_err(|e| e.at("name"))?;
+        Ok(Self { handle, name })
+    }
+
+    pub fn create(
+        self,
+        tx: &Transaction,
+        out: &mut Out,
+        of_an_account: bool,
+        actor: Actor,
+        now: Time,
+        make: impl FnOnce(&Transaction, &mut Out) -> Result<()>,
+    ) -> Result<User> {
+        if of_an_account || store::is_handle_taken(tx, &self.handle, None)? {
+            return Err(ApiError::new(ErrorCode::Conflict, "That handle is taken.").at("handle").into());
+        }
+        make(tx, out)?;
+        let user = NewUser { account: None, handle: &self.handle, name: &self.name, role: Role::Member };
+        let id = store::add_user(tx, &user, now)?;
+        let bot = store::user(tx, &UserRef::Id(id))?;
+        out.note(actor.on("user", id).of(id));
+        out.events.push(Sent::to_everyone(EventBody::UserCreated { user: bot.clone() }));
+        Ok(bot)
+    }
 }
 
 /// What the workspace needs from the account of the owner or a person joining.

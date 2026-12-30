@@ -7,11 +7,9 @@ use super::{Cx, invalid};
 use crate::auth::Caller;
 use crate::store::{self, Transaction, View};
 pub(super) use crate::tokens::{lines, which_one};
-use crate::workspace_tokens::{self, whose};
+use crate::workspace_tokens::{self, MOST, whose};
 use crate::{App, auth, text, time};
 
-/// How many one person or bot can have.
-const MOST: u32 = 50;
 const DAY: i64 = 86_400_000;
 
 /// For how many days one may manage. Nothing for one that may not.
@@ -95,16 +93,11 @@ pub async fn create(app: &App, cx: &Cx, input: CreateToken, actor: store::Actor)
 
 pub async fn list(app: &App, cx: &Cx, input: ListTokens) -> Result<List<Token>, ApiError> {
     let (caller, now) = (cx.caller()?.clone(), app.clock.now());
-    let items = app.store.read(move |tx| {
-        let of = whose(tx, &caller, input.user.as_ref(), now)?;
-        store::tokens_of(tx, of, View { now, mine: caller.token() })
-    });
-    let mut items = items.await?;
-    for token in &mut items {
+    let mut list = app.store.read(move |tx| workspace_tokens::list(tx, &caller, input, now)).await?;
+    for token in &mut list.items {
         token.last_hour = app.calls.last_hour((app.id, token.id), now);
     }
-    // There are never more than fit on one page.
-    Ok(List { count: items.len() as u32, limit: MOST, truncated: false, next_cursor: None, items })
+    Ok(list)
 }
 
 pub async fn revoke(app: &App, cx: &Cx, input: RevokeToken, actor: store::Actor) -> Result<Done, ApiError> {

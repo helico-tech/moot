@@ -14,13 +14,19 @@ export class CheckServer extends Server {
       return send(id, message);
     };
     this.send = async (id, message) => {
-      const [, command] = JSON.parse(message);
+      const [key, command] = JSON.parse(message);
       const op = typeof command === 'string' ? command : Object.keys(command)[0];
       this.lookup = `${id}:${op}`;
       if (this.fault === `before ${op}` || (this.fault === 'stop both' && ['Commit', 'TokenWorks'].includes(op))) {
         throw new Error('Interrupted');
       }
-      if (op === 'Commit') {
+      if (command.Directory?.pending.change.Rename) {
+        const { storage } = this.ctx;
+        if (!this.info(key.address).dirty || !(await storage.get('repairAt')) || !(await storage.getAlarm())) {
+          throw new Error('Unprotected remote rename');
+        }
+      }
+      if (op === 'Commit' || op === 'Directory') {
         const team = this.env.WORKSPACES.getByName(id);
         if (this.fault === 'use token') await team.useHelperToken();
         if (this.fault === 'expire token') await team.expireToken();
@@ -196,6 +202,33 @@ export class CheckServer extends Server {
       FROM workspaces w WHERE address = ?`, address).toArray();
     return row;
   }
+  pendingHandle() {
+    const { sql } = this.ctx.storage;
+    sql.exec("UPDATE accounts SET handle = 'cal-new' WHERE id = 13");
+    sql.exec("INSERT INTO old_handles VALUES ('cal', 13, ?), ('retained', 12, ?)", Date.now() + day, Date.now() + day);
+    sql.exec("UPDATE workspaces SET dirty = 1 WHERE address = 'bikes'");
+  }
+  async disarm() {
+    await this.ctx.storage.put('repairAt', null);
+    await this.ctx.storage.deleteAlarm();
+  }
+  failNameCopy() {
+    const { storage } = this.ctx;
+    const current = this.db;
+    const name = () => storage.sql.exec("SELECT name FROM workspaces WHERE address = 'bikes'").one().name;
+    const before = name();
+    this.db = open({
+      sql: storage.sql,
+      transactionSync: work => storage.transactionSync(() => {
+        const result = work();
+        if (name() !== before) {
+          this.db = current;
+          throw new Error('Interrupted directory copy');
+        }
+        return result;
+      }),
+    }, 'server');
+  }
   async remove(address) {
     return this.ctx.blockConcurrencyWhile(async () => {
       await this.arm();
@@ -316,6 +349,43 @@ export class CheckWorkspace extends Workspace {
   tokenActions() {
     return this.ctx.storage.sql.exec(`SELECT by_id, key, token_id, asked_by, "on", target_id, owner_id
       FROM actions WHERE op = 'token.revoke' ORDER BY seq`).toArray();
+  }
+  async seedDirectory() {
+    const { sql } = this.ctx.storage;
+    const now = Date.now();
+    for (const [user, name, may, age] of [[1, 'reader', 'read', 0], [1, 'manager', 'manage', 0],
+      [3, 'helper', 'read', 100], [1, 'idle', 'read', 100], [2, 'cal', 'write', 0]]) {
+      sql.exec(`INSERT INTO tokens (user_id, hash, name, may, manage_until, created_by, created_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?)`, user, await hash(`moot_not-a-real-directory-${name}`), name, may,
+        may === 'manage' ? now + day : null, user === 3 ? 1 : user, now - age * day);
+    }
+    return Object.fromEntries(sql.exec('SELECT name, id FROM tokens').raw());
+  }
+  primeAllowance(kind, owner, debt) {
+    const now = Date.now();
+    this.ctx.storage.sql.exec('INSERT OR REPLACE INTO rate_buckets (kind, owner, full_at, charged_at) VALUES (?, ?, ?, ?)',
+      kind, owner, now + debt, now);
+    return now + debt;
+  }
+  calls(user, step) {
+    const saved = this.tokenCalls(user);
+    if (!step) return saved;
+    if (step === 'fail removal') {
+      const calls = this.tokenCalls;
+      const count = value => Object.keys(JSON.parse(value).tokens).length;
+      this.tokenCalls = (...args) => {
+        if (args.length === 1 || count(args[1]) >= count(saved)) return calls(...args);
+        this.tokenCalls = calls;
+        throw new Error('Statistics unavailable');
+      };
+      return;
+    }
+    const hour = JSON.parse(saved);
+    const minutes = Object.values(hour.tokens)[0];
+    if (step === 'old') minutes.newest -= 60;
+    if (step === 'full') hour.tokens = Object.fromEntries(Array.from({ length: 50 }, (_, i) => [100 + i, minutes]));
+    if (step === 'wrong owner') hour.owner[0] ^= 1;
+    this.tokenCalls(user, JSON.stringify(hour));
   }
   async seedInvites() {
     const sql = this.ctx.storage.sql, now = Date.now();

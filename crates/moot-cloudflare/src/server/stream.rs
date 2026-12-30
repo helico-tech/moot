@@ -59,11 +59,21 @@ fn replay(
     }
 }
 
-pub(crate) fn pages(db: &Store, key: &Key, requests: Vec<(Reader, Option<i64>)>) -> Result<Vec<Option<Page>>> {
+pub(crate) fn pages(
+    db: &Store,
+    key: &Key,
+    requests: Vec<(Reader, Option<i64>)>,
+    used: impl Fn(i64, i64),
+) -> Result<Vec<Option<Page>>> {
     let mut budget = Budget { bytes: 1024 * 1024, frames: 500 };
     let mut pages = Vec::new();
     for (reader, after) in requests {
-        pages.push(page(db, key, reader, after, &mut budget)?);
+        let opening = matches!(reader, Reader::Bearer(_));
+        let page = page(db, key, reader, after, &mut budget)?;
+        if opening && let Some(Page { user, token: Some(token), .. }) = &page {
+            used(*user, *token);
+        }
+        pages.push(page);
         if budget.bytes == 0 || budget.frames == 0 {
             break;
         }

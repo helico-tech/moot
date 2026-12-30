@@ -3,7 +3,6 @@
 pub(crate) mod addresses;
 pub mod auth;
 pub(crate) mod clock;
-pub(crate) mod counts;
 pub(crate) mod deliveries;
 pub mod demo;
 pub mod events;
@@ -41,10 +40,10 @@ use moot_api::{ApiError, Time};
 use tokio::sync::{Mutex, OwnedMutexGuard, watch};
 use tokio::time::{Instant, sleep};
 
+use crate::counts::Counts;
 use auth::Caller;
 pub use clock::Clock;
 use clock::Running;
-use counts::Counts;
 use files::Files;
 use passkeys::{Attempts, Site};
 use provider::Provider;

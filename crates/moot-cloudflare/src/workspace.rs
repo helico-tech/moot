@@ -1,6 +1,10 @@
 //! Private messages from Server. A browser never gets to supply a principal, object id or command.
+mod calls;
 mod confirm;
-pub use confirm::{CallResult, Checked};
+mod directory;
+pub use confirm::Checked;
+pub use directory::{Change, Pending};
+use js_sys::Function;
 use moot_api::{ApiError, Limit, ListEvents, May, OneChat, Scope, Time};
 use moot_server::identity::{self, Asks, Caller};
 use moot_server::membership::{self, Person};
@@ -68,10 +72,19 @@ pub enum Command {
     Invite { hash: [u8; 32], uid: Option<Uid> },
     Join { hash: [u8; 32], person: Person, names: Names },
     Call { principal: Principal, site: String, op: String, content_type: Option<String>, body: String },
+    Directory { principal: Principal, pending: Pending, of_an_account: bool },
     Commit { principal: Principal, op: String, checked: Checked },
     TokenWorks(Target),
     VerifyPurge,
     Forget,
+}
+
+/// Private RPC result, separate from anything an operation can return.
+#[derive(Serialize, Deserialize)]
+pub enum CallResult {
+    Answer(Value),
+    Commit(Checked),
+    Directory(Pending),
 }
 
 /// A private instruction for connected sockets, never part of the HTTP result or event log.
@@ -84,11 +97,11 @@ enum Signal {
 #[wasm_bindgen]
 impl Database {
     /// A typed reply or a redacted error. Never let a driver exception cross the binding.
-    pub fn receive(&self, message: &str, push: Option<Vec<u8>>) -> Result<js_sys::Array, JsError> {
+    pub fn receive(&self, message: &str, push: Option<Vec<u8>>, counts: &Function) -> Result<js_sys::Array, JsError> {
         let mut signal = None;
         let result = serde_json::from_str(message)
             .map_err(|_| unavailable())
-            .and_then(|(key, command)| self.apply(key, command, push, &mut signal));
+            .and_then(|(key, command)| self.apply(key, command, push, &mut signal, counts));
         let invalid = |_| JsError::new("Invalid workspace response");
         let reply = serde_json::to_string(&result).map_err(invalid)?;
         let signal = signal.as_ref().map(serde_json::to_string).transpose().map_err(invalid)?;
@@ -112,6 +125,7 @@ impl Database {
         command: Command,
         push: Option<Vec<u8>>,
         signal: &mut Option<Signal>,
+        counts: &Function,
     ) -> Result<Value, ApiError> {
         let db = &self.0;
         if db.kind() != Kind::Workspace {
@@ -138,8 +152,11 @@ impl Database {
                 })
                 .map_err(Into::into);
         }
+        let calls = calls::Calls { kv: counts, key: &key };
         match command {
-            Command::Listen(readers) => json(stream::pages(db, &key, readers)?),
+            Command::Listen(readers) => json(stream::pages(db, &key, readers, |user, token| {
+                calls.record(db, user, token, now);
+            })?),
             Command::Probe => json(db.read(|tx| lifecycle::probe(tx, &key))?),
             Command::Initialize { owner, name } => {
                 let push: [u8; 32] = push.and_then(|bytes| bytes.try_into().ok()).ok_or_else(unavailable)?;
@@ -189,11 +206,21 @@ impl Database {
                 let asks = db.read(|tx| principal.identify(tx, &key, page.as_deref(), now))?;
                 // Workspace owns user and token buckets. Server counted ordinary sessions.
                 db.charge(&asks, row.limit, now)?;
+                let caller = asks.caller()?;
+                if let Some(token) = caller.token() {
+                    calls.record(db, caller.id, token, now);
+                }
                 access::admit(&asks, row.who)?;
                 let input = input::json(content_type.as_deref(), body.as_bytes());
                 access::key_opens(&asks, &row, input.as_ref().ok())?;
                 let fields = Value::Object(input::fields(&row, input?)?);
-                let caller = asks.caller()?;
+                if matches!(row.id, "workspace.update" | "user.create_bot") {
+                    let pending = Pending::prepare(row.id, caller, fields);
+                    if pending.is_err() {
+                        self.touch_token(caller, now);
+                    }
+                    return json(pending);
+                }
                 if row.on_top == Some(Limit::Destroys) {
                     let answer = Checked::prepare(self, &key, &principal, &asks, &row, fields, now);
                     // A self-revoke must compare the same last-used line on both turns.
@@ -205,6 +232,12 @@ impl Database {
                 let make = |tx: &store::Transaction, _: &mut store::Out| tx.charge_makes(caller, now);
                 // The inner result distinguishes a handler failure from refusal before admission.
                 let answer = (|| match row.id {
+                    "token.list" => {
+                        let input = input::read(fields)?;
+                        let mut list = db.read(|tx| moot_server::workspace_tokens::list(tx, caller, input, now))?;
+                        calls.fill(&mut list.items, now);
+                        json(list)
+                    }
                     "invite.list" => {
                         let _: moot_api::Nothing = input::read(fields)?;
                         json(db.read(|tx| invitations::list(tx, caller, now))?)
@@ -263,7 +296,7 @@ impl Database {
                             identity::Key::Token(_) => None,
                         };
                         *signal = Some(Signal::Presence {
-                            key,
+                            key: key.clone(),
                             user: caller.id,
                             session,
                             token: caller.token(),
@@ -312,10 +345,20 @@ impl Database {
                 self.touch_token(caller, now);
                 json(answer.map(CallResult::Answer))
             }
+            Command::Directory { principal, pending, of_an_account } => {
+                pending.commit(self, &key, principal, of_an_account, now)
+            }
             Command::Commit { principal, op, checked } => {
                 let row = row::find(&op).ok_or_else(unavailable)?;
                 // Keep an explicit refusal distinct from transport loss.
-                json(checked.commit(self, &key, &principal, &row, now))
+                let target = checked.revoking;
+                let result = checked.commit(self, &key, &principal, &row, now);
+                if result.is_ok()
+                    && let Some(target) = target
+                {
+                    calls.remove(target);
+                }
+                json(result)
             }
             Command::TokenWorks(target) => json(db.read(|tx| {
                 lifecycle::gate(tx, &key, false)?;

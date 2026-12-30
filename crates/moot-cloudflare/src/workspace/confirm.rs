@@ -10,15 +10,8 @@ use moot_server::{
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use super::{Database, Principal};
+use super::{CallResult, Database, Principal};
 use crate::server::unavailable;
-
-/// Private RPC result, separate from anything an operation can return.
-#[derive(Serialize, Deserialize)]
-pub enum CallResult {
-    Answer(Value),
-    Commit(Checked),
-}
 
 /// Never read from the public request. Names have already been replaced with ids.
 #[derive(Serialize, Deserialize, PartialEq)]

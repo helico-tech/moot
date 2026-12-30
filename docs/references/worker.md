@@ -23,7 +23,15 @@ Use the numeric workspace id as the [object name](https://developers.cloudflare.
 
 Serialize the handoff with [blockConcurrencyWhile](https://developers.cloudflare.com/durable-objects/api/state/). The workspace never calls back into the waiting server. Schedule a durable [alarm](https://developers.cloudflare.com/durable-objects/api/alarms/) before writes that can leave work on the other side. Save a rotating cursor before contacting at most four workspaces per alarm. Keep an hourly wakeup while retaining deleted workspaces. Ordinary eviction is not a restart. A missed heartbeat of over two hours or a backward clock jump starts a new day of grace.
 
+For a rename, arm the alarm and mark the directory entry before asking the workspace to write. A lost reply leaves the mark. After a confirmed write, copy just the name. A failed copy does not undo success. Clear the mark only if it was not already there: an earlier handle or membership change may still need repair. For a new bot, Server checks the exact cleaned handle against current and retained account handles and holds its turn until the workspace has answered. Workspace rechecks the caller and their rights in the write, then charges for a bot only if the handle is free there too.
+
 Deletion and restoration advance the generation on both sides. Closing copies the last active members, including joins whose replies never arrived. A stale call cannot reopen a closed workspace. Keep a reopening workspace out of routing and the switcher until it acknowledges the new generation. Before removal, mark the directory entry and seal the matching workspace against restoration. Only then remove [private R2 objects](https://developers.cloudflare.com/r2/api/workers/workers-api-reference/) under `workspaces/<id>/<stamp>/`, one page per turn. Record the confirmed removal of the last file page in the directory. Only then ask the workspace to forget its alarm and database, and free the address after confirmation. A lost reply can repeat that work safely. An empty database before file removal is not permission to remove anything. These are local checks, not measurements of hosted durability or limits.
+
+## Token calls
+
+For `token.list`, count one call after the ordinary rate check, even if the role, token rights or input later fail. Count an authenticated socket opening once, not the checks on later pages or wakes. The count includes the list call itself. The last-use timestamp is separate and is touched after the handler.
+
+The native process counts in memory from startup. Workspace keeps one private storage value per user who called with a token, so ordinary eviction does not reset the hour. It holds at most 50 token ids, each with 60 minute totals, and an owner check tied to the workspace incarnation, generation and user. It holds no token secrets or lookup hashes. A new generation starts at zero. Drop a token’s totals on confirmed revocation. Ignore expired minutes on access and prune stale ids on a list or when making room. No timer runs to maintain counts. Statistics are best effort: a storage failure can lose counts but cannot undo or repeat an operation.
 
 ## Local check
 

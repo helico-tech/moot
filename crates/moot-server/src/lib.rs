@@ -15,6 +15,7 @@ pub mod attachments;
 mod bucket;
 #[path = "ops/chat.rs"]
 pub mod chat;
+pub mod counts;
 #[path = "ops/directory.rs"]
 pub mod directory;
 #[path = "ops/history.rs"]

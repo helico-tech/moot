@@ -21,7 +21,7 @@ use wasm_bindgen::prelude::*;
 
 use crate::{
     Database,
-    workspace::{CallResult, Checked, Command, Names, Principal},
+    workspace::{CallResult, Change, Checked, Command, Names, Pending, Principal},
 };
 
 type Result<T> = std::result::Result<T, ApiError>;
@@ -281,6 +281,81 @@ impl Server {
         json(one)
     }
 
+    fn still_here(
+        tx: &store::Transaction,
+        key: &Key,
+        asks: &Asks,
+        principal: Principal,
+        now: Time,
+    ) -> store::Result<()> {
+        if let Principal::Session { uid, id, .. } = principal {
+            let me = asks.account()?;
+            let current = store::session(tx, &me.hash, now)?.ok_or_else(identity::sign_in_first)?;
+            if current.id != me.id || current.uid != uid || current.session_id() != Some(id) {
+                return Err(identity::sign_in_first().into());
+            }
+        }
+        if lifecycle::route(tx, &key.address)?.as_ref() != Some(key) {
+            return Err(identity::no_workspace().into());
+        }
+        Ok(())
+    }
+
+    async fn directory_change(
+        &self,
+        key: &Key,
+        asks: &Asks,
+        principal: Principal,
+        op: row::Row,
+        pending: Pending,
+    ) -> Result<Value> {
+        if pending.operation() != op.id || op.needs_a_person() {
+            return Err(unavailable());
+        }
+        let now = Clock.now();
+        let (copy, of_an_account) = match &pending.change {
+            Change::Rename(name) => {
+                // The alarm is already armed. A lost reply leaves the marker for reconciliation.
+                let dirty = self.db.write(
+                    |tx, _| {
+                        Self::still_here(tx, key, asks, principal, now)?;
+                        let dirty = lifecycle::current(tx, key)?.dirty;
+                        lifecycle::mark(tx, key, true)?;
+                        Ok(dirty)
+                    },
+                    |_| {},
+                )?;
+                (Some((name.clone(), dirty)), false)
+            }
+            Change::CreateBot(bot) => {
+                // Server holds its turn until the workspace write, so no account can take this handle.
+                let free = self.db.read(|tx| {
+                    Self::still_here(tx, key, asks, principal, now)?;
+                    store::handle_is_free(tx, &bot.handle, None, now)
+                })?;
+                (None, !free)
+            }
+        };
+        let answer = self.call(key, Command::Directory { principal, pending, of_an_account }).await?;
+        if let Some((name, dirty)) = copy {
+            // Success is final. A name alone cannot settle an earlier handle or membership change.
+            let _ = self.db.write(
+                |tx, _| {
+                    if !lifecycle::current(tx, key)?.active() {
+                        return Err(identity::no_workspace().into());
+                    }
+                    store::call_workspace(tx, key.id, &name)?;
+                    if !dirty {
+                        lifecycle::mark(tx, key, false)?;
+                    }
+                    Ok(())
+                },
+                |_| {},
+            );
+        }
+        Ok(answer)
+    }
+
     /// Workspace checked the target, role and confirmation. Re-resolve the exact session and
     /// workspace before spending its shared allowance. Workspace already charged a bearer.
     async fn commit(
@@ -295,21 +370,10 @@ impl Server {
             return Err(unavailable());
         }
         let now = Clock.now();
-        self.db.read(|tx| {
-            if let Principal::Session { uid, id, .. } = principal {
-                let me = asks.account()?;
-                let current = store::session(tx, &me.hash, now)?.ok_or_else(identity::sign_in_first)?;
-                if current.id != me.id || current.uid != uid || current.session_id() != Some(id) {
-                    return Err(identity::sign_in_first().into());
-                }
-            } else if checked.revoking.is_none() {
-                return Err(unavailable().into());
-            }
-            if lifecycle::route(tx, &key.address)?.as_ref() != Some(key) {
-                return Err(identity::no_workspace().into());
-            }
-            Ok(())
-        })?;
+        if matches!(principal, Principal::Bearer(_)) && checked.revoking.is_none() {
+            return Err(unavailable());
+        }
+        self.db.read(|tx| Self::still_here(tx, key, asks, principal, now))?;
         if matches!(principal, Principal::Session { .. }) {
             self.db.charge_destroys(asks, now)?;
         }
@@ -374,6 +438,7 @@ impl Server {
             }
             let answer = match answer? {
                 Ok(CallResult::Answer(value)) => Ok(value),
+                Ok(CallResult::Directory(pending)) => self.directory_change(&key, &asks, principal, op, pending).await,
                 Ok(CallResult::Commit(checked)) => self.commit(&key, &asks, principal, op, checked).await,
                 Err(error) => Err(error),
             };
@@ -526,7 +591,10 @@ fn response(result: Result<Value>) -> std::result::Result<JsValue, JsValue> {
 impl Database {
     pub fn needs_repair_alarm(&self, message: &str) -> bool {
         serde_json::from_str::<Request>(message).is_ok_and(|r| {
-            matches!(r.op.as_str(), "workspace.create" | "workspace.delete" | "workspace.restore" | "invite.join")
+            matches!(
+                r.op.as_str(),
+                "workspace.create" | "workspace.update" | "workspace.delete" | "workspace.restore" | "invite.join"
+            )
         })
     }
 
