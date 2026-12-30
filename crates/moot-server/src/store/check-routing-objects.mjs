@@ -23,6 +23,11 @@ export class CheckServer extends Server {
       this.lookup = `${id}:${op}`;
       if (this.fault === `before ${op}`) throw new Error('Interrupted');
       const reply = await send(id, message);
+      if (op === 'Call' && this.hopClock != null) {
+        this.completed = true;
+        const finish = Date.now() + this.hopClock;
+        Date.now = () => finish;
+      }
       if (this.fault === `after ${op}`) throw new Error('Lost reply');
       return reply;
     };
@@ -103,6 +108,7 @@ export class CheckServer extends Server {
   }
   diagnosticFault(fault) {
     const storage = this.ctx.storage;
+    const server = this;
     let changed;
     const db = open({
       transactionSync: work => storage.transactionSync(() => {
@@ -112,7 +118,8 @@ export class CheckServer extends Server {
         return result;
       }),
       sql: { exec(statement, ...values) {
-        if ((fault === 'change full' && statement.includes('UPDATE temporary_log SET by_id')) ||
+        if ((fault === 'log completion' && server.completed && statement.includes('UPDATE temporary_log')) ||
+            (fault === 'change full' && statement.includes('UPDATE temporary_log SET by_id')) ||
             (fault === 'action' && statement.includes('INSERT INTO actions')) ||
             (fault === 'restart' && statement.includes('INSERT OR REPLACE INTO temporary_log')) ||
             (fault === 'log read' && statement.includes('SELECT version FROM temporary_log'))) {
@@ -150,6 +157,7 @@ export class CheckServer extends Server {
       offset < 0 ? expires - 60_000 : now, expires);
     return expires;
   }
+  jumpAfterCall(ms) { this.hopClock = ms; }
   reverseLogClock() {
     this.ctx.storage.sql.exec('UPDATE temporary_log SET seen = expires - 1');
   }
@@ -169,10 +177,17 @@ export class CheckServer extends Server {
     if (!this.reportLevel) return super.request(message);
     return this.ctx.blockConcurrencyWhile(async () => {
       await this.arm();
-      return this.db.check_report(message, this.send, number, this.logEnv(), record => {
-        if (this.fault === 'individual sink') throw Error('not-a-real-secret');
-        this.reports.push(JSON.parse(record));
-      }, cli);
+      const original = Date.now;
+      try {
+        return await this.db.check_report(message, this.send, number, this.logEnv(), record => {
+          if (this.fault === 'individual sink') throw Error('not-a-real-secret');
+          this.reports.push(JSON.parse(record));
+        }, cli);
+      } finally {
+        if (this.completed) Date.now = original;
+        this.completed = false;
+        this.hopClock = null;
+      }
     });
   }
   async seed() {

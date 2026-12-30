@@ -189,6 +189,29 @@ export async function temporary(run) {
     const afterSink = await stored(server);
     assert.equal(afterSink.changes, beforeSink.changes + 1);
     assert.equal(afterSink.expires, committed.body.expires_at);
+
+    // Only the Server's clock changes, after an actual Workspace call. A failed completion
+    // write must not forward the increase or turn a completed operation into an error.
+    const hop = async ms => {
+      await server.jumpAfterCall(ms);
+      const result = await call('harbour/channel.show', { channel: 'general' });
+      assert.deepEqual([result.extra, result.lines], [null, []]);
+    };
+    await server.diagnosticFault('log completion');
+    await hop(1000);
+    await hop(3_600_000);
+    assert.deepEqual(await stored(server), afterSink);
+    await server.diagnosticFault(null);
+    await server.jumpAfterCall(60_000); // A later but still valid completion advances the durable baseline.
+    assert.equal((await call('harbour/channel.show', { channel: 'general' })).lines[0].event, 'http.request');
+    assert.deepEqual((await call('account.show')).lines, []);
+    assert.equal((await stored(server)).expires, null);
+    for (const jump of [3_600_000, -60_000]) {
+      await change(wishes, 15);
+      await hop(jump);
+      assert.equal((await stored(server)).expires, null);
+      assert.deepEqual((await call('account.show')).lines, []); // Returning to the original clock cannot revive it.
+    }
   });
   console.log('PASS: private temporary logging, floors, actions, eviction, expiry, version boundaries and fail-closed storage');
 }

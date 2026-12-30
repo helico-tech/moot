@@ -525,7 +525,7 @@ impl Server {
                     let approved = approved_delete && request.op == "workspace.delete";
                     let result = self.request(request, approved).await;
                     #[cfg(feature = "worker-checks")]
-                    let extra = self.log.and_then(|check| check.run?.extra(Clock.now()));
+                    let extra = self.log.and_then(|check| check.run?.extra(&self.db, Clock.now()));
                     #[cfg(not(feature = "worker-checks"))]
                     let extra = None;
                     response(result, extra)

@@ -27,8 +27,11 @@ impl LogRun {
     }
 
     /// Forward only canonical wishes, not the account or the deployment identity.
-    pub fn extra(&self, now: Time) -> Option<(String, String, Time)> {
-        let one = self.active.as_ref().filter(|one| now < one.expires)?;
+    pub fn extra(self, db: &Store, now: Time) -> Option<(String, String, Time)> {
+        self.active?;
+        // The Server turn spans the workspace hop, but its clock may have moved either way.
+        // Commit the new observation before forwarding anything. Failure leaves the reply alone.
+        let one = db.write(|tx, _| resume(tx, now), |_| {}).ok()??;
         let words = one.extra.show(None);
         Some((words.log, words.slow, one.expires))
     }
