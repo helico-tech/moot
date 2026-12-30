@@ -12,6 +12,8 @@ pub mod access;
 pub mod counts;
 #[path = "ops/directory.rs"]
 pub mod directory;
+#[path = "ops/download.rs"]
+pub mod download;
 pub mod identity;
 #[path = "ops/membership.rs"]
 pub mod membership;
@@ -19,6 +21,7 @@ pub mod membership;
 pub use identity as auth;
 #[path = "ops/input.rs"]
 pub mod input;
+pub mod mcp_tools;
 pub mod mentions;
 #[path = "ops/preview.rs"]
 pub mod preview;

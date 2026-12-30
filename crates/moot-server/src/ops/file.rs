@@ -10,13 +10,12 @@ use moot_api::{
 use super::{Cx, invalid};
 use crate::addresses::Coming;
 use crate::auth::Caller;
+use crate::download::PICTURES;
 use crate::store::{self, Out, Sent, Transaction};
 use crate::{App, auth, files, text};
 
 /// The most bytes in `content`: with that a call is still below the most of a request.
 const CONTENT: usize = 180_000;
-/// The pictures that an agent can look at, and the most bytes of one.
-pub const PICTURES: [&str; 4] = ["image/png", "image/jpeg", "image/gif", "image/webp"];
 const PICTURE: u64 = 1_000_000;
 /// The most characters of anything else in an answer. With the rest of it that is below the 50,000 of [`crate::mcp`].
 const TEXT: usize = 40_000;

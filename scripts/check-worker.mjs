@@ -16,11 +16,12 @@ const worker = `
   export { Fixture } from './check-storage.mjs';
   export { CheckServer, CheckWorkspace } from './check-routing-objects.mjs';
   import worker from './worker.mjs';
-  import { openapi, scope } from './moot_cloudflare.js';
+  import { mcp_tools, openapi, scope } from './moot_cloudflare.js';
   export default {
     async fetch(request, env) {
       if (new URL(request.url).pathname !== '/') return worker.fetch(request, env);
-      const ids = await request.json();
+      const { ids, workspace, calls } = await request.json();
+      if (calls) return new Response(mcp_tools(workspace, JSON.stringify(calls)));
       return Response.json({ document: openapi(), scopes: ids.map(id => scope(id)) });
     }
   };
@@ -59,13 +60,23 @@ const ids = rows.map(([, item]) => item.post.operationId);
 assert.ok(ids.includes('auth.start') && ids.includes('message.send'));
 async function bindings(mf) {
   const response = await mf.dispatchFetch('http://127.0.0.1/', {
-    method: 'POST', body: JSON.stringify([...ids, 'unknown.operation']),
+    method: 'POST', body: JSON.stringify({ ids: [...ids, 'unknown.operation'] }),
   });
   assert.equal(response.status, 200);
   const { document, scopes } = await response.json();
   assert.equal(document, expected, 'Worker and native OpenAPI documents differ');
   assert.deepEqual(scopes, [...rows.map(([path]) => path.startsWith('/{workspace}/') ? 'workspace' : 'server'), null]);
   console.log(`PASS: workerd generated the native OpenAPI document and resolved ${rows.length} operations and steps`);
+  const fixtures = JSON.parse(readFileSync('mcp.json', 'utf8'));
+  assert.deepEqual(fixtures.map(f => f.workspace), [false, true]);
+  for (const { workspace, calls, expected } of fixtures) {
+    const result = await mf.dispatchFetch('http://127.0.0.1/', {
+      method: 'POST', body: JSON.stringify({ workspace, calls }),
+    });
+    assert.equal(result.status, 200);
+    assert.deepEqual(await result.json(), expected);
+  }
+  console.log('PASS: workerd matches native rmcp instructions, catalogues, scope, tool results, errors and inline files');
 }
 
 const dir = mkdtempSync(join(tmpdir(), 'moot-sql-'));

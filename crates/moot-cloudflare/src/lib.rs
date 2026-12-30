@@ -116,3 +116,22 @@ pub fn scope(id: &str) -> Option<String> {
 pub fn openapi() -> String {
     moot_server::openapi().to_owned()
 }
+
+/// The host has supplied synthetic operation results, not credentials or a dispatch path.
+#[cfg(feature = "worker-checks")]
+#[wasm_bindgen]
+pub fn mcp_tools(workspace: bool, calls: &str) -> Result<String, JsError> {
+    use moot_server::mcp_tools::{INSTRUCTIONS, answer, catalogue, resolve};
+    use serde_json::{Value, json};
+
+    let scope = if workspace { Scope::Workspace } else { Scope::Server };
+    let calls: Vec<(String, Result<Value, moot_api::ApiError>)> = serde_json::from_str(calls)?;
+    let answers: Vec<_> = calls
+        .into_iter()
+        .map(|(name, result)| match resolve(scope, &name) {
+            Ok(row) => json!([row.id, answer(row, result)]),
+            Err(error) => json!(error),
+        })
+        .collect();
+    Ok(json!({"instructions": INSTRUCTIONS, "catalogue": catalogue(scope), "answers": answers}).to_string())
+}
