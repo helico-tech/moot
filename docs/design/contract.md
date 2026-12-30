@@ -2403,7 +2403,7 @@ A push carries `{"title", "body", "tag", "url"}`. `url` is where a press leads: 
 in more than one workspace. Body: the text on one line, a link as its label, without `` ` ``, `*`, `~` and a `#` or `>` that
 starts a line, cut to 140 characters, the last of them `…`; or `Sent plan.pdf` with no text, and `Sent plan.pdf, rack.png` for more files.
 Tag: `<workspace id>-message-<id>`. TTL 12 hours, header `Urgency: high`. The VAPID `sub` is the public URL when it is HTTPS, else
-`https://moot.helico.app`. It is sent after the commit, tried once, with a 10 second timeout, of which 3 for the connection. 404 or 410
+`https://moot.helico.app`. It is sent after the commit and tried once, with a 10-second total timeout. Native also limits the connection to 3 seconds. [Cloudflare](../adr/0021-worker-outbound-boundary.md) manages the connection within the total. 404 or 410
 from the push service removes the subscription; any other failure is logged and dropped.
 
 **A push waits for its turn**, so that a push service that says nothing holds up nobody else. At most 32 go out at once: 16 to one
@@ -2946,9 +2946,12 @@ too can send to an address in the server’s own network."
   know as its own, such as that of its router or of the host of its container, [is not seen](../../work/issues/addresses-that-moot-cannot-see.md).
 - **Link-local addresses are for nobody**, for there a cloud keeps its keys: "moot can’t send to an address that starts with 169.254 or fe80. Use another one."
 - **It is looked up at each delivery**, for a name can lead somewhere else tomorrow, and with the rights that the maker has then. The
-  server connects to an address that it has looked at, and to no other one of that name. It keeps no connection for the next event, and
+  native server connects to an address that it has looked at, and to no other one of that name. It keeps no connection for the next event, and
   goes through no proxy, whatever `HTTPS_PROXY` says: there it could not see where an event goes. When it may not send, the delivery fails
   like any other.
+- **On Cloudflare**, require HTTPS and refuse redirects. [Cloudflare manages network isolation](../adr/0021-worker-outbound-boundary.md),
+  proxying and connection reuse. Keep the sender off until the [remaining destination restrictions](../../work/issues/worker-outbound.md)
+  are verified at creation and on every attempt.
 - `webhook.create` looks the name up too, so that one hears it at once. A name that is not found, or not within 5 seconds, is taken: the
   receiver may come later. A workspace looks up 8 names at once, and the others wait: a name that nobody answers for holds a thread that
   the databases need.

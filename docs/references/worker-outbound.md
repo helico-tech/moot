@@ -1,9 +1,9 @@
 # What Workers Fetch guarantees for outbound calls
 
-**Keep outgoing webhooks and Web Push off on the Worker.** Cloudflare documents destination checks, but not all of
-[moot's webhook rules](../design/contract.md#where-it-may-send). Push has a separate blocker: the three-second connection limit.
-[ADR 0020](../adr/0020-worker-host-differences.md) approves pursuing HTTPS only, no redirects, strict timeouts and destination
-restrictions, not weaker protections or a change to native delivery ([ADR 0015](../adr/0015-native-cloudflare.md)).
+**Keep outgoing webhooks off until the destination rules are verified.** Cloudflare documents some, but not all of
+[moot's restrictions](../design/contract.md#where-it-may-send). [ADR 0021](../adr/0021-worker-outbound-boundary.md) accepts
+Cloudflare's documented network isolation, proxy and connection reuse. Web Push can use a ten-second total deadline.
+The comparison below explains where Fetch differs from native.
 
 Checked 30 December 2026 against `main` at `989dbaf4`. Scope: global `fetch()` on a deployed public Worker, not bindings or
 local `workerd`. Documentation only. The local `@cloudflare/workers-types` 5.20261217.1 `index.d.ts` (`fetch`, `Fetcher`,
@@ -38,7 +38,7 @@ Unlisted does not mean reachable. The documented blocks have no exception for a 
   document how mixed or changing DNS answers are bound to a checked set. A prior lookup cannot constrain Fetch.
   `resolveOverride` takes another same-zone hostname (proxied per the pinned types), not checked addresses;
   preserving `Host` is not proof of TLS identity.
-- **No proxy: conflicts. No reuse: not established.** Cloudflare's
+- **Proxy and reuse: accepted differences from native.** Cloudflare's
   [security model](https://developers.cloudflare.com/workers/reference/security-model/#api-design) describes a mandatory outbound HTTP
   proxy. Its [origin connections](https://developers.cloudflare.com/ssl/origin-configuration/automatic-key-exchange/) can be
   reused without a new handshake. Neither [Fetch](https://developers.cloudflare.com/workers/runtime-apis/fetch/#parameters)
@@ -71,13 +71,13 @@ Unlisted does not mean reachable. The documented blocks have no exception for a 
 
 **Web Push.** The [browser allowlist](../design/contract.md#push) is moot's check, not Cloudflare's: HTTPS at
 `fcm.googleapis.com`, `*.push.services.mozilla.com`, `*.push.apple.com` or `*.notify.windows.com`.
-[Recheck before sending](../design/contract.md#who-is-notified), remove invalid subscriptions and never follow redirects. The single attempt needs both deadlines above.
+[Recheck before sending](../design/contract.md#who-is-notified), remove invalid subscriptions and never follow redirects. The Worker gets ten seconds for its single attempt. Only native has a separate three-second connection deadline.
 
 **Login provider.** The [host chooses the issuer](../design/contract.md#a-login-provider), not a member. Assess discovery,
 keys and code exchange separately: verify HTTPS identity for their routes, keep server calls distinct from browser redirects
 and check the ten-second `unreachable` result. The push connection limit and webhook address rules are not provider
 requirements. No provider path was verified here.
 
-[Before enabling delivery](../../work/issues/worker-outbound.md#what-would-close-this), require documented coverage of the
+[Before enabling outgoing webhooks](../../work/issues/worker-outbound.md#what-would-close-this), require documented coverage of the
 gaps and isolated checks of refusals, changed addresses, TLS failures, redirects, slow connections and slow responses. No
 hosted checks ran; they need separate permission. If the platform cannot enforce a requirement, return to the owner.

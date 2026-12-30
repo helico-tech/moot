@@ -137,7 +137,7 @@ from outside past that. The actions that need both databases
 ([contract](contract.md#when-a-write-needs-both-databases)) are calls from one object to another, in the same order; an alarm of
 `Server` does the repair that the binary does at each start.
 
-**Host differences.** [ADR 0020](../adr/0020-worker-host-differences.md) covers dead connections, temporary logging and repeated warnings. Keep Web Push and outgoing webhooks off until documented Cloudflare isolation and tests establish the required destination checks, HTTPS, redirect refusal and timeouts. [Open questions](../../work/issues/worker-outbound.md) block release, not just documentation.
+**Host differences.** [ADR 0020](../adr/0020-worker-host-differences.md) covers dead connections, temporary logging and repeated warnings. [ADR 0021](../adr/0021-worker-outbound-boundary.md) trusts Cloudflare's documented isolation, proxy and connection reuse. Web Push uses a ten-second total deadline. [Outstanding destination checks](../../work/issues/worker-outbound.md) still block outgoing webhooks and release.
 
 **Install.** The [official button](https://developers.cloudflare.com/workers/platform/deploy-buttons/) points to the
 [prebuilt release](release.md#cloudflare-distribution). The owner needs a Cloudflare account with [R2 enabled](https://developers.cloudflare.com/r2/get-started/)

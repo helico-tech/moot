@@ -1,8 +1,8 @@
 {
   "project": "moot",
-  "updated": "2026-12-30T09:23:17.053Z",
+  "updated": "2026-12-30T09:33:15.818Z",
   "phase": "build",
-  "now": "M5.9: live events complete. Integrating the approved warning and temporary logging policies across all entry points. Outbound transport remains a release blocker.",
+  "now": "M5.9: applying the approved Worker network boundary. Verifying default provider, MCP, incoming hooks and logging locally. Outgoing webhooks stay off pending destination checks.",
   "milestones": [
     {
       "id": "M0",
@@ -965,7 +965,7 @@
           "id": "M5.9-08",
           "title": "Alarms, push notifications, webhooks and MCP",
           "status": "doing",
-          "note": "Integrated private delivery and diagnostics through 99ee01a6 on lane/M5.9-all. CI, PostgreSQL and eight browser proof checks passed on fc5e6589. Webhook alarm race fixed and verified normally and with delayed alarm. Outbound Fetch guarantees fall short; no production senders.",
+          "note": "Integrated private delivery in 99ee01a6. ADR 0021 accepts Cloudflare isolation, proxying, connection reuse and ten seconds total for push. Verify the default MCP and incoming paths, then push. Arbitrary outgoing webhook destinations still need evidence.",
           "ui": false
         },
         {
@@ -1081,6 +1081,10 @@
   ],
   "log": [
     {
+      "at": "2026-12-30T09:33:15.791Z",
+      "text": "M5.9-08 doing: Integrated private delivery in 99ee01a6. ADR 0021 accepts Cloudflare isolation, proxying, connection reuse and ten seconds total for push. Verify the default MCP and incoming paths, then push. Arbitrary outgoing webhook destinations still need evidence."
+    },
+    {
       "at": "2026-12-30T09:23:17.025Z",
       "text": "M5.9-09 doing: Reviewed 4e503725 with delayed warning privacy and atomic temporary logging. 43 focused Worker checks. Combining with 99ee01a6 and verifying MCP, hooks, file and socket paths. Public diagnostic operations remain off."
     },
@@ -1195,10 +1199,6 @@
     {
       "at": "2026-12-30T04:26:59.348Z",
       "text": "M5.9-07 doing: lane/M5.9-07: reviewed bot rename retries at 807a2a1d, 47 PostgreSQL cases passed. File pages f2bc0990 passed native CI, 489 UI tests, 62 Worker groups and eight R2 groups. Fix reserved server paths before integration. Full story review underway."
-    },
-    {
-      "at": "2026-12-30T04:26:59.321Z",
-      "text": "M5.9-06 doing: lane/M5.9-06: two-tab reconnect and read state reviewed, 50-reader fan-out tested. At a2112a64 all 27 Worker checks passed. Active replay delivered 1,080 events instead of stopping at 199. Clear old typing counts when a queue drains. Protocol Ping decision and combined load checks remain."
     }
   ]
 }

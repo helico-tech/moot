@@ -2,9 +2,9 @@
 
 Open for [M5.9-08](../epics/M5.9-cloudflare.md#m59-08-alarms-push-notifications-webhooks-and-mcp). Keep the production senders off until each meets its contract. A local fake receiver tests ordering and retries, not connection safety.
 
-[ADR 0020](../../docs/adr/0020-worker-host-differences.md) approves pursuing a Worker policy: HTTPS only, no redirects, strict timeouts and destination restrictions. Document and test Cloudflare's isolation before enabling either sender. This does not approve any weaker guarantee. If it cannot be done on this host, return to the owner.
+[ADR 0021](../../docs/adr/0021-worker-outbound-boundary.md) accepts Cloudflare's documented isolation, mandatory proxy and connection reuse. Require HTTPS, no redirects, strict timeouts and destination restrictions. Native protection stays unchanged.
 
-[Documentation check, 30 December 2026](../../docs/references/worker-outbound.md): Cloudflare blocks several private and internal ranges, including link-local. It also requires an outbound HTTP proxy. Fetch cannot satisfy the current no-proxy requirement. Other gaps include the checked destination set and an independent connection deadline. Neither sender is cleared for production.
+[Documentation check, 30 December 2026](../../docs/references/worker-outbound.md): Cloudflare blocks several private and internal ranges, including link-local. This does not cover every restricted range or establish how a changed or mixed DNS answer is handled. Outgoing webhooks remain blocked.
 
 ## Outgoing webhooks
 
@@ -16,7 +16,7 @@ In the pinned Worker types (`@cloudflare/workers-types` 5.20261217.1, `index.d.t
 
 ## Web Push
 
-Push has a different rule: HTTPS to the listed services, with the address checked again before sending. Keep the 10-second total timeout and [3-second connection limit](../../docs/design/contract.md#who-is-notified). A timer that aborts `fetch` after 10 seconds does not bound the connection phase to three. A timer that aborts the whole request after three seconds can drop a valid delivery. Test slow connections and slow responses separately.
+Push has a different rule: HTTPS to the listed services, with the address checked again before sending. The Worker has one ten-second total timeout, without the [native three-second connection limit](../../docs/design/contract.md#who-is-notified). Test a slow response within the deadline, cancellation at the deadline, and redirects without contacting a real push service.
 
 ## What would close this
 
