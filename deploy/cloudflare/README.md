@@ -11,8 +11,9 @@ No tag or published release is needed for this trial. The browser tester needs n
 
 1. Get the approved **full integrated source commit** from the coordinator. It must include the key helper
    from `0264a819`. The coordinator runs `just build-cloudflare` locally twice from that same tracked source
-   and schema. **A** changes only the workspace version and corresponding lockfile versions to `0.0.0` in a
-   temporary copy. **B** uses the unchanged, higher workspace version. Get the approved A template, B archive,
+   and schema. **A** changes only the workspace version and corresponding lockfile versions to `0.0.1` in a
+   temporary copy. **B** uses the unchanged workspace version. A must be higher than the pin test's `0.0.0`
+   baseline and lower than B. Get the approved A template, B archive,
    exact checksum line from B's build and `deploy/cloudflare/operator-key.html` from that exact commit directly
    from the coordinator. Record both versions and the commit. Do not look for a release tag or `SHA256SUMS`.
 2. Follow **First installation to test** with A. For either key, use the supplied helper offline instead of
