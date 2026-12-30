@@ -224,7 +224,68 @@ async function pushKey() {
   return Uint8Array.from(atob(d.replaceAll('-', '+').replaceAll('_', '/')), c => c.charCodeAt(0));
 }
 
+function owns(workspace, id) {
+  return Number.isSafeInteger(id) && id >= 0 && workspace.ctx.id.toString() ===
+    workspace.env.WORKSPACES.idFromName(String(id)).toString();
+}
+
+// One contributor to the Workspace alarm. A stale alarm after a touch simply reads the new deadline.
+function membershipExpiry(workspace, now, cleanup) {
+  const [key, at] = JSON.parse(workspace.db.membership_expiry() ?? '[]');
+  if (!key || !owns(workspace, key.id)) return null;
+  if (!cleanup || at > now) return at;
+  return workspace.db.expire_membership(JSON.stringify(key), BigInt(now)) ?? null;
+}
+
+// Keep an earlier wake and give a displaced later one back. Only an alarm can consume a deadline.
+async function wake(storage, now, deadline, consuming = false) {
+  const current = await storage.getAlarm();
+  const saved = storage.kv.get('deadlines');
+  const state = { ...saved };
+  if (current !== null && current !== state.membership) state.other = current;
+  if (consuming && state.other <= now) delete state.other;
+  const previous = consuming && state.membership <= now ? null : state.membership;
+  state.membership = deadline(previous);
+  const next = Math.min(state.membership ?? Infinity, state.other ?? Infinity);
+  if (next !== (current ?? Infinity)) {
+    if (next === Infinity) await storage.deleteAlarm();
+    else await storage.setAlarm(next);
+  }
+  if (state.membership == null && state.other == null) {
+    if (saved) storage.kv.delete('deadlines');
+  } else if (saved?.membership !== state.membership || saved?.other !== state.other) {
+    storage.kv.put('deadlines', state);
+  }
+}
+
+function guardMembership(storage, now, consuming = false) {
+  return wake(storage, now, prior => Math.min(prior ?? Infinity, now + minute), consuming);
+}
+
+async function scheduleMembership(workspace, cleanup) {
+  const now = workspace.membershipNow();
+  const at = membershipExpiry(workspace, now, cleanup);
+  await wake(workspace.ctx.storage, now, prior => {
+    if (at === null || at > now) return at;
+    // Pace the backlog, without postponing a due batch on a new write.
+    return Math.min(prior ?? Infinity, now + 1000);
+  });
+  workspace.membershipPlanned = true;
+}
+
 export class Workspace extends DurableObject {
+  membershipNow = () => Date.now();
+
+  alarm() {
+    return turn(this.ctx, async () => {
+      const storage = this.ctx.storage;
+      if (!this.db && isEmpty(storage)) return;
+      await guardMembership(storage, this.membershipNow(), true);
+      this.db ??= open(storage, 'workspace');
+      await scheduleMembership(this, true);
+    });
+  }
+
   tokenCalls = (user, value) => {
     const kv = this.ctx.storage.kv;
     const key = `token-calls:${user}`;
@@ -236,8 +297,7 @@ export class Workspace extends DurableObject {
   receive(message) {
     return turn(this.ctx, async () => {
       const [key, command] = JSON.parse(message);
-      if (!Number.isSafeInteger(key.id) || key.id < 0 || this.ctx.id.toString() !==
-          this.env.WORKSPACES.idFromName(String(key.id)).toString()) throw new Error('Wrong object');
+      if (!owns(this, key.id)) throw new Error('Wrong object');
       const storage = this.ctx.storage;
       const creating = Object.hasOwn(command, 'Initialize');
       const forgetting = command === 'Forget';
@@ -249,10 +309,28 @@ export class Workspace extends DurableObject {
         if (command === 'Probe') return { reply: JSON.stringify({ Ok: false }) };
         throw new Error('Missing workspace');
       }
+      // Only a private, confirmed write can bring a deadline forward, never a public Call.
+      const member = command.Directory?.pending.change.Member;
+      const changing = key.id !== 0 && (command.Advance || command.Commit?.op === 'token.revoke' ||
+        command.Commit?.op === 'invite.revoke' || (member?.active && !member.returning && member.account));
+      if (changing) await guardMembership(storage, this.membershipNow());
       this.db ??= open(storage, 'workspace');
       const [reply, signal] = this.db.receive(message, creating ? await pushKey() : undefined, this.tokenCalls);
       const changed = this.db.take_changes() || Object.hasOwn(command, 'Advance');
-      if (!Object.hasOwn(JSON.parse(reply), 'Ok')) return { reply, changed };
+      const ok = Object.hasOwn(JSON.parse(reply), 'Ok');
+      // A pre-upgrade workspace may have rows but no alarm. A failed discovery must
+      // neither change the answer nor suppress another attempt on the cached database.
+      if (changing || (!this.membershipPlanned && ok && key.id !== 0 && !forgetting)) {
+        try { await scheduleMembership(this, false); }
+        catch {
+          this.membershipPlanned = false;
+          if (!changing) {
+            try { await guardMembership(storage, this.membershipNow()); }
+            catch { /* Retry discovery on the next admitted turn. */ }
+          }
+        }
+      }
+      if (!ok) return { reply, changed };
       if (command === 'VerifyPurge') {
         // Retry from the start after a lost reply. Each turn deletes at most one R2 page.
         const prefix = `workspaces/${key.id}/${key.stamp}/`;
@@ -265,6 +343,7 @@ export class Workspace extends DurableObject {
         await storage.deleteAll();
         this.db?.free();
         this.db = undefined;
+        this.membershipPlanned = false;
       }
       return { reply, changed, signal };
     });

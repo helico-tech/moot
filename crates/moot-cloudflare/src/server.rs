@@ -436,7 +436,7 @@ impl Server {
             return Err(unavailable());
         }
         let now = Clock.now();
-        if matches!(principal, Principal::Bearer(_)) && checked.revoking.is_none() {
+        if matches!(principal, Principal::Bearer(_)) && !checked.bearer_commit(op.id) {
             return Err(unavailable());
         }
         self.db.read(|tx| Self::still_here(tx, key, asks, principal, now))?;

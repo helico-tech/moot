@@ -29,6 +29,16 @@ For `user.deactivate` and `user.reactivate`, use the same alarm and repair mark.
 
 Deletion and restoration advance the generation on both sides. Closing copies the last active members, including joins whose replies never arrived. A stale call cannot reopen a closed workspace. Keep a reopening workspace out of routing and the switcher until it acknowledges the new generation. Before removal, mark the directory entry and seal the matching workspace against restoration. Only then remove [private R2 objects](https://developers.cloudflare.com/r2/api/workers/workers-api-reference/) under `workspaces/<id>/<stamp>/`, one page per turn. Record the confirmed removal of the last file page in the directory. Only then ask the workspace to forget its alarm and database, and free the address after confirmation. A lost reply can repeat that work safely. An empty database before file removal is not permission to remove anything. These are local checks, not measurements of hosted durability or limits.
 
+## Invite and token cleanup
+
+`membershipExpiry(workspace, now, cleanup)` contributes one absolute UTC deadline in milliseconds, or none, to the Workspace alarm. It reads the first entry in each of two indexes. A cancelled invite stays for 30 days after cancellation. Any other invite, even one used up, stays for 30 days after its expiry. A human token stays for 90 days from its last use or, if never used, its creation. Access checks use the request clock, never the alarm. A delayed cleanup grants nothing.
+
+The Worker migration records whether each token belongs to a person so idle bots need no alarm. This is only an index hint. Check the owner’s kind again before deleting a token. Repair an incorrect bot hint instead of repeatedly selecting the same row. One turn handles at most 64 rows from each index in one transaction. Recheck the object name and active workspace identity. Pause during closure and purge, and plan again on restore. Do not touch the event log, reader cursors or the Server’s deletion grace.
+
+Discover existing work on first admission. If scheduling fails, keep the original answer and retry discovery on the next admitted turn. Before a confirmed revocation, a deactivation or a change of generation, arm a retry. Recompute the deadline afterwards. A token touch can only postpone expiry, so the existing alarm can check again when it wakes. Pace a backlog at one second, preserve earlier wakes and stop when no work remains.
+
+When integrating approved `invite.create` and `token.create`, include their private creation commits in the same guard and recheck. Never arm on the public request or preview. Combine the deadline with those for uploads, events, webhooks and other cleanup under the one Workspace alarm.
+
 ## Token calls
 
 For `token.list`, count one call after the ordinary rate check, even if the role, token rights or input later fail. Count an authenticated socket opening once, not the checks on later pages or wakes. The count includes the list call itself. The last-use timestamp is separate and is touched after the handler.

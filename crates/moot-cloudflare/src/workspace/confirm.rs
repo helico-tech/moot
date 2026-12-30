@@ -60,6 +60,13 @@ impl Checked {
         Ok(checked(found.input, seen, revoking))
     }
 
+    /// Only confirmed revocations need another turn after Workspace charged the bearer.
+    pub(crate) fn bearer_commit(&self, op: &str) -> bool {
+        self.token.is_some()
+            && self.seen.is_some()
+            && matches!((op, self.revoking), ("invite.revoke", None) | ("token.revoke", Some(_)))
+    }
+
     pub(super) fn prepare(
         db: &Database,
         key: &Key,
@@ -74,8 +81,8 @@ impl Checked {
         if checked.seen.is_some() || row.id == "message.edit" {
             if checked.token.is_some() {
                 db.0.charge_destroys(asks, now)?;
-                // Server needs the authorized ids before a lost reply can make revocation uncertain.
-                if checked.revoking.is_some() {
+                // Hand off only a confirmed revocation. Never arm cleanup on an unverified Call.
+                if checked.bearer_commit(row.id) {
                     return Ok(CallResult::Commit(checked));
                 }
             } else if row.id != "channel.add_member" {
@@ -102,7 +109,7 @@ impl Checked {
         let result = db.0.write(
             |tx, out| {
                 let asks = principal.identify(tx, key, self.page.as_deref(), now)?;
-                if self.revoking.is_some() && self.token.is_some() {
+                if self.bearer_commit(row.id) {
                     touch = Some(asks.caller()?.clone());
                 }
                 access::admit(&asks, row.who)?;

@@ -937,7 +937,121 @@ async function replay(mf, call, server) {
   console.log('PASS: public event.list, audience changes, private history, cursor boundaries, eviction and revoked tokens');
 }
 
+async function membershipExpiry(run) {
+  const day = 86_400_000, at = Date.now() + day;
+  await run(async (_, mf) => {
+    const { server, call, create, team } = await fixture(mf);
+    await server.seed();
+    await create('harbour');
+    await create('bikes');
+    await team(1).seed();
+    await call('invite.join', link, member);
+    await team(1).seedMembers();
+    assert.equal(await team(2).expirySeed(at), 3);
+    assert.equal(await team(2).expiryAlarm(), null); // existing rows, not yet discovered
+  }, 'expiry');
+  await run(async (_, mf) => {
+    const { server, call, team } = await fixture(mf);
+    const room = team(2);
+    const revoke = { invite_id: 1, sure: true };
+    await room.failAlarm(true);
+    for (const [who, status] of [[{ authorization: 'Bearer moot_not-a-real-bad-token' }, 401], [member, 404]]) {
+      const denied = await call('bikes/invite.revoke', revoke, who, status);
+      const absent = await call('missing/invite.revoke', revoke, who, status);
+      assert.equal(denied.error.code, absent.error.code);
+      assert.equal(denied.error.message, absent.error.message);
+    }
+    assert.equal(await room.failAlarm(false), 0);
+    await room.failAlarm(true);
+    const boot = () => call('bikes/client.boot', {});
+    const before = await boot();
+    assert.equal(await room.failAlarm(false), 2); // failed cold plan and fallback, not admission
+    assert.equal(await room.expiryAlarm(), null);
+    assert.deepEqual(await boot(), before); // the cached database retries discovery
+    assert.equal(await room.expiryAlarm(), at);
+    const show = status => call('invite.show', { url: link.url.replace('harbour', 'bikes') }, {}, status);
+    assert.equal((await show(410)).error.message, 'This invite has expired.');
+    assert.equal((await server.remove('bikes'))[0], 200);
+    assert.equal(await room.expiryAlarm(), null);
+    assert.equal((await room.sweep(at + day)).links, 4); // no cleanup while soft closed
+    await call('workspace.restore', { address: 'bikes' });
+    assert.equal(await room.expiryAlarm(), at);
+    await room.measureExpiry();
+    await room.expiryWake(at - 1000);
+    const early = await room.sweep(at - 2000);
+    assert.equal(early.alarm, at - 1000);
+    assert.ok(early.reads < 16, `expiry lookup read ${early.reads} rows`);
+    assert.equal((await room.sweep(at - 1000)).alarm, at);
+    const later = at + day;
+    await room.expiryWake(later);
+    assert.equal((await room.sweep(at - 1)).alarm, at);
+    await room.failExpiry(true);
+    await call('bikes/client.boot', {}, workspaceToken, 401); // still present, already unusable
+    await assert.rejects(room.sweep(at));
+    const failed = await room.expiryState();
+    assert.deepEqual([failed.links, failed.people, failed.damaged, failed.alarm], [4, 3, 1, at + 60_000]);
+    await room.failExpiry(false);
+    const due = await room.sweep(at);
+    assert.deepEqual([due.links, due.people, due.bots, due.damaged, due.alarm], [2, 1, 3000, 0, at + 1]);
+    assert.ok(due.reads < 100, `small expiry batch read ${due.reads} rows`);
+    await show(404);
+    const last = await room.sweep(at + 1);
+    assert.deepEqual([last.links, last.people, last.bots, last.alarm], [0, 0, 3000, later]);
+    assert.equal((await room.sweep(later)).alarm, null);
+    await room.expiryBacklog(later);
+    for (const [index, n] of [66, 2, 0].entries()) {
+      const now = later + index * 1000;
+      const batch = await room.sweep(now);
+      assert.deepEqual([batch.links, batch.people, batch.bots, batch.alarm], [n, n, 3000, n ? now + 1000 : null]);
+      assert.ok(batch.reads < 1000, `expiry batch read ${batch.reads} rows`);
+    }
+    assert.deepEqual(await boot(), before);
+    const live = team(1);
+    await call('harbour/client.boot', {});
+    const initial = await live.expiryOf(1);
+    assert.equal(await live.expiryAlarm(), initial);
+    const cancel = (invite_id, who, status) => call('harbour/invite.revoke', { invite_id, sure: true }, who, status);
+    await live.interruptExpiry();
+    await cancel(2, admin, 503);
+    const retry = await live.expiryAlarm();
+    assert.ok(retry > Date.now() && retry <= Date.now() + 60_000);
+    const first = await live.expiryOf(2);
+    assert.ok(first < initial);
+    assert.equal((await live.sweep(retry)).alarm, first);
+    await live.sweep(first);
+    const manager = { authorization: 'Bearer moot_not-a-real-manager-token' };
+    await live.failAlarm(true);
+    await cancel(3, manager, 503);
+    assert.equal(await live.failAlarm(false), 1);
+    assert.equal((await call('harbour/invite.list', {})).count, 1);
+    await cancel(3, manager);
+    const second = await live.expiryOf(3);
+    assert.equal(await live.expiryAlarm(), second);
+    await live.sweep(second);
+    await live.memberInvite(1);
+    await call('harbour/user.deactivate', { user: 2, sure: true });
+    assert.equal(await live.expiryAlarm(), await live.expiryOf(2));
+    await live.sweep(Date.now() + 32 * day);
+    for (const who of [workspaceToken, manager]) await call('harbour/token.revoke', { sure: true }, who);
+    assert.equal(await live.expiryAlarm(), null); // only a bot grant remains
+    await room.expiryBacklog(Date.now());
+    await room.expiryWake(Date.now());
+    const until = Date.now() + 10_000;
+    while ((await room.expiryState()).links && Date.now() < until) await wait(25);
+    const quiet = await room.expiryState();
+    assert.deepEqual([quiet.links, quiet.people, quiet.bots, quiet.alarm], [0, 0, 3000, null]);
+    // Bound the lookup and deletion reads even with thousands of due rows in both indexes.
+    await room.expiryBacklog(later, 3000);
+    assert.ok((await room.sweep(later - 1)).reads < 16);
+    const large = await room.sweep(later);
+    assert.deepEqual([large.links, large.people, large.bots], [2936, 2936, 3000]);
+    assert.ok(large.reads < 1000, `large expiry batch read ${large.reads} rows`);
+    console.log('PASS: membership expiry discovery, admission, indexed thresholds, rollback, restore, bounded alarms and idle bots');
+  }, 'expiry');
+}
+
 export async function routing(run) {
+  await membershipExpiry(run);
   await run(async (_, mf) => {
     const { server, call, create, team } = await fixture(mf);
     await server.seed();
@@ -1128,6 +1242,7 @@ export async function routing(run) {
     await server.faultAt(null);
     assert.equal(await server.runRepair(), true);
     assert.equal(await server.info('harbour'), undefined);
+    await team(1).lateExpiry(); // an alarm that raced Forget cannot recreate an empty workspace
     assert.equal(await team(1).state(), null);
     assert.equal(await bucket.head(prefix + 'file'), null);
     for (const key of other) assert.ok(await bucket.head(key));

@@ -16,6 +16,7 @@ mod people;
 mod push;
 mod reactions;
 mod tokens;
+mod worker_expiry;
 mod worker_limits;
 mod worker_row;
 mod workspaces;
@@ -57,6 +58,7 @@ pub use people::{
 pub use push::*;
 pub use reactions::{add_reaction, remove_reaction};
 pub use tokens::*;
+pub use worker_expiry::{expire_membership, membership_expiry};
 pub use worker_row::Row;
 pub use workspaces::{
     Place, add_membership, add_workspace, all_workspaces, call_workspace, delete_workspace, deleted_workspaces,

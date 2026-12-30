@@ -328,6 +328,93 @@ export class CheckServer extends Server {
 }
 
 export class CheckWorkspace extends Workspace {
+  async expirySeed(at) {
+    const { sql } = this.ctx.storage;
+    await this.seed();
+    const end = at - 30 * day, used = at - 90 * day;
+    sql.exec('UPDATE invites SET expires_at = ?', end);
+    sql.exec(`INSERT INTO invites (hash, created_by, created_at, expires_at, uses, revoked_at) VALUES
+      (x'01', 1, 0, ?, 0, ?), (x'02', 1, 0, ?, 1, NULL), (x'03', 1, 0, ?, 0, ?)`,
+      at, end, end + 1, at, end + 1);
+    sql.exec('UPDATE tokens SET created_at = ?', used);
+    sql.exec(`INSERT INTO tokens (user_id, name, hash, may, created_by, created_at, last_used_at) VALUES
+      (1, 'used', x'01', 'read', 1, 0, ?), (1, 'recent', x'02', 'read', 1, 0, ?)`, used, used + 1);
+    sql.exec("INSERT INTO users (kind, handle, name, created_at) VALUES ('bot', 'helper', 'Helper', 0)");
+    sql.exec(`INSERT INTO tokens (user_id, hash, name, may, created_by, created_at)
+      WITH RECURSIVE n(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM n WHERE i<3000)
+      SELECT 2, CAST('bot-' || i AS BLOB), 'bot', 'write', 1, 0 FROM n`);
+    return sql.exec('SELECT count(*) AS n FROM tokens WHERE human = 1').one().n;
+  }
+  expiryBacklog(at, count = 130) {
+    const { sql } = this.ctx.storage;
+    sql.exec(`INSERT INTO tokens (user_id, hash, name, may, created_by, created_at)
+      WITH RECURSIVE n(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM n WHERE i<?)
+      SELECT 1, CAST('person-' || i AS BLOB), 'old', 'read', 1, ? FROM n`, count, at - 90 * day);
+    sql.exec(`INSERT INTO invites (hash, created_by, created_at, expires_at)
+      WITH RECURSIVE n(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM n WHERE i<?)
+      SELECT CAST('link-' || i AS BLOB), 1, 0, ? FROM n`, count, at - 30 * day);
+  }
+  async expiryState() {
+    const { sql } = this.ctx.storage;
+    return { ...sql.exec(`SELECT (SELECT count(*) FROM invites) AS links,
+      (SELECT count(*) FROM tokens WHERE user_id = 1) AS people,
+      (SELECT count(*) FROM tokens WHERE user_id = 2) AS bots,
+      (SELECT count(*) FROM tokens WHERE user_id = 2 AND human = 1) AS damaged`).one(),
+      alarm: await this.ctx.storage.getAlarm(), reads: this.reads };
+  }
+  measureExpiry() {
+    const storage = this.ctx.storage;
+    this.db?.free();
+    const exec = (...args) => {
+      const cursor = storage.sql.exec(...args);
+      const rows = Array.from(cursor.raw());
+      this.reads += cursor.rowsRead;
+      return { raw: () => rows };
+    };
+    this.db = open({ transactionSync: work => storage.transactionSync(work), sql: { exec } }, 'workspace');
+    this.reads = 0;
+  }
+  failExpiry(fail) {
+    const { sql } = this.ctx.storage;
+    if (fail) {
+      sql.exec('UPDATE tokens SET created_at = 0 WHERE id = 1');
+      sql.exec('UPDATE tokens SET human = 1 WHERE id = 4'); // a damaged hint must not retire a bot
+      sql.exec("CREATE TRIGGER stop_expiry BEFORE DELETE ON tokens BEGIN SELECT RAISE(ABORT, 'interrupted'); END");
+    } else sql.exec('DROP TRIGGER stop_expiry');
+  }
+  async sweep(at) {
+    this.reads = 0;
+    const prior = this.membershipNow;
+    this.membershipNow = () => at;
+    try { await this.alarm(); } finally { this.membershipNow = prior; }
+    return this.expiryState();
+  }
+  async lateExpiry() { await this.alarm(); }
+  async expiryWake(at) { await this.ctx.storage.setAlarm(at); }
+  async expiryAlarm() { return this.ctx.storage.getAlarm(); }
+  failAlarm(fail) {
+    const storage = this.ctx.storage;
+    if (fail) {
+      this.originalAlarm = storage.setAlarm.bind(storage);
+      this.attempts = 0;
+      storage.setAlarm = () => { this.attempts++; throw new Error('Alarm unavailable'); };
+    } else storage.setAlarm = this.originalAlarm;
+    return this.attempts;
+  }
+  expiryOf(id) {
+    return this.ctx.storage.sql.exec('SELECT coalesce(revoked_at, expires_at) AS ended FROM invites WHERE id = ?', id).one().ended + 30 * day;
+  }
+  interruptExpiry() {
+    const receive = this.db.receive.bind(this.db);
+    this.db.receive = (...args) => {
+      const result = receive(...args);
+      if (JSON.parse(args[0])[1].Commit) {
+        this.db.receive = receive;
+        throw new Error('Lost after commit');
+      }
+      return result;
+    };
+  }
   loseDirectory() { this.lose = 'Directory'; }
   async seedMembers() {
     const { sql } = this.ctx.storage, now = Date.now();

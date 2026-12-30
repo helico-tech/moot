@@ -70,9 +70,9 @@ async function bindings(mf) {
 }
 
 const dir = mkdtempSync(join(tmpdir(), 'moot-sql-'));
-async function run(check) {
+async function run(check, folder = '') {
   const mf = new Miniflare({ host: '127.0.0.1', port: 0, cf: false, enableDevRegistry: false,
-    resourcePersistencePath: dir, workers: [{ config }] });
+    resourcePersistencePath: join(dir, folder), workers: [{ config }] });
   try {
     const objects = await mf.getDurableObjectNamespace('OBJECTS');
     await check(name => objects.getByName(name), mf);
@@ -151,6 +151,7 @@ try {
       assert.equal(await db.migrate('workspace'), version('workspace'));
       assert.equal((await state(db)).version, version('workspace'));
       assert.equal(await db.migrate('workspace'), version('workspace'));
+      assert.deepEqual(await db.tokenKinds(), [0, 1]);
       assert.deepEqual(JSON.parse(await db.index()), [1, 0, 0, 1, 0, 1]);
       assert.equal(await db.searchPages(), true);
     }

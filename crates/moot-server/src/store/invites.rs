@@ -107,8 +107,7 @@ pub fn count_use(tx: &Transaction, id: i64) -> Result<()> {
 }
 
 /// How long an invite is still there after its end, to say what became of it: 30 days.
-#[cfg(not(target_arch = "wasm32"))]
-const ENDED: i64 = 30 * 86_400_000;
+pub(super) const ENDED: i64 = 30 * 86_400_000;
 
 /// One that was used up counts from the day on which it would have expired: when the last one joined is not written down.
 #[cfg(not(target_arch = "wasm32"))]

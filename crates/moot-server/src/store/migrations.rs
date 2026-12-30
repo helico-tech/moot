@@ -51,6 +51,8 @@ impl Kind {
                 include_str!("../../migrations/worker/workspace/0005_special_limits.sql"),
                 #[cfg(target_arch = "wasm32")]
                 include_str!("../../migrations/worker/workspace/0007_membership_epoch.sql"),
+                #[cfg(target_arch = "wasm32")]
+                include_str!("../../migrations/worker/workspace/0009_membership_expiry.sql"),
             ],
         }
     }

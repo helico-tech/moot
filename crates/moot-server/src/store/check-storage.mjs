@@ -49,6 +49,9 @@ export class Fixture extends DurableObject {
     if (which === 'missing') return void sql.exec('DELETE FROM moot_schema');
     sql.exec(this.env.FIRST);
     sql.exec(`INSERT INTO users (id, kind, handle, name, role, created_at) VALUES (1, 'bot', 'ada', 'Ada', 'member', 0);
+      INSERT INTO users (id, account, kind, handle, name, role, created_at) VALUES (2, zeroblob(16), 'human', 'ben', 'Ben', 'owner', 0);
+      INSERT INTO tokens (user_id, name, hash, created_by, created_at) VALUES
+        (1, 'bot', x'01', 2, 0), (2, 'person', x'02', 2, 0);
       INSERT INTO channels (id, kind, name, created_by, created_at) VALUES (1, 'public', 'general', 1, 0);
       INSERT INTO messages (id, channel_id, user_id, text, created_at) VALUES (1, 1, 1, 'The Café opens', 0)`);
   }
@@ -78,6 +81,10 @@ export class Fixture extends DurableObject {
     const tables = sql.exec("SELECT name FROM sqlite_schema WHERE type='table' ORDER BY name").toArray().map(r => r.name);
     const version = tables.includes('moot_schema') ? sql.exec('SELECT version FROM moot_schema').toArray()[0]?.version : null;
     return JSON.stringify({ tables, version });
+  }
+
+  tokenKinds() {
+    return this.ctx.storage.sql.exec('SELECT human FROM tokens ORDER BY id').toArray().map(row => row.human);
   }
 
   index() {

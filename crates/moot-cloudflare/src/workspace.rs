@@ -97,6 +97,36 @@ enum Signal {
 
 #[wasm_bindgen]
 impl Database {
+    /// The alarm has no request key. Have the host verify the object name before any deletion.
+    pub fn membership_expiry(&self) -> Result<Option<String>, JsError> {
+        if self.0.kind() != Kind::Workspace {
+            return Err(JsError::new("Not a workspace"));
+        }
+        self.0
+            .read(|tx| {
+                let Some(key) = lifecycle::active_key(tx)? else { return Ok(None) };
+                let Some(at) = store::membership_expiry(tx)? else { return Ok(None) };
+                Ok(Some(serde_json::to_string(&(key, at))?))
+            })
+            .map_err(|_| JsError::new("Could not schedule membership cleanup"))
+    }
+
+    pub fn expire_membership(&self, key: &str, now: i64) -> Result<Option<f64>, JsError> {
+        if self.0.kind() != Kind::Workspace {
+            return Err(JsError::new("Not a workspace"));
+        }
+        self.0
+            .write(
+                |tx, _| {
+                    lifecycle::gate(tx, &serde_json::from_str(key)?, false)?;
+                    store::expire_membership(tx, Time(now))
+                },
+                |_| {},
+            )
+            .map(|next| next.map(|at| at.0 as f64))
+            .map_err(|_| JsError::new("Could not clean up memberships"))
+    }
+
     /// A typed reply or a redacted error. Never let a driver exception cross the binding.
     pub fn receive(&self, message: &str, push: Option<Vec<u8>>, counts: &Function) -> Result<js_sys::Array, JsError> {
         let mut signal = None;
