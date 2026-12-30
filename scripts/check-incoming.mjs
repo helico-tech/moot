@@ -49,7 +49,7 @@ function sender(mf) {
 async function stream(mf, token, mode, status, address = 'boats') {
   const body = mode === 'oversize' ? large : JSON.stringify(plain);
   const response = await mf.dispatchFetch(path(address, token), {
-    method: 'POST', headers: { 'x-check-incoming-stream': mode }, body,
+    method: 'POST', headers: { 'x-check-stream': mode }, body,
   });
   const check = await response.json();
   assert.equal(check.status, status, JSON.stringify(check));

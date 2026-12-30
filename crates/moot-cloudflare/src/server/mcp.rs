@@ -6,7 +6,7 @@ use js_sys::{
     futures::{JsFuture, future_to_promise},
 };
 use moot_api::{ApiError, ErrorCode, Number, Scope};
-use moot_server::{Clock, identity, identity::Asks, row::Row, secrets, store, store::lifecycle};
+use moot_server::{Clock, identity, identity::Asks, input, row::Row, secrets, store, store::lifecycle};
 use serde::Deserialize;
 use serde_json::Value;
 use wasm_bindgen::prelude::*;
@@ -29,11 +29,21 @@ pub fn mcp_begin(site: &str, origin: Option<String>) -> std::result::Result<Stri
     Ok(serde_json::to_string(&(number, refusal))?)
 }
 
+fn refusal(number: &str, error: ApiError) -> std::result::Result<String, JsError> {
+    let number = Number::read(number).ok_or_else(|| JsError::new("No request number"))?;
+    Ok(serde_json::to_string(&Reply::refused(error, number))?)
+}
+
+/// The entry reads the body after checking Origin, before looking up any bearer.
+#[wasm_bindgen]
+pub fn mcp_broken_body(number: &str) -> std::result::Result<String, JsError> {
+    refusal(number, input::invalid("The request broke off."))
+}
+
 /// The entry still owns the request number if the Server RPC never returns a reply.
 #[wasm_bindgen]
 pub fn mcp_unavailable(number: &str) -> std::result::Result<String, JsError> {
-    let number = Number::read(number).ok_or_else(|| JsError::new("No request number"))?;
-    Ok(serde_json::to_string(&Reply::refused(unavailable(), number))?)
+    refusal(number, unavailable())
 }
 
 /// Only the address from the route, method and selected HTTP headers. The body stays bytes.

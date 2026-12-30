@@ -44,6 +44,29 @@ export async function admission(mf, exact, wire) {
     }
     return value;
   }
+  async function stream(address, who, mode, status) {
+    const path = address ? `${address}/mcp` : 'mcp';
+    const headers = { 'x-check-stream': mode, 'x-request-id': '00000000', 'content-type': 'application/json',
+      accept: 'application/json, text/event-stream', ...who };
+    const response = await mf.dispatchFetch(`${site}/_admit/${path}`, { method: 'POST', headers, body: JSON.stringify(list) });
+    const text = await response.text();
+    assert.equal(response.status, 200, `${path} ${mode}: ${text.slice(0, 256)}`);
+    const check = JSON.parse(text);
+    assert.equal(check.status, status, text);
+    assert.deepEqual(check.deadlines, status === 403 ? [] : [30_000]);
+    assert.deepEqual([check.locked, check.cancelled, check.dispatches], [false, status === 400 && mode === 'stall', status === 401 ? 1 : 0]);
+    assert.deepEqual([check.kind, check.cache, check.challenge], ['application/json', 'no-store', status === 401 ? 'Bearer' : null]);
+    assert.match(check.number, /^[0-9a-hjkmnp-tv-z]{8}$/);
+    assert.ok(!numbers.has(check.number) && check.number !== '00000000');
+    numbers.add(check.number);
+    const body = JSON.parse(check.result);
+    if (status === 401) return assert.equal(body.error.request, check.number);
+    const forbidden = status === 403;
+    assert.deepEqual(body, { error: { code: forbidden ? 'forbidden' : 'invalid',
+      message: forbidden ? 'This request came from another site.' : 'The request broke off.',
+      field: null, retry_after: null, open_url: null, question: null, expires_at: null, prove: null, about: null,
+      request: check.number } });
+  }
   async function tool(address, who, name, args = {}, code) {
     const { result } = await send(address, who, invoke(name, args));
     assert.equal(result.isError, !!code, name + ': ' + result.content[0].text);
@@ -97,6 +120,12 @@ export async function admission(mf, exact, wire) {
   const tooMuch = ' '.repeat(256 * 1024 + 1);
   for (const [address, good, wrong, name] of [['', serverRead, read, 'account_show'], ['harbour', read, serverRead, 'channel_show']]) {
     const page = site + (address ? '/harbour/settings/tokens' : '/account/tokens');
+    for (const mode of ['stall', 'error']) {
+      await stream(address, { ...wrong, origin: 'https://other.example' }, mode, 403);
+      await stream(address, wrong, mode, 400);
+      await stream(address, good, mode, 400);
+    }
+    await stream(address, wrong, 'complete', 401);
     const repeated = [['origin', 'null'], ['origin', site]];
     await send(address, [...repeated, ...Object.entries(good)], list, 403);
     await send(address, [...repeated, ...Object.entries(wrong)], list, 403);
@@ -124,6 +153,7 @@ export async function admission(mf, exact, wire) {
     const unknown = await send(address, good, invoke(address ? 'account_show' : 'channel_show'));
     assert.equal(unknown.error.code, -32602n);
   }
+  console.log('PASS: MCP origin before body, stalled and rejected streams before bearer lookup, complete numbered errors in both scopes');
   assert.equal(await workspace.usedToken('check'), null);
   assert.equal((await tool('missing', {}, 'server_info')).needs_setup, false);
   const absent = await tool('missing', cookie, 'channel_show', {}, 'unauthorized');

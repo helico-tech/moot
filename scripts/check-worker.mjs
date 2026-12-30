@@ -28,7 +28,7 @@ const worker = `
   export { Fixture } from './check-storage.mjs';
   export { CheckServer, CheckWorkspace } from './check-routing-objects.mjs';
   import worker from './worker.mjs';
-  import { incoming_begin, incoming_unavailable, mcp_begin, mcp_file_case, mcp_tools, mcp_unavailable, mcp_wire, openapi, scope } from './moot_cloudflare.js';
+  import { incoming_begin, incoming_unavailable, mcp_begin, mcp_broken_body, mcp_file_case, mcp_tools, mcp_unavailable, mcp_wire, openapi, scope } from './moot_cloudflare.js';
   // One deadline for the entire body. Retain the extra byte for deferred oversize
   // errors and let Rust distinguish raw, malformed UTF-8 from an interrupted read.
   async function bounded(request) {
@@ -111,7 +111,9 @@ const worker = `
         // Forward only transport headers. Keep the JSON-RPC payload as bytes, including large integer ids.
         const names = ['accept', 'content-type', 'mcp-method', 'mcp-name', 'mcp-protocol-version', 'mcp-session-id'];
         const headers = Object.fromEntries(names.map(name => [name, request.headers.get(name)]));
-        const bytes = await bounded(request);
+        const bytes = await bounded(request).catch(() => undefined);
+        // Only the synthetic wire fixture uses a fixed request number.
+        if (bytes === undefined) return send(JSON.parse(mcp_broken_body(number ?? '00000000')));
         if (!match) return send(JSON.parse(mcp_wire(path === '/_wire/workspace', request.method, JSON.stringify(headers), bytes)));
         const authorization = request.headers.get('authorization');
         const head = JSON.stringify({ workspace: match[1], method: request.method, authorization, headers });
@@ -145,12 +147,18 @@ const worker = `
       },
       cancel() { cancelled = true; return new Promise(() => {}); },
     });
-    const input = new Request(request.url, { method: 'POST', body });
-    const server = { getByName: name => ({ incoming(...args) {
-      dispatches++;
-      sent = args[2]?.byteLength ?? null;
-      return env.SERVER.getByName(name).incoming(...args);
-    } }) };
+    const input = new Request(request.url, { method: 'POST', headers: request.headers, body });
+    const server = { getByName: name => ({
+      incoming(...args) {
+        dispatches++;
+        sent = args[2]?.byteLength ?? null;
+        return env.SERVER.getByName(name).incoming(...args);
+      },
+      mcp(...args) {
+        dispatches++;
+        return env.SERVER.getByName(name).mcp(...args);
+      },
+    }) };
     let pending;
     const timer = globalThis.setTimeout;
     try {
@@ -167,13 +175,14 @@ const worker = `
       const reply = await Promise.race([tasks[0] ?? pending, limit]);
       if (!reply) return Response.json({ timedOut: true });
       return Response.json({ status: reply.status, result: await reply.text(), number: reply.headers.get('x-request-id'),
+        kind: reply.headers.get('content-type'), cache: reply.headers.get('cache-control'), challenge: reply.headers.get('www-authenticate'),
         locked: input.body.locked, cancelled, dispatches, sent, deadlines, retained: tasks.length === 1 && tasks[0] === pending });
     } finally { clearTimeout(guard); }
   }
   export default {
     fetch(request, env, ctx) {
-      const mode = request.headers.get('x-check-incoming-stream');
-      return mode && request.method === 'POST' && new URL(request.url).pathname.startsWith('/_incoming/')
+      const mode = request.headers.get('x-check-stream');
+      return mode && request.method === 'POST' && /^[/]_(incoming|admit)[/]/.test(new URL(request.url).pathname)
         ? capture(request, env, mode) : entry.fetch(request, env, ctx);
     }
   };
