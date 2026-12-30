@@ -1178,30 +1178,10 @@ export class CheckServer extends Server {
   addresses() {
     return JSON.stringify(this.ctx.storage.sql.exec('SELECT kind, hex(address) AS digest, full_at, charged_at FROM address_buckets ORDER BY address').toArray());
   }
-  mcpSite(number) {
-    return turn(this.ctx, async () => {
-      await this.armCleanup();
-      return this.db.mcp_site(this.peer, number);
-    });
-  }
-  async mcp(head, bytes, number) {
+  mcpSite(site, address, number) { return super.mcpSite(site, this.peer, number); }
+  mcp(head, bytes, number) {
     if (this.fault === 'Server RPC') throw Error('private Server failure');
-    let completed, pending, failed = false;
-    try {
-      const answer = await this.dispatch(null, undefined, async (send, schedule) => {
-        const arm = async access => {
-          try { await schedule(access); } catch (error) { failed = !access; throw error; }
-        };
-        const trusted = JSON.stringify({ ...JSON.parse(head), address: this.peer });
-        const reply = await this.db.mcp(this.site, trusted, bytes, number, send, arm);
-        if (typeof reply === 'string') { completed = reply; return; }
-        const [message, tool] = reply;
-        pending = tool;
-        return message;
-      });
-      if (failed) throw Error('Alarm unavailable');
-      return completed ?? pending.finish(answer);
-    } catch (error) { pending?.free(); throw error; }
+    return super.mcp(JSON.stringify({ ...JSON.parse(head), address: this.peer }), bytes, number);
   }
   usedToken(name) { return this.ctx.storage.sql.exec('SELECT last_used_at FROM tokens WHERE name = ? ORDER BY id LIMIT 1', name).one().last_used_at; }
   setClock(now) {

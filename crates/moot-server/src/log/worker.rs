@@ -60,6 +60,18 @@ impl Request {
         }
     }
 
+    pub fn mcp(&mut self, workspace: bool) {
+        self.op = if workspace { "/{workspace}/mcp" } else { "/mcp" };
+        self.via = via(AskedHow::Mcp);
+    }
+
+    // Only the resolved row returned by Server can replace the transport pattern.
+    pub fn tool(&mut self, op: &str) {
+        if let Some(row) = row::find(op).filter(|row| row.right.is_some()) {
+            self.op = row.id;
+        }
+    }
+
     pub fn number(&self) -> Option<Number> {
         self.number
     }

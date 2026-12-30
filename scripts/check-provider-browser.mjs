@@ -411,7 +411,7 @@ export async function providerBrowser(config, resourcePersistencePath) {
     const key = 'moot_not-a-real-hooks';
     const requester = await team.token(key, 'manage');
     const rpc = async (name, args, token = key) => {
-      const response = await mf.dispatchFetch(site + '/_admit/team/mcp', { method: 'POST', headers: {
+      const response = await mf.dispatchFetch(site + '/team/mcp', { method: 'POST', headers: {
         authorization: 'Bearer ' + token, 'content-type': 'application/json', accept: 'application/json, text/event-stream' },
         body: JSON.stringify({ jsonrpc: '2.0', method: 'tools/call', id: 1, params: { name, arguments: args } }) });
       assert.equal(response.status, 200);

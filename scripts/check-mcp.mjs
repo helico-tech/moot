@@ -1,4 +1,4 @@
-// Local entry only. These calls use the directory and Workspace databases, never the wire fixture's answers.
+// These calls use the directory and Workspace databases, never the wire fixture's answers.
 import assert from 'node:assert/strict';
 import { fixture } from './check-routing.mjs';
 
@@ -27,7 +27,7 @@ export async function admission(mf, exact, wire) {
     const supplied = Array.isArray(who) ? who : Object.entries(who);
     const headers = defaults.filter(([name]) => !supplied.some(([key]) => key.toLowerCase() === name)).concat(supplied);
     const body = typeof message === 'string' ? message : JSON.stringify(message);
-    const reply = await mf.dispatchFetch(`${site}/_admit/${path}`, { method, headers, body: method === 'GET' ? undefined : body });
+    const reply = await mf.dispatchFetch(`${site}/${path}`, { method, headers, body: method === 'GET' ? undefined : body });
     const text = await reply.text();
     assert.equal(reply.status, status, `${path}: ${text.slice(0, 512)}`);
     assert.equal(reply.headers.get('www-authenticate'), status === 401 ? 'Bearer' : null);
@@ -56,7 +56,7 @@ export async function admission(mf, exact, wire) {
     const path = address ? `${address}/mcp` : 'mcp';
     const headers = { 'x-check-stream': mode, 'x-request-id': '00000000', 'content-type': 'application/json',
       accept: 'application/json, text/event-stream', ...who };
-    const response = await mf.dispatchFetch(`${site}/_admit/${path}`, { method: 'POST', headers, body: JSON.stringify(list) });
+    const response = await mf.dispatchFetch(`${site}/${path}`, { method: 'POST', headers, body: JSON.stringify(list) });
     const text = await response.text();
     assert.equal(response.status, 200, `${path} ${mode}: ${text.slice(0, 256)}`);
     const check = JSON.parse(text);

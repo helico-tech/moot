@@ -70,7 +70,7 @@ const worker = `
   export { CheckServer, CheckWorkspace } from './check-routing-objects.mjs';
   import { provider } from './check-provider.mjs';
   import { withUploadBuffers } from './r2.mjs';
-  import { incoming_begin, incoming_unavailable, mcp_begin, mcp_broken_body, mcp_file_case, mcp_tools, mcp_unavailable, mcp_wire, openapi, scope } from './moot_cloudflare.js';
+  import { incoming_begin, incoming_unavailable, mcp_origin, mcp_broken_body, mcp_file_case, mcp_tools, mcp_unavailable, mcp_wire, openapi, scope } from './moot_cloudflare.js';
   import worker, { settings } from './worker.mjs';
   import { checkLog, capture as captureLog } from './check-log.mjs';
   import { check_assets } from './moot_cloudflare.js';
@@ -206,41 +206,15 @@ const worker = `
       return response;
     },
     async other(request, env, path, ctx) {
-      const match = /^[/]_admit[/](?:([^/]+)[/])?mcp$/.exec(path);
-      if (match || path === '/_wire/server' || path === '/_wire/workspace') {
-        const { site } = settings(env);
-        if (match && new URL(request.url).origin !== site) return new Response(null, { status: 404 });
-        const [number, refusal] = match ? JSON.parse(mcp_begin(site, request.headers.get('origin'))) : [];
-        const send = ({ status, kind, body }) => {
-          const out = new Headers({ 'cache-control': 'no-store' });
-          if (number) out.set('x-request-id', number);
-          if (kind) out.set('content-type', kind);
-          if (status === 405) out.set('allow', 'POST');
-          if (status === 401) out.set('www-authenticate', 'Bearer');
-          if (status === 429) out.set('retry-after', String(JSON.parse(body).error.retry_after));
-          return new Response(new TextEncoder().encode(body), { status, headers: out });
-        };
-        if (refusal) {
-          try {
-            const limited = await env.SERVER.getByName('server').mcpSite(number);
-            return send(limited ? JSON.parse(limited) : refusal);
-          } catch { return send(JSON.parse(mcp_unavailable(number))); }
-        }
-        // Forward only transport headers. Keep the JSON-RPC payload as bytes, including large integer ids.
+      if (path === '/_wire/server' || path === '/_wire/workspace') {
         const names = ['accept', 'content-type', 'mcp-method', 'mcp-name', 'mcp-protocol-version', 'mcp-session-id'];
         const headers = Object.fromEntries(names.map(name => [name, request.headers.get(name)]));
-        // The returned subarray retains the full buffer until the RPC finishes.
-        return withUploadBuffers(bodyCapacity, async () => {
-          const bytes = await bounded(request).catch(() => undefined);
-          // Only the synthetic wire fixture uses a fixed request number.
-          if (bytes === undefined) return send(JSON.parse(mcp_broken_body(number ?? '00000000')));
-          if (!match) return send(JSON.parse(mcp_wire(path === '/_wire/workspace', request.method, JSON.stringify(headers), bytes)));
-          const authorization = request.headers.get('authorization');
-          const head = JSON.stringify({ workspace: match[1], max_upload: settings(env).max_upload, method: request.method, authorization, headers });
-          const response = await withUploadBuffers(2 * head.length + bytes.buffer.byteLength,
-            () => env.SERVER.getByName('server').mcp(head, bytes, number));
-          return send(JSON.parse(response));
-        }).catch(() => send(JSON.parse(mcp_unavailable(number ?? '00000000'))));
+        const bytes = await bounded(request);
+        const { status, kind, body } = JSON.parse(mcp_wire(path === '/_wire/workspace', request.method, JSON.stringify(headers), bytes));
+        const out = new Headers();
+        if (kind) out.set('content-type', kind);
+        if (status === 405) out.set('allow', 'POST');
+        return new Response(new TextEncoder().encode(body), { status, headers: out });
       }
 
       if (path === '/check-assets') return Response.json(check_assets());
@@ -329,7 +303,7 @@ const worker = `
             controller.enqueue(new TextEncoder().encode(JSON.stringify({ jsonrpc: '2.0', method: 'tools/list', id: 1 })));
             controller.close();
           } }, { highWaterMark: 0 });
-          const input = new Request(env.MOOT_URL + '/_admit/mcp', { method: 'POST', body,
+          const input = new Request(env.MOOT_URL + '/mcp', { method: 'POST', body,
             headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream' } });
           const reply = await entry.fetch(input, { ...env, SERVER: server }, ctx);
           const error = (await reply.json()).error;
@@ -367,7 +341,7 @@ const worker = `
       // Miniflare drops an empty header on its HTTP hop. Check a present, empty Origin directly.
       const origins = ['', 'null, https://moot.example', 'null,https://MOOT.EXAMPLE', 'https://moot.example, null',
         'https://moot.example:8443', 'http://MOOT.EXAMPLE', 'https://moot.example', null];
-      const refused = origins.map(origin => JSON.parse(mcp_begin(env.MOOT_URL, origin))[1]?.status ?? null);
+      const refused = origins.map(origin => JSON.parse(mcp_origin(env.MOOT_URL, origin, '00000000') ?? 'null')?.status ?? null);
       return Response.json({ deployment: await deployment(), provider: await provider(), file: mcp_file_case(), document: openapi(), scopes: ids.map(id => scope(id)), refused });
     }
   };
@@ -393,7 +367,7 @@ const worker = `
         sent = args[2]?.byteLength ?? null;
         return env.SERVER.getByName(name).incoming(...args);
       },
-      mcpSite(number) { return env.SERVER.getByName(name).mcpSite(number); },
+      mcpSite(...args) { return env.SERVER.getByName(name).mcpSite(...args); },
       mcp(...args) {
         dispatches++;
         return env.SERVER.getByName(name).mcp(...args);
@@ -422,7 +396,7 @@ const worker = `
   export default {
     fetch(request, env, ctx) {
       const mode = request.headers.get('x-check-stream');
-      return mode && request.method === 'POST' && /^[/]_(incoming|admit)[/]/.test(new URL(request.url).pathname)
+      return mode && request.method === 'POST' && /^[/](_incoming[/]|(?:[^/]+[/])?mcp$)/.test(new URL(request.url).pathname)
         ? capture(request, env, mode) : entry.fetch(request, env, ctx);
     }
   };
@@ -534,13 +508,13 @@ const exact = body => JSON.parse(body, (_, value, context) =>
   typeof value === 'number' && Number.isInteger(value) ? BigInt(context.source) : value);
 async function wire(mf, real = false) {
   const probes = JSON.parse(readFileSync('mcp-wire.json', 'utf8'));
-  for (const path of ['/mcp', '/test/mcp']) {
+  for (const path of ['/_admit/mcp', '/_admit/test/mcp', '/test/mcp/']) {
     const response = await mf.dispatchFetch('https://moot.example' + path, { method: 'POST', body: '{}' });
-    assert.equal(response.status, 404, 'MCP is not public on the Worker');
+    assert.equal(response.status, 404, 'Only native MCP paths are public');
   }
   for (const { label, request: { workspace, method, headers, body }, expected } of probes) {
     const path = workspace ? 'workspace' : 'server';
-    const url = real ? 'https://moot.example/_admit/' + (workspace ? 'test/' : '') + 'mcp' : 'http://127.0.0.1/_wire/' + path;
+    const url = real ? 'https://moot.example/' + (workspace ? 'test/' : '') + 'mcp' : 'http://127.0.0.1/_wire/' + path;
     const response = await mf.dispatchFetch(url, {
       method, headers, body: body ? new TextEncoder().encode(body) : undefined,
     });

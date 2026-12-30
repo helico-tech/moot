@@ -190,7 +190,6 @@ pub enum Command {
         body: String,
         looking: Option<Vec<i64>>,
     },
-    #[cfg(feature = "worker-checks")]
     McpBearer {
         hash: [u8; 32],
         touch: bool,
@@ -564,7 +563,6 @@ impl Database {
                         store::webhook_behind(tx, &hash)?;
                         Ok(json(crate::server::incoming::Admission::Missing)?)
                     }
-                    #[cfg(feature = "worker-checks")]
                     Command::McpBearer { hash, .. } => {
                         store::token_caller(tx, 0, None, &hash, now)?;
                         Ok(Value::Bool(false))
@@ -638,7 +636,6 @@ impl Database {
                 json(answer)
             }
             Command::Push(push) => crate::push::workspace(db, &key, push),
-            #[cfg(feature = "worker-checks")]
             Command::McpBearer { hash, touch } => {
                 let caller = db.read(|tx| {
                     lifecycle::gate(tx, &key, false)?;

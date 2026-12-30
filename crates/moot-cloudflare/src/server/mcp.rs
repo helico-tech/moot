@@ -1,8 +1,8 @@
-//! Local Worker MCP entry and Server turn. Neither the wire fixture nor a cookie supplies identity.
+//! Bearer-only MCP admission. Only a resolved operation can enter the ordinary dispatcher.
 use super::{Command, Database, Key, Result, Server, bearer, unavailable};
 use crate::mcp::{self, Reply};
 use js_sys::{Function, Promise, futures::future_to_promise};
-use moot_api::{ApiError, ErrorCode, Number, Scope, Who};
+use moot_api::{ApiError, ErrorCode, Number, Scope};
 use moot_server::store::AddressLimit;
 use moot_server::{Clock, identity, identity::Asks, input, secrets, store, store::lifecycle};
 use serde::Deserialize;
@@ -11,8 +11,8 @@ use wasm_bindgen::prelude::*;
 
 /// The entry point checks Origin before reading a body, including one sent with a bearer.
 #[wasm_bindgen]
-pub fn mcp_begin(site: &str, origin: Option<String>) -> std::result::Result<String, JsError> {
-    let number = secrets::request_number().map_err(|_| JsError::new("No request number"))?;
+pub fn mcp_origin(site: &str, origin: Option<String>, number: &str) -> std::result::Result<Option<String>, JsError> {
+    let number = Number::read(number).ok_or_else(|| JsError::new("No request number"))?;
     let refusal = origin.and_then(|origin| {
         // Fetch joins repeated fields. A later origin cannot make the first one ours.
         let same = !origin.contains(',')
@@ -24,7 +24,7 @@ pub fn mcp_begin(site: &str, origin: Option<String>) -> std::result::Result<Stri
             Reply::refused(ApiError::new(ErrorCode::Forbidden, "This request came from another site."), number)
         })
     });
-    Ok(serde_json::to_string(&(number, refusal))?)
+    Ok(refusal.as_ref().map(serde_json::to_string).transpose()?)
 }
 
 fn refusal(number: &str, error: ApiError) -> std::result::Result<String, JsError> {
@@ -49,42 +49,34 @@ pub fn mcp_unavailable(number: &str) -> std::result::Result<String, JsError> {
 #[serde(deny_unknown_fields)]
 struct Head {
     workspace: Option<String>,
-    address: std::net::IpAddr,
+    address: Option<String>,
     max_upload: u64,
     method: String,
     authorization: Option<String>,
     headers: Value,
 }
 
-struct Access {
-    asks: Asks,
-    workspace: Option<(Key, [u8; 32])>,
-}
+type WorkspaceToken = (Key, [u8; 32]);
 
 impl Server {
     /// A bad bearer is an HTTP refusal even for discovery, malformed JSON or a wrong method.
-    async fn mcp_access(&self, site: &str, head: &Head) -> Result<Access> {
-        let mut access = Access { asks: Asks::default(), workspace: None };
-        let Some(token) = head.authorization.as_deref().and_then(bearer) else { return Ok(access) };
+    async fn mcp_access(&self, site: &str, head: &Head) -> Result<Option<WorkspaceToken>> {
+        let Some(token) = head.authorization.as_deref().and_then(bearer) else { return Ok(None) };
         let hash = secrets::hash(token);
         if let Some(address) = &head.workspace {
             let key =
                 self.db.read(|tx| lifecycle::route(tx, &address.to_ascii_lowercase()))?.unwrap_or_else(Key::nowhere);
             if self.call::<bool>(&key, Command::McpBearer { hash, touch: false }).await? {
-                access.workspace = Some((key, hash));
-                return Ok(access);
+                return Ok(Some((key, hash)));
             }
-        } else {
-            access.asks.account = Self::account_of_token(&self.db, site, &hash, Clock.now())?;
-            if access.asks.account.is_some() {
-                return Ok(access);
-            }
+        } else if Self::account_of_token(&self.db, site, &hash, Clock.now())?.is_some() {
+            return Ok(None);
         }
         // An ended bearer may collect an answer. It is not a principal for any other call.
         if self.access.questions.waits_for(&hash, Clock.now()) {
-            return Ok(access);
+            return Ok(None);
         }
-        self.wrong_key(AddressLimit::WrongToken, identity::address_group(head.address), Clock.now())?;
+        self.wrong_key(AddressLimit::WrongToken, super::peer(head.address.as_deref()), Clock.now())?;
         Err(identity::sign_in_first())
     }
 
@@ -110,67 +102,36 @@ impl Server {
         };
         let row = call.row;
         let arguments = call.arguments.take();
-        let result = if row.scope == Scope::Workspace {
-            if head.authorization.as_deref().and_then(bearer).is_none() {
-                Err(identity::sign_in_first())
-            } else {
-                // The enclosing Server turn passes this directly to the ordinary dispatcher.
-                // No raw route, cookie, grant or approval may come from the RPC envelope.
-                let request = serde_json::json!({"site": site, "workspace": head.workspace, "op": row.id,
-                    "authorization": head.authorization, "address": head.address, "max_upload": head.max_upload, "mcp": true, "content_type": "application/json", "body": arguments.to_string()});
-                let pending = PendingTool { call, number };
-                return Ok(js_sys::Array::of2(&request.to_string().into(), &pending.into()).into());
+        // server.info is the one server tool on a workspace URL. Its live token belongs
+        // to Workspace: charge it there, never as an anonymous or server credential too.
+        if let Some((key, hash)) = access
+            && row.scope == Scope::Server
+        {
+            if row.id != "server.info" {
+                return completed(Reply::refused(unavailable(), number));
             }
-        } else {
             let request = serde_json::from_value(serde_json::json!({"site": site, "op": row.id,
-                "authorization": head.authorization, "address": head.address, "max_upload": head.max_upload, "mcp": true, "content_type": "application/json"}))
+                "address": head.address, "max_upload": head.max_upload, "mcp": true}))
             .map_err(|_| JsValue::UNDEFINED)?;
-            let now = Clock.now();
-            let answered = self.requester(&access.asks, &request).answered(&row, Some(&arguments));
-            let charge = if let Some((key, hash)) = &access.workspace {
-                // Only server.info resolves here. Its verified bearer belongs to Workspace.
-                match self.call::<bool>(key, Command::CheckScope { hash: *hash }).await {
-                    Ok(true) => Ok(()),
-                    Ok(false) => Err(identity::sign_in_first()),
+            let asks = Asks::default();
+            let result = match self.call::<bool>(&key, Command::CheckScope { hash }).await {
+                Ok(true) => match self.server_input(&asks, row, Ok(arguments), &request, Clock.now()) {
+                    Ok(fields) => self.handle(&asks, row, fields, &request).await,
                     Err(error) => Err(error),
-                }
-            } else if access.asks.account.is_some() {
-                self.db.charge(&access.asks, row.limit, now).map_err(Into::into)
-            } else if row.who == Who::Anyone || answered.is_some() {
-                self.db.charge_address(AddressLimit::Anonymous, request.address(), now).map_err(Into::into)
-            } else if request.bearer().is_some() {
-                self.wrong_key(AddressLimit::WrongToken, request.address(), now)
-            } else {
-                Ok(())
+                },
+                Ok(false) => Err(identity::sign_in_first()),
+                Err(error) => Err(error),
             };
-            let result = if let Err(error) = charge {
-                Err(error)
-            } else if let Some(answer) = answered {
-                answer
-            } else {
-                match self.server_input(&access.asks, row, Ok(arguments), &request, now) {
-                    Ok(fields) => {
-                        // Server tools finish here, before the HTTP dispatcher's prearm.
-                        if super::needs_access_alarm(row.id)
-                            && let Err(error) = self.arm(true).await
-                        {
-                            return completed(Reply::refused(error, number));
-                        }
-                        self.handle(&access.asks, row, fields, &request).await
-                    }
-                    Err(error) => Err(error),
-                }
-            };
-            // Native MCP notes a resolved server tool even on input or permission refusal. On a
-            // workspace URL only server.info is in this scope and the token belongs to Workspace.
-            if let Some((key, hash)) = access.workspace {
-                let _ = self.call::<bool>(&key, Command::McpBearer { hash, touch: true }).await;
-            } else {
-                self.touch_server(&access.asks, &request).await;
-            }
-            result
-        };
-        completed(call.finish(result.map_err(way_in), number))
+            let _ = self.call::<bool>(&key, Command::McpBearer { hash, touch: true }).await;
+            return completed(call.finish(result.map_err(way_in), number));
+        }
+        // Never accept raw routes, cookies, grants or approvals from the RPC envelope.
+        let workspace = head.workspace.filter(|_| row.scope == Scope::Workspace);
+        let request = serde_json::json!({"site": site, "workspace": workspace, "op": row.id,
+            "authorization": head.authorization, "address": head.address, "max_upload": head.max_upload,
+            "mcp": true, "content_type": "application/json", "body": arguments.to_string()});
+        let pending = PendingTool { call, number };
+        Ok(js_sys::Array::of2(&request.to_string().into(), &pending.into()).into())
     }
 }
 
@@ -188,7 +149,7 @@ pub struct PendingTool {
 #[wasm_bindgen]
 impl PendingTool {
     pub fn finish(self, response: &str) -> std::result::Result<JsValue, JsValue> {
-        let (status, body, _, _, _, _, _): (u16, String, (), (), (), Option<Value>, Option<String>) =
+        let (status, body, _, _, _, _, _): (u16, String, (), Option<String>, (), Option<Value>, Option<String>) =
             serde_json::from_str(response).map_err(|_| JsValue::UNDEFINED)?;
         let result = if status == 200 {
             serde_json::from_str(&body).map_err(|_| unavailable())
@@ -202,27 +163,18 @@ impl PendingTool {
 #[wasm_bindgen]
 impl Database {
     /// Refuse a foreign Origin before acquiring a body buffer or looking up a bearer.
-    pub fn mcp_site(&self, address: &str, number: &str) -> std::result::Result<Option<String>, JsError> {
-        let address = identity::address_group(address.parse()?);
+    pub fn mcp_site(&self, address: Option<String>, number: &str) -> std::result::Result<Option<String>, JsError> {
+        let address = super::peer(address.as_deref());
         let result = self.0.charge_address(AddressLimit::WrongSite, address, Clock.now());
         result.err().map(|error| refusal(number, error.into())).transpose()
     }
 
-    pub fn mcp(
-        &self,
-        site: String,
-        head: &str,
-        bytes: Vec<u8>,
-        number: &str,
-        binding: Function,
-        arm: Function,
-    ) -> Promise {
+    pub fn mcp(&self, site: String, head: &str, bytes: Vec<u8>, number: &str, binding: Function) -> Promise {
         let server = Server::new(self, binding);
         let number = Number::read(number);
         let head = serde_json::from_str::<Head>(head);
         future_to_promise(async move {
             let mut server = server.ok_or(JsValue::UNDEFINED)?;
-            server.arm = Some(arm);
             let number = number.ok_or(JsValue::UNDEFINED)?;
             match head {
                 Ok(head) if server.db.kind() == store::Kind::Server => {

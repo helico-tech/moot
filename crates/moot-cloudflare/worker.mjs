@@ -8,6 +8,7 @@ import {
 } from './r2.mjs';
 import { empty as isEmpty, open } from './storage.mjs';
 import { Streams } from './streams.mjs';
+import { mcp_broken_body, mcp_origin, mcp_unavailable } from './moot_cloudflare.js';
 import { RequestLog, ServerSettings, worker_settings, wrong_method, download_refusal, initSync, missing_download, nothing_here, page_policy, upload_refusal } from './moot_cloudflare.js';
 import wasm from './moot_cloudflare_bg.wasm';
 initSync({ module: wasm });
@@ -57,19 +58,23 @@ function decode(buffer) {
 
 // One deadline for the whole body, including acquisition of the app shell.
 // A fixed buffer avoids keeping an arbitrary number of tiny chunks alive.
-async function timedText(source) {
+async function timedBody(source, raw = false) {
   let timer, reader, ended = false;
   const read = async () => {
     const body = (await source())?.body;
-    if (!body) return '';
+    if (!body) return raw ? new Uint8Array() : '';
     if (ended) { body.cancel().catch(() => {}); return; }
     reader = body.getReader();
-    const bytes = new Uint8Array(limit);
+    const bytes = new Uint8Array(raw ? limit + 1 : limit);
     let used = 0;
     for (;;) {
       const { done, value } = await reader.read();
-      if (done) return decode(bytes.subarray(0, used));
-      if (value.byteLength > limit - used) return null;
+      if (done) return raw ? bytes.subarray(0, used) : decode(bytes.subarray(0, used));
+      if (value.byteLength > limit - used) {
+        if (!raw) return null;
+        bytes.set(value.subarray(0, bytes.length - used), used);
+        return bytes;
+      }
       bytes.set(value, used);
       used += value.byteLength;
       if (!value.byteLength) await new Promise(resolve => setTimeout(resolve, 0));
@@ -101,7 +106,7 @@ const pageHeaders = { 'x-content-type-options': 'nosniff', 'referrer-policy': 's
 async function filePage(env, site, policy, status, head) {
   try {
     if (!env.ASSETS) return;
-    const html = await withUploadBuffers(limit, () => timedText(() => appShell(env, site)));
+    const html = await withUploadBuffers(limit, () => timedBody(() => appShell(env, site)));
     if (!html?.trim() || html.includes('\0')) return;
     return new Response(head ? null : html, { status, headers: {
       'content-type': 'text/html; charset=utf-8', 'content-security-policy': policy,
@@ -130,7 +135,7 @@ async function route(request, env, log, url, match, number, cli) {
     return refusal ? unpack(refusal) : [404];
   }
   const began = Date.now();
-  const body = await withUploadBuffers(limit, () => timedText(() => request));
+  const body = await withUploadBuffers(limit, () => timedBody(() => request));
   log.apart(Date.now() - began);
   const get = name => request.headers.get(name);
   const message = JSON.stringify({ site, max_upload: log.max_upload, workspace: match[1], op: match[2],
@@ -142,6 +147,44 @@ async function route(request, env, log, url, match, number, cli) {
   const result = await withUploadBuffers(2 * ((body?.length ?? 0) + message.length),
     () => env.SERVER.getByName('server').request(message, undefined, number, cli));
   return unpack(result);
+}
+
+// Keep the full byte buffer (including the overflow marker) until the object call settles.
+// A partial body must never become an actionable JSON prefix.
+function withBytes(request, log, work) {
+  return withUploadBuffers(limit + 1, async () => {
+    const began = Date.now();
+    const bytes = await timedBody(() => request, true);
+    log.apart(Date.now() - began);
+    return work(bytes);
+  });
+}
+
+async function mcpRequest(request, env, log, workspace, number) {
+  const get = name => request.headers.get(name);
+  const address = get('cf-connecting-ip');
+  const server = env.SERVER.getByName('server');
+  const refusal = mcp_origin(log.site, get('origin'), number);
+  if (refusal) return await server.mcpSite(log.site, address, number) ?? refusal;
+  return withBytes(request, log, bytes => {
+    if (!bytes) return mcp_broken_body(number);
+    const names = ['accept', 'content-type', 'mcp-method', 'mcp-name', 'mcp-protocol-version', 'mcp-session-id'];
+    const headers = Object.fromEntries(names.map(name => [name, get(name)]));
+    const head = JSON.stringify({ site: log.site, workspace, address, max_upload: log.max_upload,
+      method: request.method, authorization: get('authorization'), headers });
+    return withUploadBuffers(2 * head.length + bytes.buffer.byteLength, () => server.mcp(head, bytes, number));
+  });
+}
+
+function mcpResponse(log, number, result) {
+  const { status, kind, body, op } = JSON.parse(result);
+  if (op) log.tool(op);
+  const headers = new Headers({ ...pageHeaders, 'cache-control': 'no-store', 'x-request-id': number });
+  if (kind) headers.set('content-type', kind);
+  if (status === 405) headers.set('allow', 'POST');
+  if (status === 401) headers.set('www-authenticate', 'Bearer');
+  if (status === 429) headers.set('retry-after', String(JSON.parse(body).error.retry_after));
+  return new Response(new TextEncoder().encode(body), { status, headers });
 }
 
 // Only the protocol builds these requests. Neither browser headers nor a public RPC can supply a destination.
@@ -221,9 +264,10 @@ export default {
         (!match && (request.method === 'GET' || request.method === 'HEAD') && /^\/[^/]+\/files\//.test(url.pathname))) {
       return transfer(request, env, ctx, url, match).catch(() => failure(503, 'unavailable', didNotWork));
     }
-    const response = respond(request, env, url, match, ctx);
+    const mcp = /^\/(?:([a-zA-Z][^/]*)\/)?mcp$/.exec(url.pathname);
+    const response = respond(request, env, url, match, ctx, mcp);
     // Keep this one bounded read and its admission alive across a client disconnect. Never redispatch.
-    if (match && request.method === 'POST') ctx?.waitUntil(response);
+    if (mcp || (match && request.method === 'POST')) ctx?.waitUntil(response);
     return response;
   },
 };
@@ -237,22 +281,29 @@ function interrupted(creating) {
   return didNotWork;
 }
 
-async function respond(request, env, url, match, ctx) {
+async function respond(request, env, url, match, ctx, mcp) {
   let log, number, response, error, temporary, context;
   try {
     const bearer = /^bearer(?: |$)/i.test(request.headers.get('authorization') ?? '');
     const cli = request.headers.get('user-agent')?.startsWith('moot/');
     log = new RequestLog(env, match?.[2], !!match?.[1], request.method === 'POST', bearer, cli);
     number = log.number;
-    const [status, body, session, deployment, tie, extra, trusted] = number ? await route(request, env, log, url, match, number, cli)
-      : [500, { error: { code: 'internal', message: didNotWork } }];
-    response = answer(number, status, body, session, deployment, tie);
-    temporary = extra;
-    context = trusted;
-    if (status >= 400) error = body?.error;
+    if (mcp) log.mcp(!!mcp[1]);
+    if (!log.site) throw Error('Invalid Worker settings');
+    if (mcp && number && url.protocol === 'https:' && url.origin === log.site && !['api', 'files'].includes(mcp[1])) {
+      const result = await mcpRequest(request, env, log, mcp[1], number);
+      response = mcpResponse(log, number, result);
+    } else {
+      const [status, body, session, deployment, tie, extra, trusted] = number ? await route(request, env, log, url, match, number, cli)
+        : [500, { error: { code: 'internal', message: didNotWork } }];
+      response = answer(number, status, body, session, deployment, tie);
+      temporary = extra;
+      context = trusted;
+      if (status >= 400) error = body?.error;
+    }
   } catch {
     error = { code: 'unavailable', message: interrupted(match?.[1] && match[2]) };
-    response = answer(number, 503, { error });
+    response = mcp && number ? mcpResponse(log, number, mcp_unavailable(number)) : answer(number, 503, { error });
   }
   // A private Server reply may raise this request's levels. Never forward it to the browser.
   try { if (temporary) log?.temporary?.(...temporary); } catch { /* Keep the configured levels. */ }
@@ -622,11 +673,15 @@ export class Server extends DurableObject {
     } catch { /* Leave the durable retry in place. */ }
   }
 
-  #check(message) {
-    const request = JSON.parse(message);
-    if (request.site !== this.site || this.ctx.id.toString() !== this.env.SERVER.idFromName('server').toString()) {
+  #checkSite(site) {
+    if (site !== this.site || this.ctx.id.toString() !== this.env.SERVER.idFromName('server').toString()) {
       throw Error('Wrong server');
     }
+  }
+
+  #check(message) {
+    const request = JSON.parse(message);
+    this.#checkSite(request.site);
     return request;
   }
 
@@ -695,19 +750,23 @@ export class Server extends DurableObject {
       }
       this.finishDeparture(source, phase);
     };
-    let wake;
+    let wake, failedRepair;
     const arm = async access => {
       if (access) wake ??= await this.arm(true);
-      else await this.arm();
+      else {
+        try { await this.arm(); }
+        catch (error) { failedRepair = true; throw error; }
+      }
     };
     try {
       if (prepare) {
-        message = await prepare(send, arm);
+        message = await prepare(send);
         if (!message) return '';
       }
       const request = this.#check(message);
       if (this.#cold || this.db.needs_access_alarm(request.op)) await arm(true);
       const reply = await dispatch(send, active, withdraw, arm, message);
+      if (request.mcp && failedRepair) throw Error('Alarm unavailable');
       if (request.op !== 'server.info') return reply;
       // Receipt from the object that committed the configuration, not the ingress version.
       const fields = JSON.parse(reply);
@@ -722,7 +781,33 @@ export class Server extends DurableObject {
     }
   };
 
-  // Private MCP resolves the tool inside this same turn. Only file I/O leaves the gate.
+  mcpSite(site, address, number) {
+    this.#checkSite(site);
+    return turn(this.ctx, async () => {
+      await this.armCleanup();
+      return this.db.mcp_site(address, number);
+    });
+  }
+
+  async mcp(head, bytes, number) {
+    const { site, ...fields } = this.#check(head);
+    let completed, pending;
+    try {
+      const answer = await this.dispatch(null, undefined, async send => {
+        const reply = await this.db.mcp(site, JSON.stringify(fields), bytes, number, send);
+        if (typeof reply === 'string') { completed = reply; return; }
+        const [message, tool] = reply;
+        pending = tool;
+        return message;
+      });
+      if (completed) return completed;
+      const tool = pending;
+      pending = undefined; // finish consumes the invocation, even on a malformed receipt.
+      return tool.finish(answer);
+    } finally { pending?.free(); }
+  }
+
+  // Resolve the tool inside the same turn. Only file I/O leaves the gate.
   dispatch = async (message, body, prepare) => {
     let uploadCookie;
     const first = await turn(this.ctx, () => this.requestTurn(message, (send, active, withdraw, arm, resolved) => {
