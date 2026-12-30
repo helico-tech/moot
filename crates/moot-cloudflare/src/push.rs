@@ -5,6 +5,7 @@ use moot_api::{ApiError, Time};
 use moot_server::store::{
     self, Store,
     lifecycle::Key,
+    push_expiry,
     push_queue::{self, Target},
 };
 use serde::{Deserialize, Serialize};
@@ -18,6 +19,7 @@ use crate::{
 
 #[derive(Serialize, Deserialize)]
 pub enum Push {
+    Expire(push_expiry::Check),
     Page(i64),
     Take {
         target: Target,
@@ -33,8 +35,37 @@ pub enum Push {
     },
 }
 
+/// Commit a checked browser for the session that is keeping it. Approval, if
+/// required, belongs to Server and may only be completed after this returns.
+#[cfg(feature = "worker-checks")]
+pub fn keep(
+    db: &Store,
+    key: &Key,
+    uid: &store::Uid,
+    user: i64,
+    expires: Time,
+    browser: moot_server::push_protocol::Browser,
+) -> store::Result<usize> {
+    use moot_server::{Clock, identity};
+    db.write(
+        |tx, _| {
+            store::lifecycle::gate(tx, key, false)?;
+            if store::user_of_account(tx, uid)?.map(|(id, _)| id) != Some(user) {
+                return Err(identity::no_workspace().into());
+            }
+            let now = Clock.now();
+            if now.0 >= expires.0 {
+                return Err(identity::sign_in_first().into());
+            }
+            browser.keep(tx, now)
+        },
+        |_| {},
+    )
+}
+
 pub fn workspace(db: &Store, key: &Key, command: Push) -> Result<Value, ApiError> {
     match command {
+        Push::Expire(check) => json(db.write(|tx, _| push_expiry::check(tx, key, check), |_| {})?),
         Push::Page(after) => json(db.read(|tx| push_queue::page(tx, key, after))?),
         Push::Gone(browser) => {
             db.write(|tx, _| push_queue::gone(tx, key, browser), |_| {})?;
@@ -80,6 +111,10 @@ fn failed(_: store::Error) -> JsError {
 
 #[wasm_bindgen]
 impl Database {
+    pub fn push_expiry(&self) -> Result<Option<i64>, JsError> {
+        self.0.read(push_expiry::wake).map_err(failed)
+    }
+
     pub fn push_mark(&self, address: &str, now: i64) -> Result<String, JsError> {
         self.0
             .write(|tx, _| Ok(serde_json::to_string(&push_queue::mark(tx, address, Time(now))?)?), |_| {})

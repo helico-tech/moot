@@ -22,10 +22,25 @@ use crate::Database;
 use crate::server::{json, unavailable};
 use crate::webhooks::{arrivals, incarnation};
 
-#[derive(Serialize, Deserialize)]
+#[derive(Clone, Copy, Serialize, Deserialize)]
 pub enum Principal {
     Session { uid: Uid, id: i64, used_at: Option<Time> },
     Bearer([u8; 32]),
+}
+
+impl Principal {
+    fn missing(self, tx: &store::Transaction, now: Time) -> store::Result<Value> {
+        match self {
+            Self::Session { uid, .. } => {
+                store::user_of_account(tx, &uid)?;
+                Err(identity::no_workspace().into())
+            }
+            Self::Bearer(hash) => {
+                store::token_caller(tx, 0, None, &hash, now)?;
+                Err(identity::sign_in_first().into())
+            }
+        }
+    }
 }
 
 /// The same account handles used by native repair. JSON object keys cannot be byte arrays.
@@ -50,6 +65,14 @@ impl From<Names> for Handles {
 #[derive(Serialize, Deserialize)]
 pub enum Command {
     Push(crate::push::Push),
+    #[cfg(feature = "worker-checks")]
+    Refresh {
+        principal: Principal,
+        site: String,
+        content_type: Option<String>,
+        body: String,
+        commit: Option<(i64, Time)>,
+    },
     #[cfg(feature = "worker-checks")]
     Incoming {
         hash: [u8; 32],
@@ -148,10 +171,9 @@ impl Database {
             // Do the same indexed lookup for a missing address, but never accept a result.
             return db
                 .read(|tx| match command {
-                    Command::Call { principal: Principal::Session { uid, .. }, .. } => {
-                        store::user_of_account(tx, &uid)?;
-                        Err(identity::no_workspace().into())
-                    }
+                    #[cfg(feature = "worker-checks")]
+                    Command::Refresh { principal, .. } => principal.missing(tx, now),
+                    Command::Call { principal, .. } => principal.missing(tx, now),
                     #[cfg(feature = "worker-checks")]
                     Command::Incoming { hash, .. } => {
                         store::webhook_behind(tx, &hash)?;
@@ -161,10 +183,6 @@ impl Database {
                     Command::McpBearer { hash, .. } => {
                         store::token_caller(tx, 0, None, &hash, now)?;
                         Ok(Value::Bool(false))
-                    }
-                    Command::Call { principal: Principal::Bearer(hash), .. } => {
-                        store::token_caller(tx, 0, None, &hash, now)?;
-                        Err(identity::sign_in_first().into())
                     }
                     Command::Invite { hash, .. } => {
                         store::find_invite(tx, &hash, now)?;
@@ -181,6 +199,27 @@ impl Database {
             Command::Incoming { hash, body } => incoming.admit(hash, body),
             #[cfg(feature = "worker-checks")]
             Command::Post { hash, id, body, looking } => incoming.post(hash, id, body, looking, arm).await,
+            #[cfg(feature = "worker-checks")]
+            Command::Refresh { principal, site, content_type, body, commit } => {
+                let row = row::find("push.keep").ok_or_else(unavailable)?;
+                let (asks, fields) = self.admit(&key, principal, &site, &row, content_type.as_deref(), &body)?;
+                let Principal::Session { uid, id: session_id, .. } = principal else {
+                    return Err(identity::browsers_only());
+                };
+                let user_id = asks.caller()?.id;
+                let moot_api::KeepPush { endpoint, p256dh, auth, secret } = input::read(fields)?;
+                if secret.is_some() {
+                    return Err(unavailable());
+                }
+                let browser =
+                    push_protocol::check(&store::Subscription { user_id, session_id, endpoint, p256dh, auth })?;
+                let Some((expected, expires)) = commit else { return json(user_id) };
+                if expected != user_id {
+                    return Err(identity::no_workspace());
+                }
+                crate::push::keep(db, &key, &uid, user_id, expires, browser)?;
+                json(Done {})
+            }
             Command::Push(push) => crate::push::workspace(db, &key, push),
             #[cfg(feature = "worker-checks")]
             Command::McpBearer { hash, touch } => {
@@ -245,25 +284,7 @@ impl Database {
                 if row.scope != Scope::Workspace {
                     return Err(row::elsewhere(&row));
                 }
-                let caller = db.read(|tx| {
-                    lifecycle::gate(tx, &key, false)?;
-                    match principal {
-                        Principal::Session { uid, id, used_at } => {
-                            let (user, role) = store::user_of_account(tx, &uid)?.ok_or_else(identity::no_workspace)?;
-                            Ok(Caller::new(user, key.id, role, identity::Key::Session(id), May::Manage, used_at))
-                        }
-                        Principal::Bearer(hash) => {
-                            let page = format!("{site}/{}/settings/tokens", key.address);
-                            Ok(store::token_caller(tx, key.id, Some(&page), &hash, now)?
-                                .ok_or_else(identity::sign_in_first)?)
-                        }
-                    }
-                })?;
-                let asks = Asks { account: None, caller: Some(caller) };
-                access::admit(&asks, row.who)?;
-                let input = input::json(content_type.as_deref(), body.as_bytes());
-                access::key_opens(&asks, &row, input.as_ref().ok())?;
-                let fields = Value::Object(input::fields(&row, input?)?);
+                let (asks, fields) = self.admit(&key, principal, &site, &row, content_type.as_deref(), &body)?;
                 let caller = asks.caller()?;
                 // Never distinguish a missing workspace by attempting to arm before authentication.
                 // The object turn spans the await, but the token and its manage grant can expire.
@@ -334,6 +355,38 @@ impl Database {
                 Ok(Value::Null)
             }
         }
+    }
+
+    fn admit(
+        &self,
+        key: &Key,
+        principal: Principal,
+        site: &str,
+        row: &row::Row,
+        content_type: Option<&str>,
+        body: &str,
+    ) -> Result<(Asks, Value), ApiError> {
+        let db = &self.0;
+        let now = Clock.now();
+        let caller = db.read(|tx| {
+            lifecycle::gate(tx, key, false)?;
+            match principal {
+                Principal::Session { uid, id, used_at } => {
+                    let (user, role) = store::user_of_account(tx, &uid)?.ok_or_else(identity::no_workspace)?;
+                    Ok(Caller::new(user, key.id, role, identity::Key::Session(id), May::Manage, used_at))
+                }
+                Principal::Bearer(hash) => {
+                    let page = format!("{site}/{}/settings/tokens", key.address);
+                    Ok(store::token_caller(tx, key.id, Some(&page), &hash, now)?.ok_or_else(identity::sign_in_first)?)
+                }
+            }
+        })?;
+        let asks = Asks { account: None, caller: Some(caller) };
+        access::admit(&asks, row.who)?;
+        let input = input::json(content_type, body.as_bytes());
+        access::key_opens(&asks, row, input.as_ref().ok())?;
+        let fields = Value::Object(input::fields(row, input?)?);
+        Ok((asks, fields))
     }
 
     fn touch_token(&self, caller: &Caller, now: Time) {

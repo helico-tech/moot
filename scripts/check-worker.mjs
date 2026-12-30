@@ -1,5 +1,6 @@
 // Local fixtures only. No external requests or persistent test installation.
 import { webhookAlarms } from './check-webhook-alarms.mjs';
+import { pushRefresh } from './check-push-refresh.mjs';
 import { pushQueue } from './check-push-queue.mjs';
 import { incoming } from './check-incoming.mjs';
 import { admission } from './check-mcp.mjs';
@@ -428,5 +429,6 @@ try {
   await incoming(check => run(check, join(dir, 'incoming')));
   await webhookAlarms(run);
   await routing(run);
+  await pushRefresh((check, name = 'push-refresh') => run(check, join(dir, name)));
   await pushQueue(check => run(check, join(dir, 'push-queue')));
 } finally { rmSync(dir, { recursive: true, force: true }); }

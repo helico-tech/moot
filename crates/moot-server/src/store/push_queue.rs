@@ -250,7 +250,7 @@ pub fn select(
 pub fn released(tx: &Transaction, resume: Option<(Key, i64)>, now: Time) -> Result<()> {
     let (key, after) = resume.as_ref().map_or((None, 0), |(key, after)| (Some(key), *after));
     let sql = "UPDATE workspaces SET push_due = min(push_due, ?1), push_after = ?6
-               WHERE (push_after = ?2 OR push_after > 0)
+               WHERE deleted_at IS NULL AND (push_after = ?2 OR push_after > 0)
                AND (?3 IS NULL OR (id = ?3 AND incarnation = ?4 AND generation = ?5))";
     tx.execute(
         sql,

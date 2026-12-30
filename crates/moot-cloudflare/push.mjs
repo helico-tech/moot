@@ -35,19 +35,49 @@ export class Pushes {
   // Share one physical alarm without polling the directory for every page of pushes.
   async arm(at) {
     const storage = this.server.ctx.storage;
-    if (at < (await storage.getAlarm() ?? Infinity)) await storage.setAlarm(at);
+    const pending = await storage.getAlarm() ?? Infinity;
+    if (at < pending) await storage.setAlarm(at);
+    return pending;
+  }
+
+  expiry(now) {
+    const due = Number(this.server.db.push_expiry() ?? Infinity);
+    return due <= now ? now + 100 : due;
+  }
+
+  // Only release our own prearm. A pending delivery or directory wake wins.
+  async finishExpiry(pending) {
+    const storage = this.server.ctx.storage;
+    try {
+      const at = Math.min(pending, this.expiry(this.now()));
+      if (at === Infinity) await storage.deleteAlarm();
+      else await storage.setAlarm(at);
+    } catch { /* leave the guard and preserve the operation's reply */ }
   }
 
   async plan() {
     const { db, ctx, send } = this.server, storage = ctx.storage;
     const now = this.now();
     const repair = storage.kv.get('repair-alarm');
-    // Guard both the page RPC and any concurrent directory repair before consuming this alarm.
-    await storage.setAlarm(now + minute);
+    // Guard even a failed SQL lookup. Before a remote call, keep the other jobs' earlier deadlines.
+    const future = at => at > now ? at : Infinity;
+    const guard = Math.min(now + minute, future(repair));
+    await storage.setAlarm(guard);
+    const expiry = Number(db.push_expiry() ?? Infinity);
+    const delivery = this.enabled ? Number(db.push_wake() ?? Infinity) : Infinity;
+    const earlier = Math.min(future(expiry), future(delivery));
+    if (earlier < guard) await storage.setAlarm(earlier);
     if (repair == null || repair <= now) {
       // A failed directory repair must not stall unrelated push queues.
       const delay = await db.repair(send).catch(() => minute);
       storage.kv.put('repair-alarm', delay ? now + delay : Infinity);
+    }
+    // Session cleanup has no transport dependency. A failed visit retains its own
+    // recovery deadline; it must not prevent a different Workspace from sending.
+    if (expiry <= now) await db.expire_pushes(send, BigInt(now)).catch(() => {});
+    if (!this.enabled) {
+      await this.schedule(now);
+      return [];
     }
     // After eviction there are no live reservations to justify a blocked prefix.
     if (!this.running.size) db.push_released(BigInt(now));
@@ -81,8 +111,8 @@ export class Pushes {
 
   async schedule(now) {
     const { db, ctx } = this.server, storage = ctx.storage;
-    const due = Number(db.push_wake() ?? Infinity);
-    const at = Math.min(storage.kv.get('repair-alarm') ?? Infinity, Math.max(now + 100, due));
+    const due = this.enabled ? Number(db.push_wake() ?? Infinity) : Infinity;
+    const at = Math.min(storage.kv.get('repair-alarm') ?? Infinity, this.expiry(now), due <= now ? now + 100 : due);
     if (at === Infinity) await storage.deleteAlarm();
     else await storage.setAlarm(at);
   }

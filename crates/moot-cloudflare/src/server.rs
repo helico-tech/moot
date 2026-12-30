@@ -3,6 +3,8 @@
 pub(crate) mod incoming;
 #[cfg(feature = "worker-checks")]
 mod mcp;
+#[cfg(feature = "worker-checks")]
+mod refresh;
 
 use js_sys::{
     Function, Promise,
@@ -59,6 +61,15 @@ fn bearer(value: &str) -> Option<&str> {
 impl Request {
     fn bearer(&self) -> Option<&str> {
         self.authorization.as_deref().and_then(bearer)
+    }
+
+    fn principal(&self, asks: &Asks) -> Result<Principal> {
+        if let Some(token) = self.bearer() {
+            Ok(Principal::Bearer(secrets::hash(token)))
+        } else {
+            let me = asks.account()?;
+            Ok(Principal::Session { uid: me.uid, id: me.session()?.id, used_at: me.used_at })
+        }
     }
 
     fn session(&self) -> Result<Option<&str>> {
@@ -159,6 +170,17 @@ impl Server {
         }
         let projection = self.reconcile(key, false).await?;
         self.db.write(|tx, out| lifecycle::project(tx, out, key, &projection), |_| {})?;
+        Ok(())
+    }
+
+    async fn expire_pushes(&self, now: Time) -> Result<()> {
+        use moot_server::store::push_expiry;
+        let visit = self.db.write(|tx, _| push_expiry::visit(tx, now), |_| {})?;
+        if let Some((key, check)) = visit {
+            let command = Command::Push(crate::push::Push::Expire(check.clone()));
+            let page = self.call(&key, command).await?;
+            self.db.write(|tx, _| push_expiry::finish(tx, &key, &check, page, now), |_| {})?;
+        }
         Ok(())
     }
 
@@ -303,12 +325,7 @@ impl Server {
         let now = Clock.now();
         let asks = self.identify(&request, now)?;
         if let Some(address) = &request.workspace {
-            let principal = if let Some(token) = request.bearer() {
-                Principal::Bearer(secrets::hash(token))
-            } else {
-                let me = asks.account()?;
-                Principal::Session { uid: me.uid, id: me.session()?.id, used_at: me.used_at }
-            };
+            let principal = request.principal(&asks)?;
             let key = self.db.read(|tx| lifecycle::route(tx, &address.to_lowercase()))?.unwrap_or_else(Key::nowhere);
             let command = Command::Call {
                 principal,
@@ -472,6 +489,17 @@ impl Database {
     #[cfg(feature = "worker-checks")]
     pub fn approved_delete(&self, message: &str, binding: Function) -> Promise {
         self.dispatch(message, binding, true)
+    }
+
+    pub fn expire_pushes(&self, binding: Function, now: i64) -> Promise {
+        let server = Server { db: self.0.clone(), binding };
+        future_to_promise(async move {
+            if server.db.kind() != Kind::Server {
+                return Err(JsValue::UNDEFINED);
+            }
+            server.expire_pushes(Time(now)).await.map_err(|_| JsValue::UNDEFINED)?;
+            Ok(JsValue::UNDEFINED)
+        })
     }
 
     pub fn repair(&self, binding: Function) -> Promise {

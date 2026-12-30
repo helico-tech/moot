@@ -75,6 +75,13 @@ pub struct Browser {
     builder: WebPushBuilder,
 }
 
+impl Browser {
+    /// Both refresh and the browser step of an approval keep only the checked subscription.
+    pub fn keep(self, tx: &Transaction, now: moot_api::Time) -> store::Result<usize> {
+        store::add_subscription(tx, &self.to, now)
+    }
+}
+
 /// Check both the service and the browser keys, including on rows read back for delivery.
 pub fn check(new: &Subscription) -> Result<Browser, ApiError> {
     if service_of(&new.endpoint).is_none() {

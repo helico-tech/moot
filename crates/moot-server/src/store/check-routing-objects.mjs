@@ -14,6 +14,10 @@ export class CheckServer extends Server {
       const op = typeof command === 'string' ? command : Object.keys(command)[0];
       this.lookup = `${id}:${op}`;
       if (this.fault === `before ${op}`) throw new Error('Interrupted');
+      if (command.Push?.Expire) {
+        this.checked = id;
+        if (this.fault === `before expiry ${id}`) throw Error('Interrupted');
+      }
       if (command.Push?.Take) this.takes++;
       if (command.Push?.Take && this.fault === 'before take') throw Error('Interrupted');
       const reply = await send(id, message);
@@ -24,6 +28,8 @@ export class CheckServer extends Server {
       if (command.McpBearer && this.fault === 'revoke after lookup') {
         await this.env.WORKSPACES.getByName(id).changeHook('revoke token');
       }
+      if (command.Push?.Expire && this.fault === 'lost expiry') throw Error('Lost expiry');
+      if (command.Refresh?.commit && this.fault === 'lost refresh') throw Error('Lost refresh');
       if (command.Push?.Take && this.fault === 'after take') throw Error('Lost post');
       if (this.fault === `after ${op}`) throw new Error('Lost reply');
       return reply;
@@ -76,6 +82,94 @@ export class CheckServer extends Server {
     });
   }
   usedToken(name) { return this.ctx.storage.sql.exec('SELECT last_used_at FROM tokens WHERE name = ?', name).one().last_used_at; }
+  // No HTTP entry. This one private binding cannot ask for or approve a question.
+  refresh(workspace, input, who) {
+    return turn(this.ctx, async () => {
+      const site = this.env.MOOT_URL;
+      const message = { site, workspace, op: 'push.keep', content_type: 'application/json',
+        body: JSON.stringify(input), cookie: who.cookie, origin: who.origin, authorization: who.authorization };
+      let pending;
+      const arm = async () => {
+        if (this.fault === 'refresh alarm') throw Error('private storage failure');
+        pending = await this.pushes.arm(this.pushNow() + 60_000);
+        if (this.fault === 'rotate') await this.renew(2, 'new', this.pushNow());
+        if (this.fault === 'deactivate') await this.env.WORKSPACES.getByName('1').deactivate();
+      };
+      const reply = await this.db.refresh(JSON.stringify(message), this.send, arm);
+      if (pending !== undefined) {
+        const expiry = this.db.push_expiry.bind(this.db);
+        if (this.fault === 'replan refresh') this.db.push_expiry = () => { throw Error('Interrupted'); };
+        try { await this.pushes.finishExpiry(pending); } finally { this.db.push_expiry = expiry; }
+      }
+      return JSON.parse(reply);
+    });
+  }
+  setClock(now) {
+    this.now = now;
+    this.pushNow = () => this.now;
+  }
+  async interruptExpiry(now) {
+    this.now = now;
+    const schedule = this.pushes.schedule;
+    this.pushes.schedule = async () => { throw Error('Interrupted after cleanup'); };
+    try { await this.alarm(); return false; } catch { return true; } finally { this.pushes.schedule = schedule; }
+  }
+  async expiryState() {
+    const storage = this.ctx.storage;
+    return JSON.stringify({ alarm: await storage.getAlarm(), checked: this.checked, next: Number(this.db.push_expiry() ?? -1n),
+      work: storage.sql.exec('SELECT * FROM push_cleanup ORDER BY workspace').toArray(),
+      watches: storage.sql.exec('SELECT count(*) AS n FROM push_watch').one().n });
+  }
+  async renew(session, name, used) {
+    this.ctx.storage.sql.exec('UPDATE sessions SET hash = ?, last_used_at = ? WHERE id = ?',
+      await hash(`not-a-real-session-${name}`), used, session);
+  }
+  async signIn(account, name, used) {
+    return this.ctx.storage.sql.exec('INSERT INTO sessions(account_id,hash,created_at,verified_at,last_used_at) VALUES (?,?,?,?,?) RETURNING id',
+      account, await hash(`not-a-real-session-${name}`), used, used, used).one().id;
+  }
+  retire(session, rollback = false) {
+    return turn(this.ctx, async () => {
+      const storage = this.ctx.storage;
+      const pending = await this.pushes.arm(this.pushNow() + 60_000);
+      const stop = {};
+      let read;
+      try {
+        storage.transactionSync(() => {
+          read = storage.sql.exec('DELETE FROM sessions WHERE id = ?', session).rowsRead;
+          if (rollback) throw stop;
+        });
+      } catch (error) { if (error !== stop) throw error; }
+      await this.pushes.finishExpiry(pending);
+      return read;
+    });
+  }
+  // Reopen this populated fixture at the preceding migration stamp.
+  async beforeWatch() {
+    const storage = this.ctx.storage;
+    await storage.deleteAlarm();
+    storage.transactionSync(() => storage.sql.exec(`DROP TRIGGER push_retire;
+      DROP TRIGGER push_restore; DROP INDEX push_open; DROP TABLE push_watch; DROP TABLE push_cleanup;
+      UPDATE moot_schema SET version = version - 1;`));
+  }
+  largeDirectory(size) {
+    this.ctx.storage.sql.exec(`WITH RECURSIVE n(i) AS (VALUES(100) UNION ALL SELECT i+1 FROM n WHERE i < ?)
+      INSERT INTO workspaces(id, address, name, created_at, deleted_at, incarnation, ready)
+      SELECT i, 'old-'||i, 'Closed', 1, ?, 'old', 1 FROM n`, 99 + size, Date.now());
+  }
+  measureExpiry() {
+    const storage = this.ctx.storage;
+    const exec = (...args) => {
+      const cursor = storage.sql.exec(...args);
+      const rows = Array.from(cursor.raw());
+      this.read += cursor.rowsRead;
+      return { raw: () => rows };
+    };
+    this.db.free();
+    this.db = open({ transactionSync: work => storage.transactionSync(work), sql: { exec } }, 'server');
+    this.read = 0;
+  }
+  expiryReads() { return this.read; }
   enablePush(now) {
     this.now = now;
     this.pushNow = () => this.now ?? Date.now();
@@ -169,7 +263,7 @@ export class CheckServer extends Server {
       try { await this.db.repair(this.send); return true; } catch { return false; }
     });
   }
-  async armNow() { await this.ctx.storage.setAlarm(Date.now()); }
+  async armNow() { this.ctx.storage.kv.put('repair-alarm', 0); await this.ctx.storage.setAlarm(Date.now()); }
   async armed() { return await this.ctx.storage.getAlarm() !== null; }
   forget(id) { this.ctx.storage.sql.exec('DELETE FROM sessions WHERE account_id = ?', id); }
 }
@@ -332,9 +426,23 @@ export class CheckWorkspace extends Workspace {
       events: sql.exec("SELECT count(*) AS n FROM events WHERE type = 'message.created'").one().n,
       browsers: sql.exec('SELECT count(*) AS n FROM push_subscriptions').one().n });
   }
+  oldSubscriptions(size) {
+    this.ctx.storage.sql.exec(`INSERT INTO users (id,kind,account,handle,name,created_at) VALUES (2,'human',zeroblob(16),'reader','Reader',1)`);
+    this.ctx.storage.sql.exec(`WITH RECURSIVE n(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM n WHERE i < ?)
+      INSERT INTO push_subscriptions(user_id, session_id, endpoint, p256dh, auth, created_at, off)
+      SELECT 2, CASE WHEN i <= 65 THEN 100 ELSE i + 100 END, 'https://fcm.googleapis.com/'||i,
+             'not-a-key', 'not-an-auth-secret', 1, i % 2 FROM n`, size);
+  }
+  subscriptions() {
+    return Array.from(this.ctx.storage.sql.exec('SELECT user_id, session_id, off, endpoint FROM push_subscriptions ORDER BY id').raw());
+  }
   changePush(what) {
     const sql = this.ctx.storage.sql;
     switch (what) {
+      case 'rollback refresh': return void sql.exec(`CREATE TRIGGER refuse AFTER INSERT ON push_subscriptions
+        BEGIN SELECT RAISE(ABORT, 'after subscription insert'); END`);
+      case 'rollback expiry': return void sql.exec(`CREATE TRIGGER refuse AFTER DELETE ON push_subscriptions
+        BEGIN SELECT RAISE(ABORT, 'after subscription delete'); END`);
       case 'rollback': return void sql.exec(`CREATE TRIGGER refuse BEFORE INSERT ON events
         BEGIN SELECT RAISE(ABORT, 'after notification insert'); END`);
       case 'allow': return void sql.exec('DROP TRIGGER refuse');

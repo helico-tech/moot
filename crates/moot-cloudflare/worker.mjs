@@ -65,6 +65,9 @@ export class Server extends DurableObject {
     super(ctx, env);
     this.db = open(ctx.storage, 'server');
     this.pushes = new Pushes(this, turn);
+    // An upgrade can discover subscriptions in an object with no previous alarm.
+    const expiry = this.pushes.expiry(this.pushNow());
+    if (expiry !== Infinity) ctx.blockConcurrencyWhile(() => this.pushes.arm(expiry));
   }
 
   pushNow = () => Date.now();
@@ -77,31 +80,29 @@ export class Server extends DurableObject {
   async arm() {
     const storage = this.ctx.storage;
     const next = this.pushNow() + minute;
-    if (this.pushes.enabled) storage.kv.put('repair-alarm', Math.min(next, storage.kv.get('repair-alarm') ?? Infinity));
+    storage.kv.put('repair-alarm', Math.min(next, storage.kv.get('repair-alarm') ?? Infinity));
     if ((await storage.getAlarm() ?? Infinity) > next) await storage.setAlarm(next);
   }
 
   request(message) {
     return turn(this.ctx, async () => {
       // Set a durable wakeup *before* reserving, deleting or asking another object to commit.
-      if (this.db.needs_repair_alarm(message)) await this.arm();
+      const directory = this.db.needs_repair_alarm(message);
+      if (directory) await this.arm();
       try { return await this.db.request(message, this.send); }
-      finally { this.pushes.cancelStale(); }
+      finally {
+        this.pushes.cancelStale();
+        if (directory) {
+          // A restore may have made a scan due. Keep the guard if replanning fails.
+          try { await this.pushes.arm(this.pushes.expiry(this.pushNow())); } catch { /* prearmed */ }
+        }
+      }
     });
   }
 
   async alarm() {
-    if (this.pushes.enabled) {
-      const batch = await turn(this.ctx, () => this.pushes.plan());
-      return this.trackPushes(batch.map(attempt => this.pushes.attempt(attempt)));
-    }
-    return turn(this.ctx, async () => {
-      const storage = this.ctx.storage;
-      await storage.setAlarm(Date.now() + minute);
-      const delay = await this.db.repair(this.send);
-      if (delay) await storage.setAlarm(Date.now() + delay);
-      else await storage.deleteAlarm();
-    });
+    const batch = await turn(this.ctx, () => this.pushes.plan());
+    return this.trackPushes(batch.map(attempt => this.pushes.attempt(attempt)));
   }
 }
 

@@ -27,9 +27,9 @@ pub async fn keep(app: &App, cx: &Cx, input: KeepPush) -> Result<Done, ApiError>
     let KeepPush { endpoint, p256dh, auth, secret } = input;
     let question = secret.map(|secret| going(app, Some(app), cx, &secret, "push.subscribe")).transpose()?;
     let new = Subscription { user_id: me.id, session_id, endpoint, p256dh, auth };
-    push_protocol::check(&new)?;
+    let browser = push_protocol::check(&new)?;
     let now = app.clock.now();
-    let ended = app.store.write(move |tx, _| store::add_subscription(tx, &new, now)).await?;
+    let ended = app.store.write(move |tx, _| browser.keep(tx, now)).await?;
     for _ in 0..ended {
         push::too_many(app, me.id);
     }

@@ -49,7 +49,17 @@ With a sender, look ahead at most 128 sequence numbers for each of at most 50 we
 
 ## Web Push
 
-Both hosts use [web-push-native](rust-stack.md#web-push) 0.6.0. Its P-256 `SigningKey::try_generate` uses `getrandom` and therefore Web Crypto in the Worker. Only the public half goes to the caller of `push.key`. Local workerd can also sign, encrypt and open a test notification. The test checks the VAPID expiry against the isolate clock. It does not send anything. `push.unsubscribe` works without a sender; `push.keep` and `push.subscribe` still need approval and delivery in the Worker.
+Both hosts use [web-push-native](rust-stack.md#web-push) 0.6.0. Its P-256 `SigningKey::try_generate` uses `getrandom` and therefore Web Crypto in the Worker. Only the public half goes to the caller of `push.key`. Local workerd can also sign, encrypt and open a test notification. The test checks the VAPID expiry against the isolate clock. It does not send anything. `push.unsubscribe` works without a sender. The public Worker still does not enable `push.keep` or `push.subscribe`.
+
+### Refresh and signed-out browsers
+
+Only the local `worker-checks` fixture calls `Database::refresh`. It accepts a browser session, not a token, and refuses a `secret`. There is no HTTP route to it. Server holds its turn while Workspace checks access and `push_protocol::check` validates the subscription. Only then does Server arm recovery, check the original cookie and workspace generation again, and save a watch before asking Workspace to write. `push::keep` checks the current member, lifecycle and session deadline inside that write. `Browser::keep` uses the same `add_subscription` as native. If replanning fails, keep the guard and return the committed answer.
+
+Server migration `0015_push_expiry.sql` follows `0014` at integration. It stores workspace and session numbers and deadlines, never endpoints or keys. Both ids use SQLite `AUTOINCREMENT`. A session deletion brings forward the watch for each open workspace in the deleting transaction. The partial index includes every workspace counted by `directory::room` (at most ten, including reservations). A cookie rotation is not a deletion. At the old deadline, check `last_used_at` again and keep an extended session until its new deadline.
+
+The Server alarm works without a push sender. One turn checks one workspace and at most 32 sessions, and deletes at most 32 subscriptions, including ones turned off. The queue loses those browser revisions in the same transaction. An upgrade or completed restore starts a bounded scan by subscription id, with a fixed upper id after the first page. New refreshes have their own watches. Closed and purged workspaces receive no cleanup call. A failed call leaves the cursor and watches in place and delays only that workspace for a minute. A backlog continues in 100 ms. Without another deadline the alarm stops.
+
+When joining M5.9-05, prearm the Server alarm **before** any transaction that can end a session, including trim, sign-out, credential changes and access expiry. Merge `push_expiry::wake` into the cold and post-write `next_wake` and the alarm alongside access expiry, repair and delivery. Keep the earlier deadline through remote calls. The SQL trigger, not `Server::retire`, records durable work even when a commit reply is lost. Keep the separate confirmed-only retirement of questions and attempts. For `push.subscribe`, use the real Workspace preview and the native no-extra-proof rule. A secret-bound `push.keep` needs `Questions::going` for this workspace and approving session, and a live original requester. Only complete that question after `push::keep` commits. The local refresh fixture does not grant approval.
 
 ### Queue handoff for `message.send`
 

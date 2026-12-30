@@ -1,0 +1,314 @@
+// Real Server sessions and Workspace subscriptions. No approval or external push service.
+import assert from 'node:assert/strict';
+import { createECDH } from 'node:crypto';
+import { setTimeout as wait } from 'node:timers/promises';
+import { fixture } from './check-routing.mjs';
+
+const origin = 'https://moot.example';
+const session = name => ({ origin, cookie: `__Host-moot_session=not-a-real-session-${name}` });
+const ana = session('ana'), ben = session('ben');
+const day = 86_400_000;
+const key = createECDH('prime256v1');
+key.setPrivateKey(Buffer.alloc(32, 7));
+const browser = (id, salt = 9) => ({ endpoint: `https://fcm.googleapis.com/${id}`,
+  p256dh: key.getPublicKey().toString('base64url'), auth: Buffer.alloc(16, salt).toString('base64url') });
+
+async function open(mf, now) {
+  const { call, team, create, server } = await fixture(mf);
+  await server.setClock(now);
+  const refresh = async (input, who = ben, expected = 200, address = 'harbour') => {
+    const [status, value] = await server.refresh(address, input, who);
+    assert.equal(status, expected, JSON.stringify(value));
+    if (status === 200) assert.deepEqual(value, {});
+    return value.error;
+  };
+  return { call, team, create, server, refresh, ws: team(1), state: async () => JSON.parse(await server.expiryState()) };
+}
+
+export async function pushRefresh(run) {
+  let now = Date.now() + day;
+  const phone = browser('phone'), desk = browser('desk');
+  await run(async (_, mf) => {
+    const { call, create, ws, server, refresh, state } = await open(mf, now);
+    await server.seed();
+    await create('harbour');
+    await ws.seed();
+    await call('invite.join', { url: `${origin}/harbour/invite#not-a-real-invite` }, ben);
+    await ws.seedMcpMember();
+    await server.pushRun(now += 60_000);
+    assert.equal((await state()).alarm, null);
+    const original = await ws.state();
+    await call('harbour/push.keep', phone, ben, 503);
+    await call('harbour/push.subscribe', {}, ben, 503);
+    await server.faultAt('refresh alarm');
+    await refresh(phone, {}, 401);
+    await refresh(phone, { cookie: ben.cookie }, 403);
+    await refresh(phone, { ...ben, origin: 'https://other.example' }, 403);
+    await refresh(phone, { ...ben, authorization: 'Bearer moot_not-a-real-bad-token' }, 401);
+    const refusal = await refresh(phone, { ...ben, authorization: 'Bearer moot_not-a-real-member' }, 403);
+    assert.equal(refusal.message, 'Only a browser can do this.');
+    await refresh(phone, session('cal'), 404);
+    await refresh(phone, ben, 404, 'missing');
+    await refresh({ ...phone, secret: 'not-a-real-question' }, ben, 503);
+    for (const [field, value] of [['auth', 'bad'], ['p256dh', 'bad'], ['endpoint', 'https://fcm.googleapis.com.example'],
+      ['endpoint', 'http://fcm.googleapis.com/'], ['session_id', 1], ['user_id', 1], ['commit', true]]) {
+      assert.equal((await refresh({ ...phone, [field]: value }, ben, 400)).field, field);
+    }
+    await refresh(phone, ben, 503);
+    assert.equal((await state()).watches, 0);
+    assert.deepEqual(await ws.subscriptions(), []);
+    await server.faultAt('replan refresh');
+    await refresh(phone);
+    assert.equal((await state()).alarm, now + 60_000);
+    await server.faultAt(null);
+    await server.pushRun(now += 60_000);
+    assert.equal((await state()).watches, 1);
+    assert.equal((await state()).alarm, (await state()).next);
+    assert.deepEqual(await ws.subscriptions(), [[2, 2, 0, phone.endpoint]]);
+    await ws.changePush('rollback refresh');
+    await refresh(phone, ana, 500);
+    assert.deepEqual(await ws.subscriptions(), [[2, 2, 0, phone.endpoint]]);
+    await ws.changePush('allow');
+    await refresh(phone, ana);
+    assert.deepEqual(await ws.subscriptions(), [[1, 1, 0, phone.endpoint]]);
+    await refresh(phone);
+    await call('harbour/push.unsubscribe', {}, ben);
+    assert.equal((await refresh(phone, ben, 410)).message, 'Notifications were turned off on all your devices.');
+    await refresh(browser('phone', 10));
+    await server.faultAt('lost refresh');
+    await refresh(desk, ben, 503);
+    await server.faultAt(null);
+    assert.equal((await ws.subscriptions()).length, 2);
+    for (let i = 0; i < 20; i++) await refresh(browser(i));
+    assert.deepEqual(await ws.subscriptions(), Array.from({ length: 20 }, (_, i) => [2, 2, 0, browser(i).endpoint]));
+    assert.equal(await ws.state(), original);
+    console.log('PASS: private browser-only refresh, real validation, endpoint transfer, opt-out, 20 browser cap, rollback and lost replies');
+  });
+  let retry, newSession;
+  await run(async (_, mf) => {
+    const { call, create, team, ws, server, refresh, state } = await open(mf, now);
+    await create('bikes');
+    await refresh(desk, ana, 200, 'bikes');
+    await refresh(desk, ana);
+    await server.pushRun(now += 60_000);
+    const before = await state();
+    await server.retire(1, true);
+    assert.deepEqual(await state(), before);
+    await server.renew(1, 'ana', now);
+    assert.deepEqual(await state(), before, 'rotation and extension are not revocation');
+    await server.retire(1);
+    assert.equal((await state()).alarm, now + 100);
+    await server.faultAt('before expiry 1');
+    await server.pushRun(now += 100);
+    retry = now + 60_000;
+    assert.equal((await state()).work[0].retry, retry);
+    assert.equal((await state()).alarm, now + 100);
+    await server.pushRun(now += 100);
+    assert.equal((await state()).checked, '2');
+    assert.deepEqual(await team(2).subscriptions(), []);
+    assert.equal((await state()).alarm, retry);
+    await server.faultAt(null);
+    await ws.changePush('rollback expiry');
+    await server.pushRun(now = retry);
+    assert.equal((await ws.subscriptions()).length, 21);
+    assert.equal((await state()).alarm, retry += 60_000);
+    await ws.changePush('allow');
+    await server.faultAt('lost expiry');
+    await server.pushRun(now = retry);
+    assert.equal((await ws.subscriptions()).length, 20);
+    assert.equal((await state()).alarm, retry += 60_000);
+    newSession = await server.signIn(11, 'ana', now);
+    assert.ok(newSession > 3, 'a retired session id must never be reused');
+    await refresh(desk, ana);
+    assert.equal((await state()).alarm, retry);
+    await call('harbour/push.unsubscribe', {}, ben);
+    console.log('PASS: DELETE-only retirement, rollback, one unavailable workspace cannot starve the next, stale cleanup after a lost reply');
+  });
+  await run(async (_, mf) => {
+    const { ws, server, refresh, state } = await open(mf, now);
+    await server.pushRun(now = retry - 1);
+    assert.equal((await state()).checked, undefined);
+    await server.pushRun(now = retry);
+    assert.equal((await state()).watches, 2);
+    assert.deepEqual((await ws.subscriptions()).at(-1), [1, newSession, 0, desk.endpoint]);
+    const first = (await state()).next;
+    await server.renew(2, 'ben', now + day);
+    await server.pushRun(now = first);
+    assert.equal((await state()).alarm, retry - 60_000 + 90 * day);
+    assert.equal((await ws.subscriptions()).length, 21, 'extension preserves active and off');
+    const active = (await state()).next;
+    await server.pushRun(now = active - 1);
+    assert.equal((await ws.subscriptions()).length, 21);
+    await server.pushRun(now = active);
+    assert.equal((await ws.subscriptions()).length, 20);
+    const off = (await state()).next;
+    await server.pushRun(now = off - 1);
+    assert.equal((await ws.subscriptions()).length, 20);
+    await server.pushRun(now = off);
+    assert.deepEqual(await ws.subscriptions(), []);
+    assert.deepEqual([(await state()).watches, (await state()).alarm], [0, null]);
+    await server.signIn(12, 'return', now);
+    await refresh(browser(0), session('return'));
+    console.log('PASS: restart preserves retry, keeps a replacement and honors exact 90-day extension and active/off expiry without sends');
+  });
+
+  now = Date.now() + day;
+  const size = 1025;
+  await run(async (_, mf) => {
+    const { server, ws, create } = await open(mf, now);
+    await server.seed();
+    await create('harbour');
+    await ws.oldSubscriptions(size);
+    await server.pushRun(now += 60_000);
+    await server.largeDirectory(2000);
+    await server.beforeWatch();
+  }, 'upgrade');
+  await run(async (_, mf) => {
+    const { server, ws, state } = await open(mf, now);
+    const cold = await state();
+    assert.equal(cold.work.length, 1, 'closed workspaces need no scan');
+    assert.ok(cold.alarm && cold.alarm < now, 'cold upgrade armed');
+    await server.faultAt('lost expiry');
+    await server.pushRun(now);
+    assert.equal((await state()).work[0].after_id, 0);
+    assert.equal((await state()).alarm, now + 60_000);
+    await server.faultAt(null);
+    await ws.expiryCase('measure');
+    await server.measureExpiry();
+    await server.pushRun(now += 60_000);
+    const { work, watches, alarm } = await state();
+    assert.equal(work[0].after_id, 32);
+    assert.equal(work[0].through_id, size);
+    assert.equal(watches, 1);
+    assert.equal(alarm, now + 100);
+    assert.ok((await ws.eventState()).read < 60);
+    assert.ok(await server.expiryReads() < 300);
+  }, 'upgrade');
+  await run(async (_, mf) => {
+    const { server, ws, state, refresh } = await open(mf, now);
+    assert.equal((await state()).work[0].after_id, 32);
+    await refresh(desk, ana);
+    for (let cursor = 64; cursor < size; cursor += 32) {
+      await server.pushRun(now += 100);
+      assert.equal((await state()).work[0].after_id, cursor);
+    }
+    await server.pushRun(now += 100);
+    assert.equal((await state()).work[0].after_id, null);
+    assert.equal((await state()).watches, size - 65 + 2);
+    const sought = await server.retire(1, true);
+    assert.ok(sought < 50, `DELETE trigger read ${sought} rows with a full backlog`);
+    // Even an inconsistent import with 65 subscriptions on the same ended session
+    // must not turn a 32-session check into an unbounded deletion.
+    let peak = 0;
+    for (let i = 0; i < Math.ceil(size / 32); i++) {
+      await ws.expiryCase('measure');
+      await server.measureExpiry();
+      await server.pushRun(now += 100);
+      const reads = await server.expiryReads();
+      const remote = (await ws.eventState()).read;
+      peak = Math.max(peak, reads, remote);
+      assert.ok(reads < 500 && remote < 500, `${reads} Server, ${remote} Workspace rows read`);
+      assert.equal(JSON.parse(await ws.pushRows()).browsers, 1 + Math.max(0, size - 32 * (i + 1)));
+    }
+    assert.equal((await state()).watches, 1);
+    assert.deepEqual(await ws.subscriptions(), [[1, 1, 0, desk.endpoint]]);
+    const reads = await server.retire(1);
+    assert.ok(reads < 50, `DELETE trigger read ${reads} rows`);
+    await server.pushRun(now += 100);
+    assert.equal((await state()).alarm, null);
+    console.log(`PASS: bounded 32-row bootstrap and active/off deletion across restart, ${size} subscriptions, 2000 closed workspaces (peak ${peak} rows read)`);
+  }, 'upgrade');
+
+  now = Date.now() + day;
+  await run(async (_, mf) => {
+    const { call, create, server, ws, state, refresh } = await open(mf, now);
+    await server.seed();
+    await create('harbour');
+    await ws.seed();
+    await call('invite.join', { url: `${origin}/harbour/invite#not-a-real-invite` }, ben);
+    await server.faultAt('rotate');
+    await refresh(desk, ben, 401);
+    assert.equal((await state()).watches, 0);
+    await server.faultAt(null);
+    const reader = session('new');
+    await refresh(phone, reader);
+    await call('harbour/push.unsubscribe', {}, reader);
+    await refresh(desk, reader);
+    assert.equal((await state()).alarm, now + 60_000, 'preserved directory wake');
+    await server.pushRun(now += 60_000);
+    await server.enablePush(now);
+    await server.pushMessage('harbour', 'before');
+    assert.equal(JSON.parse(await ws.pushRows()).rows.length, 1);
+    await refresh(desk, reader);
+    assert.equal(JSON.parse(await ws.pushRows()).rows.length, 0, 'old revision cancelled');
+    await server.pushMessage('harbour', 'again');
+    await server.retire(2);
+    assert.equal((await state()).alarm, now + 100);
+    await server.pushRun(now += 100);
+    assert.equal(JSON.parse(await ws.pushRows()).rows.length, 0);
+    assert.deepEqual(await ws.subscriptions(), []);
+    const delivery = JSON.parse(await server.pushState());
+    assert.deepEqual([delivery.sent, delivery.takes, delivery.alarm], [[], 0, null]);
+    const returning = await server.signIn(12, 'ben', now);
+    await refresh(phone);
+    await call('harbour/push.unsubscribe', {}, ben);
+    await refresh(desk);
+    assert.equal((await server.remove('harbour'))[0], 200);
+    await server.retire(returning);
+    await server.pushRun(now += 60_000);
+    assert.equal((await ws.subscriptions()).length, 2);
+    await call('workspace.restore', { address: 'harbour' });
+    assert.equal((await state()).alarm, now + 100);
+    await server.pushRun(now += 100);
+    assert.equal((await state()).work[0].after_id, null);
+    await ws.generation(1);
+    await server.pushRun(now += 100);
+    assert.equal((await ws.subscriptions()).length, 2, 'stale generation is never a successful cleanup');
+    assert.equal((await state()).work[0].retry, now + 60_000);
+    await ws.generation(2);
+    await server.pushRun(now += 60_000);
+    assert.deepEqual(await ws.subscriptions(), []);
+    assert.equal((await state()).alarm, null);
+    assert.ok(await server.signIn(12, 'ben', now) > returning, 'even the highest retired id is not reused');
+    await server.faultAt('deactivate');
+    await refresh(phone, ben, 404);
+    assert.deepEqual(await ws.subscriptions(), []);
+    console.log('PASS: recheck the original cookie and membership, co-wake, queue cascade, closure, restore, stale generation and retry');
+  }, 'lifecycle');
+  await run(async (_, mf) => {
+    const { server, create, team, state, refresh } = await open(mf, now);
+    await server.seed();
+    for (let i = 1; i <= 10; i++) {
+      await create(`place-${i}`);
+      await refresh(browser(i), ana, 200, `place-${i}`);
+    }
+    await create('one-too-many', 409);
+    await server.largeDirectory(2000);
+    const repair = (await state()).alarm;
+    await server.setClock(now = repair - 150);
+    const rows = await server.retire(1);
+    assert.ok(rows < 100, `retirement read ${rows} rows`);
+    assert.equal((await state()).work.filter(w => w.due === 0).length, 10);
+    assert.equal(await server.interruptExpiry(now += 100), true);
+    assert.equal((await state()).alarm, repair, 'interrupted cleanup preserves a directory wake 50 ms away');
+    assert.equal((await state()).watches, 9);
+    for (let i = 1; i < 10; i++) await server.pushRun(now += 100);
+    assert.equal((await state()).watches, 0);
+    assert.deepEqual(await team(10).subscriptions(), []);
+    console.log('PASS: all ten open workspaces retire, earlier repair wake survives interrupted cleanup');
+  }, 'ten');
+  await run(async (_, mf) => {
+    const { server, ws, create, state, refresh } = await open(mf, Date.now() - 61_000);
+    await server.seed();
+    await create('harbour');
+    await server.setClock(Date.now());
+    await server.pushRun(Date.now());
+    await refresh(phone, ana);
+    await server.retire(1);
+    const stop = Date.now() + 5000;
+    while ((await state()).watches && Date.now() < stop) await wait(25);
+    assert.deepEqual(await ws.subscriptions(), []);
+    assert.equal((await state()).alarm, null);
+    console.log('PASS: automatic Server alarm cleans a signed-out browser with no sender, then stops');
+  }, 'automatic');
+}
