@@ -18,7 +18,14 @@ pub fn ask_revoke(tx: &Transaction, caller: &Caller, input: RevokeToken, now: Ti
     let token = theirs(tx, caller, &input, now)?;
     let of = store::user(tx, &UserRef::Id(token.user_id))?.handle;
     let lines = lines(&token.name, &of, token.last_used_at, token.current, now);
-    let asked = Asked::new(RevokeToken { token_id: Some(token.id), ..input }, Some(lines))?;
+    // The displayed age can change without a use, or stay the same after one.
+    let used = token.last_used_at.map(|at| at.0.to_string()).unwrap_or_default();
+    let asked = Asked::new(RevokeToken { token_id: Some(token.id), ..input }, Some(lines))?.fixed(vec![
+        token.name,
+        of,
+        used,
+        token.current.to_string(),
+    ]);
     Ok((asked, Target { token: token.id, user: token.user_id }))
 }
 

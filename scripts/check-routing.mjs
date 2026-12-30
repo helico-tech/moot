@@ -444,10 +444,22 @@ async function revokeTokens(call, server, team) {
   assert.deepEqual(await revoke(manager, ids.bot, 404), hidden);
   await team.tokenAllowances(ids.manager, true);
   await server.faultAt('expire manage');
-  await revoke(manager, ids.helper, 403);
+  const expired = await revoke(manager, ids.helper, 403);
   await server.faultAt(null);
   assert.equal(await server.lastLookup(), '2:Commit'); // refusal, not an uncertain reply
+  assert.equal(expired.error.open_url, `${site}/bikes/settings/tokens`);
+  assert.deepEqual(expired, await revoke(manager, ids.helper, 403));
   await revoke(manager, ids.writer, 403);
+  // A changed timestamp matters even when the displayed age stays the same.
+  await team.useHelperToken(60_000);
+  const first = await ask(admin, ids.helper);
+  assert.deepEqual(first.lines, ['“helper”, of @helper, last used in the last hour']);
+  await server.allowances(true);
+  await server.faultAt('use token');
+  const changed = await revoke(admin, ids.helper, 409);
+  await server.faultAt(null);
+  assert.equal(changed.error.message, 'This changed since you looked. Look again.');
+  assert.deepEqual(await ask(admin, ids.helper), first);
   const allowance = await server.allowances(true);
   await ask(admin, ids.helper);
   await team.failNextAction();

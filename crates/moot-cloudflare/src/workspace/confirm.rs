@@ -25,8 +25,9 @@ pub enum CallResult {
 pub struct Checked {
     user: i64,
     token: Option<i64>,
+    page: Option<Box<str>>,
     input: Value,
-    lines: Option<Vec<String>>,
+    seen: Option<Vec<String>>,
     pub(crate) revoking: Option<Target>,
 }
 
@@ -34,6 +35,14 @@ impl Checked {
     fn look(tx: &Transaction, asks: &Asks, row: &Row, fields: Value, now: Time) -> store::Result<Self> {
         let caller = asks.caller()?;
         let sure = fields.get("sure").and_then(Value::as_bool) == Some(true);
+        let checked = |input, seen, revoking| Self {
+            user: caller.id,
+            token: caller.token(),
+            page: caller.page.clone(),
+            input,
+            seen,
+            revoking,
+        };
         let mut revoking = None;
         let found = match row.id {
             "token.revoke" => {
@@ -47,16 +56,15 @@ impl Checked {
             "channel.add_member" => chat::asks::add_member(tx, caller, input::read(fields)?)?,
             "channel.remove_member" => chat::asks::remove_member(tx, caller, input::read(fields)?)?,
             // Every overwrite counts after input validation, even if the handler later refuses it.
-            "message.edit" => {
-                return Ok(Self { user: caller.id, token: caller.token(), input: fields, lines: None, revoking });
-            }
+            "message.edit" => return Ok(checked(fields, None, None)),
             _ => return Err(unavailable().into()),
         };
         if !sure && let Some(lines) = found.lines {
             let workspace = Some(store::workspace(tx)?.name);
             return Err(preview::sure_first(preview::about(workspace, row, lines, &found.input)).into());
         }
-        Ok(Self { user: caller.id, token: caller.token(), input: found.input, lines: found.lines, revoking })
+        let seen = found.lines.as_ref().map(|_| found.seen());
+        Ok(checked(found.input, seen, revoking))
     }
 
     pub(super) fn prepare(
@@ -70,7 +78,7 @@ impl Checked {
     ) -> Result<CallResult, ApiError> {
         let checked = db.0.read(|tx| Self::look(tx, asks, row, fields, now))?;
         // As in question::meant, no charge for a harmless change or a browser adding someone.
-        if checked.lines.is_some() || row.id == "message.edit" {
+        if checked.seen.is_some() || row.id == "message.edit" {
             if checked.token.is_some() {
                 db.0.charge_destroys(asks, now)?;
                 // Server needs the authorized ids before a lost reply can make revocation uncertain.
@@ -100,7 +108,7 @@ impl Checked {
         let mut touch = None;
         let result = db.0.write(
             |tx, out| {
-                let asks = principal.identify(tx, key, None, now)?;
+                let asks = principal.identify(tx, key, self.page.as_deref(), now)?;
                 if self.revoking.is_some() && self.token.is_some() {
                     touch = Some(asks.caller()?.clone());
                 }

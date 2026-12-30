@@ -22,6 +22,7 @@ export class CheckServer extends Server {
       }
       if (op === 'Commit') {
         const team = this.env.WORKSPACES.getByName(id);
+        if (this.fault === 'use token') await team.useHelperToken();
         if (this.fault === 'expire token') await team.expireToken();
         if (this.fault === 'expire manage') await team.expireManage();
         if (this.fault === 'use before commit') await team.useInvite();
@@ -291,6 +292,9 @@ export class CheckWorkspace extends Workspace {
         VALUES (?, ?, ?, 'read', ?, ?)`, user, await hash(`moot_not-a-real-${name}-token`), name, user === 3 ? 1 : user, name === 'spare' ? now - 100 * day : now);
     }
     return Object.fromEntries(sql.exec('SELECT name, id FROM tokens').raw());
+  }
+  useHelperToken(ago = 0) {
+    this.ctx.storage.sql.exec("UPDATE tokens SET last_used_at = ? WHERE name = 'helper'", Date.now() - ago);
   }
   expireToken() {
     this.ctx.storage.sql.exec("UPDATE tokens SET last_used_at = ? WHERE name = 'cal'", Date.now() - 90 * day);

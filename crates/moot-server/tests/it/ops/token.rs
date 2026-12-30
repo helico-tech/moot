@@ -350,6 +350,28 @@ mod revoke {
         assert_eq!(bot.fails("client.boot", nothing()).await.status, 401);
     }
 
+    #[tokio::test]
+    async fn a_different_displayed_age_is_still_the_same_use() {
+        use moot_api::{RevokeToken, Role, Time};
+        use moot_server::identity::{Caller, HOUR, Key};
+        use moot_server::workspace_tokens::ask_revoke;
+
+        let s = TestServer::start().await;
+        let ada = s.member("ada").await;
+        ada.with_token().await.call("client.boot", nothing()).await;
+        let caller = Caller::new(ada.id, s.app.id, Role::Member, Key::Token(1), May::Write, None);
+        let hour = s.clock().now().0 + HOUR;
+        let previews = s.app.store.read(move |tx| {
+            let input = RevokeToken { token_id: None, sure: true };
+            let (before, _) = ask_revoke(tx, &caller, input.clone(), Time(hour - 1))?;
+            let (after, _) = ask_revoke(tx, &caller, input, Time(hour))?;
+            Ok((before, after))
+        });
+        let (before, after) = previews.await.unwrap();
+        assert_ne!(before.lines, after.lines);
+        assert_eq!(before.seen(), after.seen());
+    }
+
     /// Whatever it may do, and it need not know its id: so signing out always works.
     #[tokio::test]
     async fn itself() {
