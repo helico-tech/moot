@@ -70,6 +70,29 @@ jobs:
           retention-days: 3
           if-no-files-found: ignore
 
+  cloudflare:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install && rustup target add wasm32-unknown-unknown
+      - uses: Swatinem/rust-cache@v2
+      - uses: extractions/setup-just@v4
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: crates/moot-web/ui/package-lock.json
+      - run: cargo install --locked --root target/tools wasm-bindgen-cli --version 0.2.130
+      - run: npm ci && npx playwright install --with-deps chromium webkit
+        working-directory: crates/moot-web/ui
+      # No account, deployment, secrets or browser recordings, including on fork PRs.
+      - run: just test-cloudflare
+      - run: just build-cloudflare
+      - run: just e2e-cloudflare
+
   shots:
     strategy:
       fail-fast: false
