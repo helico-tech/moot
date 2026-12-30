@@ -46,12 +46,19 @@ pub struct InvalidBinding;
 pub struct Config {
     pub url: String,
     pub max_upload: u64,
+    pub log: crate::log::Levels,
+    pub log_slow: Option<std::time::Duration>,
 }
 
 impl Config {
     pub fn read(get: impl FnMut(&str) -> Result<Option<String>, InvalidBinding>) -> Result<Self, InvalidBinding> {
         let bindings = table::Bindings::read(get)?;
-        Ok(Self { url: bindings.url.0, max_upload: bindings.max_upload.0.min(MAX_LOOSE_BYTES) })
+        Ok(Self {
+            url: bindings.url.0,
+            max_upload: bindings.max_upload.0.min(MAX_LOOSE_BYTES),
+            log: bindings.log,
+            log_slow: bindings.log_slow.0,
+        })
     }
 }
 
@@ -66,20 +73,49 @@ mod tests {
             let value = match name {
                 URL => url,
                 "MOOT_MAX_UPLOAD" => size,
+                "MOOT_LOG" | "MOOT_LOG_SLOW" => None,
                 _ => panic!("unexpected binding: {name}"),
             };
             Ok(value.map(String::from))
         })
     }
 
+    #[cfg(not(target_arch = "wasm32"))]
     #[test]
-    fn only_the_address_and_upload_size_are_shared() {
+    fn the_address_is_shared_but_dashboard_secrets_are_not_native_options() {
         let native = super::super::variables().collect::<Vec<_>>();
         assert!(native.iter().any(|name| name == URL));
         assert!(!native.iter().any(|name| [SETUP, RESCUE].contains(&name.as_str())));
         let config = read(Some(SITE), None).unwrap();
         assert_eq!(config.url, SITE);
         assert_eq!(config.max_upload, crate::Settings::default().max_upload);
+    }
+
+    #[test]
+    fn log_settings_use_the_same_defaults_and_parsers() {
+        use crate::log::Levels;
+        use std::time::Duration;
+
+        let config = read(Some(SITE), None).unwrap();
+        assert_eq!(config.log, Levels::default());
+        assert_eq!(config.log_slow, Some(Duration::from_secs(1)));
+        let with = |log: &str, slow: &str| {
+            Config::read(|name| {
+                Ok(match name {
+                    URL => Some(SITE.into()),
+                    "MOOT_LOG" => Some(log.into()),
+                    "MOOT_LOG_SLOW" => Some(slow.into()),
+                    _ => None,
+                })
+            })
+        };
+        let config = with("warn,HTTP=debug", "200 MS").unwrap();
+        assert_eq!(config.log, Levels::read("warn,http=debug").unwrap());
+        assert_eq!(config.log_slow, Some(Duration::from_millis(200)));
+        assert_eq!(with("debug", "off").unwrap().log_slow, None);
+        for (log, slow) in [("", "1s"), ("other=debug", "1s"), ("trace", "1s"), ("debug", ""), ("debug", "0s")] {
+            assert!(with(log, slow).is_err());
+        }
     }
 
     #[test]

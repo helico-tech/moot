@@ -8,12 +8,10 @@ use std::collections::BTreeMap;
 use std::ffi::OsString;
 use std::net::{Ipv6Addr, SocketAddr};
 use std::path::{Path, PathBuf};
-use std::time::Duration;
 
 use http::Uri;
 use toml::de::{DeTable, DeValue};
 
-use crate::log::Levels;
 use crate::provider::{self, Provider};
 use crate::unseen;
 
@@ -218,9 +216,6 @@ pub enum Format {
     Text,
     Json,
 }
-/// `None`: nothing is slow.
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub struct Slow(pub Option<Duration>);
 /// Not `Debug`.
 #[derive(PartialEq)]
 pub struct Secret(String);
@@ -307,12 +302,6 @@ impl Value for Text {
     }
 }
 
-impl Value for Levels {
-    fn read(text: &str) -> Result<Self, String> {
-        Self::read(text)
-    }
-}
-
 impl Value for Format {
     fn read(text: &str) -> Result<Self, String> {
         match text.trim().to_ascii_lowercase().as_str() {
@@ -320,24 +309,6 @@ impl Value for Format {
             "json" => Ok(Self::Json),
             _ => Err("write text or json".into()),
         }
-    }
-}
-
-impl Value for Slow {
-    fn read(text: &str) -> Result<Self, String> {
-        let text = text.trim().to_ascii_lowercase();
-        if text == "off" {
-            return Ok(Self(None));
-        }
-        let digits = text.trim_end_matches(|c: char| c.is_ascii_alphabetic());
-        let times = match &text[digits.len()..] {
-            "ms" => 1,
-            "s" => 1000,
-            _ => 0,
-        };
-        let ms = digits.trim_end().parse::<u64>().ok().and_then(|n| n.checked_mul(times)).filter(|ms| *ms > 0);
-        let ms = ms.ok_or("write it like 200ms or 2s, or off")?;
-        Ok(Self(Some(Duration::from_millis(ms))))
     }
 }
 
@@ -753,8 +724,10 @@ pub fn print(shown: &Shown, data: &Path) -> String {
 mod tests {
     use std::fs;
     use std::os::unix::ffi::OsStringExt;
+    use std::time::Duration;
 
     use super::*;
+    use crate::log::Levels;
 
     const SECRET: &str = "not-a-real-secret";
 

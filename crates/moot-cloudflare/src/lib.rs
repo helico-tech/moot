@@ -5,21 +5,62 @@ mod server;
 mod workspace;
 
 use js_sys::Function;
-use moot_api::Scope;
+use moot_api::{AskedHow, Scope};
+use moot_server::log;
 use moot_server::settings::{Config, InvalidBinding};
 use moot_server::store::{Error, Kind, Store};
 use std::rc::Rc;
 use wasm_bindgen::prelude::*;
 
-/// Read only bindings selected by the settings table. Return just the public values.
-#[wasm_bindgen]
-pub fn worker_settings(env: &JsValue) -> Result<js_sys::Array, JsError> {
-    let config = Config::read(|name| {
+fn config(env: &JsValue) -> Result<Config, InvalidBinding> {
+    Config::read(|name| {
         let value = js_sys::Reflect::get(env, &name.into()).map_err(|_| InvalidBinding)?;
         if value.is_undefined() { Ok(None) } else { value.as_string().map(Some).ok_or(InvalidBinding) }
     })
-    .map_err(|_| JsError::new("Invalid Worker settings."))?;
+}
+
+/// Read only bindings selected by the settings table. Return just the public values.
+#[wasm_bindgen]
+pub fn worker_settings(env: &JsValue) -> Result<js_sys::Array, JsError> {
+    let config = config(env).map_err(|_| JsError::new("Invalid Worker settings."))?;
     Ok(js_sys::Array::of2(&config.url.into(), &(config.max_upload as f64).into()))
+}
+
+/// Owned and consumed by the entry point, never sent over RPC.
+#[wasm_bindgen]
+pub struct RequestLog {
+    request: log::Request,
+    site: Option<String>,
+}
+
+#[wasm_bindgen]
+impl RequestLog {
+    #[wasm_bindgen(constructor)]
+    pub fn new(env: &JsValue, op: Option<String>, workspace: bool, bearer: bool, cli: bool) -> Result<Self, JsError> {
+        let config = config(env).ok();
+        let how = match (bearer, cli) {
+            (false, _) => AskedHow::Web,
+            (true, true) => AskedHow::Cli,
+            (true, false) => AskedHow::Http,
+        };
+        let request = log::Request::begin(config.as_ref(), op.as_deref(), workspace, how)
+            .ok_or_else(|| JsError::new("Could not number the request."))?;
+        Ok(Self { request, site: config.map(|c| c.url) })
+    }
+
+    #[wasm_bindgen(getter)]
+    pub fn number(&self) -> String {
+        self.request.number().to_string()
+    }
+
+    #[wasm_bindgen(getter)]
+    pub fn site(&self) -> Option<String> {
+        self.site.clone()
+    }
+
+    pub fn finish(self, status: u16, code: Option<String>, field: Option<String>) -> Option<String> {
+        self.request.finish(status, code.as_deref(), field.as_deref())
+    }
 }
 
 /// Held by one Durable Object, never returned over RPC.

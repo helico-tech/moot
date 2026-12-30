@@ -121,7 +121,7 @@ fn of(workspace: i64, user: i64) -> Request {
 }
 
 fn slow(ms: f64) -> event::http::slow {
-    event::http::slow { ms, db_ms: 212.0, waited_ms: 0.0, held_by: None }
+    event::http::slow { ms, db_ms: Some(212.0), waited_ms: Some(0.0), held_by: None }
 }
 
 fn failed(cause: &'static str) -> event::http::failed {

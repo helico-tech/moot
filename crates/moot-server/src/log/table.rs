@@ -3,9 +3,12 @@
 
 use std::net::IpAddr;
 
-use super::{Cause, Host, LOG, Level, Log, Own, Row, Who};
+use super::{Cause, Host, Level, Own, Row, Who};
+#[cfg(not(target_arch = "wasm32"))]
+use super::{LOG, Log};
 
 // These count attempts, even if the level or an earlier event keeps the line out of the log.
+#[cfg(not(target_arch = "wasm32"))]
 macro_rules! count {
     (auth, signed_in, $event:ident) => {
         crate::metrics::sign_in($event.with, "signed_in")
@@ -42,23 +45,35 @@ macro_rules! events {
                     #[doc = $says]
                     pub struct $name { $(pub $field: $kind),* }
 
+                    #[cfg(target_arch = "wasm32")]
+                    impl From<$name> for super::super::super::Record {
+                        fn from(event: $name) -> Self {
+                            let (row, fields) = event.parts();
+                            Self { row, fields }
+                        }
+                    }
+
                     impl $name {
                         const ROW: Row = Row {
                             part: Part::$part as usize,
                             event: concat!(stringify!($part), ".", stringify!($name)),
                             says: $says.trim_ascii(),
                             level: Level::$level,
+                            #[cfg(not(target_arch = "wasm32"))]
                             per: {
                                 #[allow(unused_mut, unused_assignments)]
                                 let mut per: Option<&[&str]> = None;
                                 $(per = Some(&[$(stringify!($by)),+]);)?
                                 per
                             },
+                            #[cfg(not(target_arch = "wasm32"))]
                             each: false $(|| $each)?,
+                            #[cfg(not(target_arch = "wasm32"))]
                             all: false $(|| $all)?,
                         };
 
                         /// Writes it in the log of this program.
+                        #[cfg(not(target_arch = "wasm32"))]
                         pub fn log(self) {
                             count!($part, $name, self);
                             if let Some(log) = LOG.get() {
@@ -66,6 +81,7 @@ macro_rules! events {
                             }
                         }
 
+                        #[cfg(not(target_arch = "wasm32"))]
                         pub(in crate::log) fn to(self, log: &Log) {
                             if log.wants(&Self::ROW) {
                                 let (row, fields) = self.parts();
@@ -81,7 +97,7 @@ macro_rules! events {
             }
         )*}
 
-        #[cfg(test)]
+        #[cfg(all(test, not(target_arch = "wasm32")))]
         pub(super) const EVENTS: &[(&str, Level, &str)] =
             &[$($((concat!(stringify!($part), ".", stringify!($name)), Level::$level, $says)),*),*];
     };
@@ -154,11 +170,11 @@ events! {
     }
     http {
         /// Answered.
-        request: Debug { code: &'static str, ms: f64, db_ms: f64, waited_ms: f64, seq: Option<i64> }
+        request: Debug { code: &'static str, ms: f64, db_ms: Option<f64>, waited_ms: Option<f64>, seq: Option<i64> }
         /// Refused.
         refused: Debug { code: &'static str, field: Option<&'static str> }
         /// Answered, but slowly.
-        slow: Warn per workspace op { ms: f64, db_ms: f64, waited_ms: f64, held_by: Option<&'static str> }
+        slow: Warn per workspace op { ms: f64, db_ms: Option<f64>, waited_ms: Option<f64>, held_by: Option<&'static str> }
         /// One token writes very many messages. Perhaps two programs answer each other.
         busy: Warn per workspace token { workspace: i64, token: i64, messages: i64, minutes: i64 }
         /// Failed. This is a bug.

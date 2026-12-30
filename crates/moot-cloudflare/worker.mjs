@@ -1,18 +1,22 @@
 // Only this module receives public requests. The two object classes have no fetch method.
 import { DurableObject } from 'cloudflare:workers';
 import { empty as isEmpty, open } from './storage.mjs';
-import { initSync, worker_settings } from './moot_cloudflare.js';
+import { initSync, RequestLog, worker_settings } from './moot_cloudflare.js';
 import wasm from './moot_cloudflare_bg.wasm';
 initSync({ module: wasm });
 
 const minute = 60_000;
 const limit = 256 * 1024;
-function answer(status, body) {
+function answer(log, status, body) {
   const headers = { 'cache-control': 'no-store' };
-  if (status >= 400 && body.error?.retry_after != null) headers['retry-after'] = String(body.error.retry_after);
-  return Response.json(body, { status, headers });
+  const error = status >= 400 ? body?.error : null;
+  if (error?.retry_after != null) headers['retry-after'] = String(error.retry_after);
+  if (log) {
+    headers['x-request-id'] = log.number;
+    if (error) error.request = headers['x-request-id'];
+  }
+  return body === undefined ? new Response(null, { status, headers }) : Response.json(body, { status, headers });
 }
-const failure = (status, code, message) => answer(status, { error: { code, message } });
 
 async function text(request) {
   const bytes = [];
@@ -37,25 +41,45 @@ export function settings(env) {
   return { site, max_upload };
 }
 
+async function route(request, env, site, url, match) {
+  if (!site) throw Error('Invalid Worker settings');
+  if (url.protocol !== 'https:' || url.origin !== site || !match || request.method !== 'POST') return [404];
+  const body = await text(request);
+  if (body === null) return [413, { error: { code: 'too_large', message: 'The request is too large.' } }];
+  const get = name => request.headers.get(name);
+  const message = JSON.stringify({ site, workspace: match[1], op: match[2], body,
+    address: get('cf-connecting-ip'), authorization: get('authorization'), cookie: get('cookie'), origin: get('origin'),
+    fetch_site: get('sec-fetch-site'), content_type: get('content-type') });
+  const result = await env.SERVER.getByName('server').request(message);
+  return JSON.parse(result);
+}
+
 export default {
   async fetch(request, env) {
+    let log, response, error;
     try {
-      const { site } = settings(env);
       const url = new URL(request.url);
-      if (url.protocol !== 'https:' || url.origin !== site) return new Response(null, { status: 404 });
       const match = /^\/(?:([^/]+)\/)?api\/v1\/([^/]+)$/.exec(url.pathname);
-      if (!match || request.method !== 'POST') return new Response(null, { status: 404 });
-      const body = await text(request);
-      if (body === null) return failure(413, 'too_large', 'The request is too large.');
-      const get = name => request.headers.get(name);
-      const message = JSON.stringify({ site, workspace: match[1], op: match[2], body,
-        address: get('cf-connecting-ip'), authorization: get('authorization'), cookie: get('cookie'), origin: get('origin'),
-        fetch_site: get('sec-fetch-site'), content_type: get('content-type') });
-      const result = await env.SERVER.getByName('server').request(message);
-      return answer(...JSON.parse(result));
+      const bearer = /^bearer(?: |$)/i.test(request.headers.get('authorization') ?? '');
+      const cli = request.headers.get('user-agent')?.startsWith('moot/');
+      log = new RequestLog(env, match?.[2], !!match?.[1], bearer, cli);
+      const [status, body] = await route(request, env, log.site, url, match);
+      response = answer(log, status, body);
+      if (status >= 400) error = body?.error;
     } catch {
-      return failure(503, 'unavailable', 'That didn’t work. Try again.');
+      error = { code: 'unavailable', message: 'That didn’t work. Try again.' };
+      response = answer(log, 503, { error });
     }
+    try {
+      const json = log?.finish(response.status, error?.code, error?.field);
+      if (json) {
+        const record = JSON.parse(json);
+        console[record.level](record);
+      }
+    } catch {
+      // A broken log must not turn a committed operation into a retry.
+    }
+    return response;
   },
 };
 

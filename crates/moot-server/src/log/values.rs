@@ -1,16 +1,25 @@
 //! What may stand in a field. A text that somebody typed is none of these.
 
-use std::error::Error;
 use std::fmt::{self, Display};
 use std::io;
-use std::net::{IpAddr, SocketAddr};
-use std::path::Path;
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::net::IpAddr;
+#[cfg(not(target_arch = "wasm32"))]
+use std::{
+    error::Error,
+    net::SocketAddr,
+    path::Path,
+    time::{Duration, SystemTime, UNIX_EPOCH},
+};
 
-use moot_api::{Number, Time};
+use moot_api::Number;
+#[cfg(not(target_arch = "wasm32"))]
+use moot_api::Time;
+#[cfg(not(target_arch = "wasm32"))]
 use tokio::task::JoinError;
 
+#[cfg(not(target_arch = "wasm32"))]
 use super::Stamp;
+#[cfg(not(target_arch = "wasm32"))]
 use crate::store;
 
 pub enum Value {
@@ -43,6 +52,7 @@ pub enum Who {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Own(String);
 
+#[cfg(not(target_arch = "wasm32"))]
 impl Own {
     /// Where moot listens.
     pub fn address(at: SocketAddr) -> Self {
@@ -174,6 +184,7 @@ impl From<usize> for Own {
 #[derive(Debug, Clone)]
 pub struct Host(String);
 
+#[cfg(not(target_arch = "wasm32"))]
 impl Host {
     pub fn of(text: &str) -> Self {
         let is_of_one = |b: &u8| b.is_ascii_alphanumeric() || b".-:[]".contains(b);
@@ -221,12 +232,14 @@ impl From<&serde_json::Error> for Cause {
     }
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 impl From<&JoinError> for Cause {
     fn from(e: &JoinError) -> Self {
         if e.is_panic() { "a part of moot broke".into() } else { "it was cut off".into() }
     }
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 impl From<&reqwest::Error> for Cause {
     /// Never the address, which can have a secret in it.
     fn from(e: &reqwest::Error) -> Self {
@@ -235,6 +248,7 @@ impl From<&reqwest::Error> for Cause {
 }
 
 /// Why another machine did not answer: `timeout`, `tls`, `connect` or `other`.
+#[cfg(not(target_arch = "wasm32"))]
 pub fn no_answer(e: &reqwest::Error) -> &'static str {
     let mut cause: Option<&(dyn Error + 'static)> = Some(e);
     // So says rustls, through hyper, when it cannot trust the other side or does not understand it.
@@ -256,6 +270,7 @@ pub fn no_answer(e: &reqwest::Error) -> &'static str {
     }
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 impl From<&store::Error> for Cause {
     fn from(e: &store::Error) -> Self {
         match e {
@@ -329,7 +344,7 @@ impl<T: Into<Value>> From<Option<T>> for Value {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, not(target_arch = "wasm32")))]
 mod tests {
     use super::*;
 

@@ -1,0 +1,51 @@
+// Local workerd only. The first calls use the real objects and fixture session, including a workspace hop.
+import worker from './worker.mjs';
+
+export async function checkLog(env) {
+  const secret = 'not-a-real-secret';
+  const headers = { origin: env.MOOT_URL, cookie: '__Host-moot_session=not-a-real-session-ana',
+    'content-type': 'application/json', 'user-agent': secret, 'x-request-id': '7k2m9xqd', 'cf-connecting-ip': '192.0.2.199' };
+  const debug = { MOOT_LOG: 'error,http=debug', MOOT_LOG_SLOW: 'off' };
+  const slow = { ...debug, MOOT_LOG_SLOW: '1ms' };
+  const saved = {}, lines = [], results = [];
+  const call = async (path, settings, body = '{}', extra = {}) => {
+    const request = new Request(env.MOOT_URL + path + '?' + secret, { method: 'POST', headers: { ...headers, ...extra }, body });
+    const response = await worker.fetch(request, { ...env, ...settings });
+    const number = response.headers.get('x-request-id');
+    if (number === '7k2m9xqd') throw Error('A client cannot choose the request number');
+    if (response.status >= 400 && response.body && (await response.json()).error.request !== number) {
+      throw Error('A refusal needs the same request number as its header');
+    }
+    results.push({ status: response.status, number, lines: lines.splice(0) });
+  };
+  // Private fault injection, never a deployment setting or a request parameter.
+  const delayed = reply => ({ getByName: () => ({ async request() {
+    await new Promise(resolve => setTimeout(resolve, 12));
+    if (!reply) throw Error(secret);
+    return JSON.stringify(reply);
+  } }) });
+  try {
+    for (const level of ['debug', 'info', 'warn', 'error', 'log']) {
+      saved[level] = console[level];
+      console[level] = (...args) => lines.push([level, ...args]);
+    }
+    await call('/api/v1/account.show', {});
+    await call('/api/v1/account.show', { MOOT_LOG: 'debug,http=info' });
+    await call('/harbour/api/v1/channel.show', debug, '{"channel":"general"}');
+    await call('/api/v1/account.show', debug, JSON.stringify({ [secret]: secret }));
+    await call('/api/v1/account.show', debug, '{}', { cookie: '' });
+    await call('/' + secret + '/api/v1/' + secret, debug, '{}', { authorization: 'Bearer ' + secret });
+    await call('/api/v1/server.info', debug, secret.repeat(16_000));
+    await call('/' + secret, debug);
+    await call('/api/v1/account.show', { ...slow, SERVER: delayed([400, { error: { code: 'invalid', message: secret } }]) });
+    await call('/api/v1/account.show', { ...slow, SERVER: delayed([500, { error: { code: 'internal', message: secret } }]) });
+    await call('/api/v1/account.show', { ...slow, SERVER: delayed(null) });
+    await call('/api/v1/account.show', { ...debug, SERVER: delayed([400, { error: { code: secret, field: 'limit', message: secret } }]) },
+      '{}', { authorization: 'Bearer ' + secret, 'user-agent': 'moot/' + secret });
+    await call('/api/v1/account.show', { MOOT_LOG: secret });
+    await call('/api/v1/account.show', { MOOT_LOG: 'error', SERVER: delayed(null) });
+    return Response.json(results);
+  } finally {
+    Object.assign(console, saved);
+  }
+}

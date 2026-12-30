@@ -1,6 +1,9 @@
 //! One row per setting. The native process reads all rows; `=>` gives the type for a Worker binding.
 
+use std::time::Duration;
+
 use super::*;
+use crate::log::Levels;
 
 pub(super) fn variable_name(key: &str) -> String {
     format!("MOOT_{}", key.to_uppercase())
@@ -30,6 +33,34 @@ impl Value for Size {
         };
         let size = digits.trim_end().parse::<u64>().ok().and_then(|n| n.checked_mul(times)).filter(|n| *n > 0);
         size.map(Self).ok_or_else(|| "write it like 50MB, 2GB, or as a number of bytes".into())
+    }
+}
+
+/// `None`: nothing is slow.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Slow(pub Option<Duration>);
+
+impl Value for Levels {
+    fn read(text: &str) -> Result<Self, String> {
+        Self::read(text)
+    }
+}
+
+impl Value for Slow {
+    fn read(text: &str) -> Result<Self, String> {
+        let text = text.trim().to_ascii_lowercase();
+        if text == "off" {
+            return Ok(Self(None));
+        }
+        let digits = text.trim_end_matches(|c: char| c.is_ascii_alphabetic());
+        let times = match &text[digits.len()..] {
+            "ms" => 1,
+            "s" => 1000,
+            _ => 0,
+        };
+        let ms = digits.trim_end().parse::<u64>().ok().and_then(|n| n.checked_mul(times)).filter(|ms| *ms > 0);
+        let ms = ms.ok_or("write it like 200ms or 2s, or off")?;
+        Ok(Self(Some(Duration::from_millis(ms))))
     }
 }
 
@@ -135,7 +166,7 @@ settings! {
         "Text, 1–40 characters after trimming, without control characters.",
         login_rules!("The name is public on the sign-in page.");
     /// How much the log says: error, warn, info or debug, for all of it or for a part
-    log: Levels, Logging, "level", "info", "info,push=debug",
+    log: Levels => Levels, Logging, "level", "info", "info,push=debug",
         "Comma-separated levels or part=level pairs, ignoring case. Levels: error, warn, info, debug.",
         "The last level for a part wins. Other parts use the last bare level or info. server.set_log can temporarily increase detail without restarting.";
     /// How a line of the log looks: text for people, json for a program that reads it
@@ -149,7 +180,7 @@ settings! {
         "Whole bytes or a whole number with decimal KB, MB or GB, from 5MB to 100GB inclusive. Units ignore case and may follow a space.",
         "Applies only with log_file. Each of the five files gets one fifth of the budget.";
     /// From how long an answer takes the log says that it was slow: a time, or off
-    log_slow: Slow, Logging, "time", "1s", "200ms",
+    log_slow: Slow => Slow, Logging, "time", "1s", "200ms",
         "off or a positive whole number with ms or s, up to 18446744073709551615 milliseconds. Case and a space before the unit do not matter.",
         "Off disables slow request reporting, not request timeouts.";
     /// Where Prometheus can read /metrics, on a separate port. Off unless set

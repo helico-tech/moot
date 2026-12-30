@@ -20,6 +20,7 @@ const worker = `
   export { Fixture } from './check-storage.mjs';
   export { CheckServer, CheckWorkspace } from './check-routing-objects.mjs';
   import worker, { settings } from './worker.mjs';
+  import { checkLog } from './check-log.mjs';
   import { openapi, scope } from './moot_cloudflare.js';
   async function deployment() {
     const site = 'https://moot.example:8443';
@@ -41,6 +42,7 @@ const worker = `
     const secret = 'not-a-real-secret';
     for (const bad of [
       { MOOT_URL: undefined }, { MOOT_URL: 123 }, { MOOT_URL: site + '/' }, { MOOT_URL: site + '?' + secret },
+      { MOOT_LOG: secret }, { MOOT_LOG: 'http=trace' }, { MOOT_LOG_SLOW: '0ms' },
       { MOOT_MAX_UPLOAD: null }, { MOOT_MAX_UPLOAD: 5 }, { MOOT_MAX_UPLOAD: '' }, { MOOT_MAX_UPLOAD: secret },
       { get MOOT_MAX_UPLOAD() { throw Error(secret); } },
     ]) {
@@ -60,7 +62,9 @@ const worker = `
   }
   export default {
     async fetch(request, env) {
-      if (new URL(request.url).pathname !== '/') return worker.fetch(request, env);
+      const path = new URL(request.url).pathname;
+      if (path === '/check-log') return checkLog(env);
+      if (path !== '/') return worker.fetch(request, env);
       const ids = await request.json();
       return Response.json({ document: openapi(), scopes: ids.map(id => scope(id)), deployment: await deployment() });
     }
@@ -73,6 +77,7 @@ const config = {
     modules: {
       'check.mjs': { type: 'esm', contents: worker },
       'worker.mjs': { type: 'esm', contents: readFileSync('worker.mjs', 'utf8') },
+      'check-log.mjs': { type: 'esm', contents: readFileSync('check-log.mjs', 'utf8') },
       'check-routing-objects.mjs': { type: 'esm', contents: readFileSync('check-routing-objects.mjs', 'utf8') },
       'storage.mjs': { type: 'esm', contents: readFileSync('storage.mjs', 'utf8') },
       'check-storage.mjs': { type: 'esm', contents: readFileSync('check-storage.mjs', 'utf8') },
@@ -106,7 +111,7 @@ async function bindings(mf) {
   const { document, scopes, deployment } = await response.json();
   const site = 'https://moot.example:8443';
   assert.deepEqual(deployment, {
-    sent: [site], statuses: [404, 404, 404, 200], reads: ['MOOT_URL', 'MOOT_MAX_UPLOAD'],
+    sent: [site], statuses: [404, 404, 404, 200], reads: ['MOOT_URL', 'MOOT_MAX_UPLOAD', 'MOOT_LOG', 'MOOT_LOG_SLOW'],
     checked: { site, max_upload: 50_000_000 }, custom: { site, max_upload: 7_000_000 }, capped: { site, max_upload: 1_000_000_000 },
   });
   console.log('PASS: trusted origin, direct bindings only, upload default and cap, invalid settings fail closed without disclosure');

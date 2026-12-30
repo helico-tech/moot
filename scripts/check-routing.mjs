@@ -21,6 +21,9 @@ async function fixture(mf) {
     const response = await mf.dispatchFetch(url, { method: 'POST', headers: { 'content-type': 'application/json', ...who },
       body: JSON.stringify(body) });
     const value = await response.json();
+    const number = response.headers.get('x-request-id');
+    assert.match(number, /^[0-9abcdefghjkmnpqrstvwxyz]{8}$/);
+    if (response.status >= 400) assert.equal(value.error.request, number);
     assert.equal(response.status, expected, `${path}: ${JSON.stringify(value)}`);
     if (expected === 429) {
       assert.equal(value.error.code, 'rate_limited');
@@ -32,6 +35,49 @@ async function fixture(mf) {
   }
   const create = (address, expected = 200) => call('workspace.create', { name: `Team ${address}`, address }, admin, expected);
   return { server, call, create, team };
+}
+
+async function requestLog(mf) {
+  const response = await mf.dispatchFetch(site + '/check-log');
+  const results = await response.json();
+  assert.doesNotMatch(JSON.stringify(results), /not-a-real|192\.0\.2|harbour|general|moot\//);
+  assert.equal(new Set(results.map(r => r.number)).size, results.length);
+  const expected = [
+    [200], [200],
+    [200, 'debug', 'http.request', 'Answered.', 'channel.show', 'web', 'ok'],
+    [400, 'debug', 'http.refused', 'Refused.', 'account.show', 'web', 'invalid'],
+    [401, 'debug', 'http.refused', 'Refused.', 'account.show', 'web', 'unauthorized'],
+    [404, 'debug', 'http.refused', 'Refused.', '/{workspace}/api/v1/{op}', 'api', 'no_operation'],
+    [413, 'debug', 'http.refused', 'Refused.', 'server.info', 'web', 'too_large'],
+    [404, 'debug', 'http.refused', 'Refused.', '/{*page}', 'web', 'not_found'],
+    [400, 'warn', 'http.slow', 'Answered, but slowly.', 'account.show', 'web'],
+    [500, 'error', 'http.failed', 'Failed. This is a bug.', 'account.show', 'web', { cause: 'internal' }],
+    [503, 'warn', 'http.unavailable', 'Could not be done now.', 'account.show', 'web', { cause: 'unavailable' }],
+    [400, 'debug', 'http.refused', 'Refused.', 'account.show', 'cli', { code: 'invalid', field: 'limit' }],
+    [503, 'warn', 'http.unavailable', 'Could not be done now.', 'account.show', 'web', { cause: 'invalid settings' }],
+    [503],
+  ];
+  assert.equal(results.length, expected.length);
+  for (const [i, { status, number, lines }] of results.entries()) {
+    const [wanted, level, event, message, op, via, extra] = expected[i];
+    assert.equal(status, wanted, `request ${i}`);
+    assert.match(number, /^[0-9abcdefghjkmnpqrstvwxyz]{8}$/);
+    assert.equal(lines.length, level ? 1 : 0, `request ${i}`);
+    if (!level) continue;
+    const [method, line] = lines[0];
+    assert.equal(lines[0].length, 2);
+    assert.equal(method, level);
+    const fields = { time: line.time, level, event, message, op, via, request: number };
+    assert.equal(new Date(line.time).toISOString(), line.time);
+    if (typeof extra === 'string') fields.code = extra;
+    else Object.assign(fields, extra);
+    if (event !== 'http.refused') {
+      assert.ok(Number.isFinite(line.ms) && line.ms >= (event === 'http.slow' ? 1 : 0));
+      fields.ms = line.ms;
+    }
+    assert.deepEqual(line, fields);
+  }
+  console.log('PASS: one structured request outcome, level filters, slow and failure precedence, numbers and redaction');
 }
 
 async function addressLimits(server, call) {
@@ -217,6 +263,7 @@ export async function routing(run) {
     assert.equal(first.id, 1);
     assert.equal((await call('workspace.create', { name: 'Team bikes', address: 'bikes' }, serverManager)).id, 2);
     await team(1).seed();
+    await requestLog(mf);
     await addressLimits(server, call);
     await call('client.report', { unknown: true }, admin, 400);
     assert.equal((await call('harbour/channel.show', general)).name, 'general');
@@ -419,15 +466,18 @@ export async function routing(run) {
     assert.ok((await call('account.show', {}, member)).workspaces[0].deleted_at);
     await server.age('harbour', 13, false);
     assert.equal(await server.runRepair(), true);
+    // Hold off alarm repair until both refusals have been compared.
     await server.faultAt('before Advance');
     await call('workspace.restore', { address: 'harbour' }, admin, 503);
-    await server.faultAt(null);
     assert.ok((await call('account.show', {})).workspaces.some(w => w.address === 'bikes'));
     await call('harbour/channel.show', general, serverToken, 401);
     assert.equal(await server.lastLookup(), '0:Call');
     const absent = await call('invite.show', { url: link.url.replace('/harbour/', '/absent/') }, {}, 404);
     assert.equal(await server.lastLookup(), '0:Invite');
-    assert.deepEqual(await call('invite.show', link, {}, 404), absent);
+    const removed = await call('invite.show', link, {}, 404);
+    assert.notEqual(removed.error.request, absent.error.request);
+    assert.deepEqual(removed, { ...absent, error: { ...absent.error, request: removed.error.request } });
+    await server.faultAt(null);
     await call('workspace.restore', { address: 'harbour' });
     await call('harbour/channel.show', general, member);
     await call('harbour/channel.show', general, workspaceToken);
