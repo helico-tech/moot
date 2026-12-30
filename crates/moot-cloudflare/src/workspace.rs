@@ -13,7 +13,7 @@ mod incoming;
 pub use confirm::Checked;
 pub use directory::{Change, Pending};
 use js_sys::{Function, Promise, Uint8Array, futures::JsFuture};
-use moot_api::{ApiError, DownloadFile, File, Limit, ListEvents, May, OneChat, OneFile, Scope, Time, UploadFile};
+use moot_api::{ApiError, Done, DownloadFile, File, Limit, ListEvents, May, OneChat, OneFile, Scope, Time, UploadFile};
 use moot_server::identity::{self, Asks, Caller};
 use moot_server::membership::{self, Person};
 use moot_server::store::{
@@ -32,8 +32,6 @@ use wasm_bindgen::prelude::*;
 use crate::Database;
 use crate::server::{json, operation_input, stream, unavailable};
 use crate::webhooks::{arrivals, incarnation};
-#[cfg(feature = "worker-checks")]
-use moot_api::Done;
 use moot_server::{push_protocol, webhooks};
 
 #[derive(Clone, Copy, Serialize, Deserialize)]
@@ -167,7 +165,6 @@ pub struct Source {
 #[derive(Serialize, Deserialize)]
 pub enum Command {
     Push(crate::push::Push),
-    #[cfg(feature = "worker-checks")]
     Refresh {
         principal: Principal,
         site: String,
@@ -210,9 +207,9 @@ pub enum Command {
     },
     Mine {
         uid: Uid,
-        warning: bool,
+        warning: Option<store::push_queue::Down>,
     },
-    WebhookWarning,
+    DeliveryWarning(store::push_queue::Down),
     HandleOfBot {
         uid: Uid,
         handle: String,
@@ -331,7 +328,11 @@ impl Command {
     pub fn approval_turn(&self) -> bool {
         matches!(
             self,
-            Self::CheckApproval { .. } | Self::Create { .. } | Self::ConfirmToken { .. } | Self::UndoToken { .. }
+            Self::Refresh { commit: Some(_), .. }
+                | Self::CheckApproval { .. }
+                | Self::Create { .. }
+                | Self::ConfirmToken { .. }
+                | Self::UndoToken { .. }
         )
     }
 }
@@ -362,9 +363,10 @@ fn no_membership() -> Result<Value, ApiError> {
     json(CallReply { answer: Ok(CallResult::NoMembership), member: None })
 }
 
-/// A private instruction for connected sockets, never part of the HTTP result or event log.
+/// A private instruction for Server, never part of the HTTP result or event log.
 #[derive(Serialize)]
 enum Signal {
+    Pushes(store::push_queue::Notes),
     Typing { users: Vec<i64>, frame: String },
     Presence { key: Key, user: i64, session: Option<i64>, token: Option<i64>, active: bool },
 }
@@ -538,6 +540,12 @@ struct Turn {
 }
 
 impl Turn {
+    fn pushes(&mut self, notes: store::push_queue::Notes) {
+        if notes != store::push_queue::Notes::default() {
+            self.signal = Some(Signal::Pushes(notes));
+        }
+    }
+
     async fn arm(&self) -> Result<(), ApiError> {
         let armed =
             self.prearm.call0(&JsValue::UNDEFINED).and_then(JsCast::dyn_into::<Promise>).map_err(|_| unavailable())?;
@@ -565,7 +573,6 @@ impl Database {
             // Do the same indexed lookup for a missing address, but never accept a result.
             return db
                 .read(|tx| match command {
-                    #[cfg(feature = "worker-checks")]
                     Command::Refresh { principal, .. } => {
                         principal.recheck(tx, &key, None, now)?;
                         Err(identity::no_workspace().into())
@@ -618,9 +625,10 @@ impl Database {
         match command {
             Command::Incoming { hash, body, run, number } => incoming(run, number).admit(hash, body, turn).await,
             Command::Post { hash, id, body, notification, run, number } => {
-                incoming(run, number).post(hash, id, body, notification)
+                let notes = incoming(run, number).post(hash, id, body, notification)?;
+                turn.pushes(notes);
+                Ok(Value::Null)
             }
-            #[cfg(feature = "worker-checks")]
             Command::Refresh { principal, site, fields, commit } => {
                 let row = row::find("push.keep").ok_or_else(unavailable)?;
                 let page = format!("{site}/{}/settings/tokens", key.address);
@@ -640,6 +648,7 @@ impl Database {
                     return Err(identity::browsers_only());
                 };
                 let user_id = asks.caller()?.id;
+                let initial = commit.is_none();
                 // As for Call, return handler errors separately from refusals before admission.
                 let answer = (|| {
                     let moot_api::KeepPush { endpoint, p256dh, auth, secret } = input::read(fields)?;
@@ -650,12 +659,13 @@ impl Database {
                     let Some(commit) = commit else {
                         push_protocol::check(&new)?;
                         let off = db.read(|tx| store::push_expiry::Off::matching(tx, &new))?;
-                        return json((user_id, off));
+                        return json(off);
                     };
-                    crate::push::keep(db, &key, &uid, &new, commit)?;
+                    let too_many = crate::push::keep(db, &key, &uid, &new, commit)?;
+                    turn.pushes(store::push_queue::Notes { too_many, ..Default::default() });
                     json(Done {})
                 })();
-                json(answer)
+                if initial { json((user_id, turn.waited_ms.map(|n| n as i64), answer)) } else { json(answer) }
             }
             Command::Push(push) => crate::push::workspace(db, &key, push),
             Command::McpBearer { hash, touch } => {
@@ -704,12 +714,12 @@ impl Database {
             )?),
             Command::Mine { uid, warning } => json(db.read(|tx| {
                 lifecycle::gate(tx, &key, false)?;
-                let warning = if warning { crate::delivery::warning(tx, &key, counts, now).ok() } else { None };
+                let warning = warning.and_then(|down| crate::delivery::warning(tx, &key, counts, now, down).ok());
                 Ok((membership::mine(tx, &uid, key.id, key.address)?, warning))
             })?),
-            Command::WebhookWarning => json(db.read(|tx| {
+            Command::DeliveryWarning(down) => json(db.read(|tx| {
                 lifecycle::gate(tx, &key, false)?;
-                crate::delivery::warning(tx, &key, counts, now)
+                crate::delivery::warning(tx, &key, counts, now, down)
             })?),
             Command::HandleOfBot { uid, handle } => json(db.read(|tx| {
                 lifecycle::gate(tx, &key, false)?;
@@ -757,7 +767,10 @@ impl Database {
                 access::admit(&asks, row.who)?;
                 access::key_opens(&asks, &row, Some(&fields))?;
                 let caller = asks.caller()?;
-                let result = send_message(db, &key, caller, fields, now, Some(&looking));
+                let result = send_message(db, &key, caller, fields, now, Some(&looking)).map(|(message, notes)| {
+                    turn.pushes(notes);
+                    message
+                });
                 let not_noted = self.touch_token(caller, now);
                 json(CommitReply::new(result, not_noted, turn.waited_ms))
             }
@@ -947,7 +960,7 @@ impl Database {
                         let open = chat::open_dm(caller.id, input::read(fields)?, now, make)?;
                         json(db.write(open, |_| {})?)
                     }
-                    "message.send" => send_message(db, &key, caller, fields, now, None),
+                    "message.send" => send_message(db, &key, caller, fields, now, None).map(|(message, _)| message),
                     "message.react" | "message.unreact" => {
                         let change = if row.id == "message.react" {
                             history::Reaction::Add(now)
@@ -1121,18 +1134,21 @@ fn send_message(
     fields: Value,
     now: Time,
     looking: Option<&[i64]>,
-) -> Result<Value, ApiError> {
+) -> Result<(Value, store::push_queue::Notes), ApiError> {
     let send = history::send(caller.id, input::read(fields)?, now, |tx, _| tx.charge_makes(caller, now))?;
-    json(db.write(
+    let (message, notes) = db.write(
         |tx, out| {
             let (message, created) = send(tx, out)?;
-            if created && let Some(looking) = looking {
-                store::push_queue::enqueue(tx, key, message.id, looking)?;
-            }
-            Ok(message)
+            let notes = if created && let Some(looking) = looking {
+                store::push_queue::enqueue(tx, key, message.id, looking)?
+            } else {
+                Default::default()
+            };
+            Ok((message, notes))
         },
         |_| {},
-    )?)
+    )?;
+    Ok((json(message)?, notes))
 }
 
 // An out-of-range id cannot name a Worker row. Never round it to a neighbour in SQL.

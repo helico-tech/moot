@@ -12,14 +12,12 @@ const PAGE: usize = 32;
 
 /// Only the original session can keep a matching browser turned off. The row id
 /// alone is reusable; do not send the endpoint or browser keys back to Server.
-#[cfg(feature = "worker-checks")]
 #[derive(Serialize, Deserialize)]
 pub struct Off {
     id: i64,
     pub session: i64,
 }
 
-#[cfg(feature = "worker-checks")]
 impl Off {
     pub fn matching(tx: &Transaction, new: &super::Subscription) -> Result<Option<Self>> {
         let sql =
@@ -113,7 +111,6 @@ fn remember(tx: &Transaction, workspace: i64, session: i64, due: i64) -> Result<
     Ok(())
 }
 
-#[cfg(feature = "worker-checks")]
 pub fn watch(tx: &Transaction, key: &Key, session: i64, now: Time) -> Result<Time> {
     if lifecycle::route(tx, &key.address)?.as_ref() != Some(key) {
         return Err(crate::identity::no_workspace().into());

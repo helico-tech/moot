@@ -36,11 +36,12 @@ fn recheck(tx: &store::Transaction, me: &SignedIn) -> store::Result<()> {
 pub(super) struct Warning {
     wrong: bool,
     complete: bool,
+    down: store::push_queue::Down,
 }
 
 impl Warning {
-    pub(super) fn needed(&self) -> bool {
-        !self.wrong
+    pub(super) fn needed(&self) -> Option<store::push_queue::Down> {
+        (!self.wrong).then_some(self.down)
     }
 
     pub(super) fn add(&mut self, warning: Option<bool>) {
@@ -54,23 +55,33 @@ impl Server {
         let check = self.log.as_ref()?;
         let run = check.run.as_ref()?;
         let measure = check.measure.as_ref()?;
-        let mut warning = Warning { wrong: false, complete: true };
+        let mut warning = Warning { wrong: false, complete: true, down: Default::default() };
         if self.access.provider.is_some() {
             warning.add(provider_log::Counts::read(run, measure).ok().map(|counts| counts.failing()));
+        }
+        if !warning.wrong {
+            match crate::delivery::PushTotals::measured(run, measure) {
+                Ok(totals) => {
+                    let down = totals.push_fails();
+                    warning.down =
+                        moot_server::push_protocol::SERVICES.map(|s| down.contains(s.trim_start_matches('.')));
+                }
+                Err(_) => warning.add(None),
+            }
         }
         Some(warning)
     }
 
     pub(super) async fn finish_warning(&self, me: &SignedIn, members: &[Key], mut warning: Warning) -> Option<bool> {
         self.db.read(|tx| recheck(tx, me)).ok()?;
-        if warning.needed() {
+        if let Some(down) = warning.needed() {
             let keys = self.db.read(lifecycle::check_keys).ok()?;
             let open = keys.iter().filter(|(_, closed)| !closed).map(|(key, _)| key);
             if open.clone().count() > 10 {
                 return None;
             }
             for key in open.filter(|key| !members.contains(key)) {
-                let result = self.call::<bool>(key, Command::WebhookWarning).await;
+                let result = self.call::<bool>(key, Command::DeliveryWarning(down)).await;
                 self.db
                     .read(|tx| {
                         recheck(tx, me)?;
@@ -78,7 +89,7 @@ impl Server {
                     })
                     .ok()?;
                 warning.add(result.ok());
-                if !warning.needed() {
+                if warning.wrong {
                     break;
                 }
             }

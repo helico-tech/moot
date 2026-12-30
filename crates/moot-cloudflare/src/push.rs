@@ -21,6 +21,7 @@ use crate::{
 pub enum Push {
     Expire(push_expiry::Check),
     Page(i64),
+    Browsers(push_queue::Needed),
     Take {
         target: Target,
         workspaces: Option<u32>,
@@ -35,7 +36,6 @@ pub enum Push {
     },
 }
 
-#[cfg(feature = "worker-checks")]
 #[derive(Serialize, Deserialize)]
 pub struct Refresh {
     pub user: i64,
@@ -46,7 +46,6 @@ pub struct Refresh {
 
 /// Commit a checked browser for the session that is keeping it. Approval, if
 /// required, belongs to Server and may only be completed after this returns.
-#[cfg(feature = "worker-checks")]
 pub fn keep(
     db: &Store,
     key: &Key,
@@ -83,21 +82,26 @@ pub fn keep(
 pub fn workspace(db: &Store, key: &Key, command: Push) -> Result<Value, ApiError> {
     match command {
         Push::Expire(check) => json(db.write(|tx, _| push_expiry::check(tx, key, check), |_| {})?),
+        Push::Browsers(needed) => json(db.read(|tx| push_queue::browsers(tx, key, needed))?),
         Push::Page(after) => json(db.read(|tx| push_queue::page(tx, key, after))?),
-        Push::Gone(browser) => {
-            db.write(|tx, _| push_queue::gone(tx, key, browser), |_| {})?;
-            Ok(Value::Null)
-        }
+        Push::Gone(browser) => json(db.write(|tx, _| push_queue::gone(tx, key, browser), |_| {})?),
         Push::Take { target, workspaces, looking, site } => {
-            let news = db.write(|tx, _| push_queue::take(tx, key, &target, workspaces.is_some(), looking), |_| {})?;
-            let (Some(news), Some(count)) = (news, workspaces) else { return Ok(Value::Null) };
+            let taken = db.write(|tx, _| push_queue::take(tx, key, &target, workspaces.is_some(), looking), |_| {})?;
+            let (news, digest) = match taken {
+                Some(push_queue::Taken::Post(news, digest)) => (news, digest),
+                Some(push_queue::Taken::Skipped(reason)) => return Ok(serde_json::json!({"skipped": reason})),
+                None => return Ok(Value::Null),
+            };
+            let count = workspaces.ok_or_else(unavailable)?;
             let post = news.encrypt(count, Some(&site)).map_err(|_| unavailable())?;
             let headers = post
                 .headers()
                 .iter()
                 .map(|(name, value)| Ok((name.as_str(), value.to_str().map_err(|_| unavailable())?)))
                 .collect::<Result<Vec<_>, ApiError>>()?;
-            Ok(serde_json::json!({"url": post.uri().to_string(), "headers": headers, "body": post.body()}))
+            Ok(
+                serde_json::json!({"url": post.uri().to_string(), "headers": headers, "body": post.body(), "digest": digest}),
+            )
         }
         #[cfg(feature = "worker-checks")]
         Push::Message { nonce, looking } => {
@@ -118,7 +122,7 @@ pub fn workspace(db: &Store, key: &Key, command: Push) -> Result<Value, ApiError
                         return Ok(None);
                     }
                     let id = message.id;
-                    Ok(Some(push_queue::enqueue(tx, key, id, &looking)?))
+                    Ok(Some(push_queue::enqueue(tx, key, id, &looking)?.dropped))
                 },
                 |_| {},
             )?)
@@ -206,7 +210,7 @@ impl QuietAddresses {
         self.0.rests(address, Duration::from_millis(now))
     }
 
-    pub fn note(&mut self, address: &str, answered: bool, now: u64) {
-        self.0.note(address, answered, Duration::from_millis(now));
+    pub fn note(&mut self, address: &str, answered: bool, now: u64) -> bool {
+        self.0.note(address, answered, Duration::from_millis(now))
     }
 }

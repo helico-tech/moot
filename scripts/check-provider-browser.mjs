@@ -128,7 +128,7 @@ export async function providerBrowser(config, resourcePersistencePath) {
     assert.equal(await server.lastLookup(), undefined); // A known provider warning needs no non-member calls.
     await server.serverVersion('00000000-0000-4000-8000-000000000002');
     assert.equal(await outside(), false);
-    assert.equal(await server.lastLookup(), '1:WebhookWarning');
+    assert.equal(await server.lastLookup(), '1:DeliveryWarning');
     assert.doesNotMatch(JSON.stringify(history), /id\.example|http:|not-a-real|authorize\?/);
     console.log('PASS: rejected provider destinations count as redacted discovery failures, not successful starts');
   }

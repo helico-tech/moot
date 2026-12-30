@@ -1,7 +1,6 @@
 //! The directory owns admission and the cross-object turn. Each await is outside a transaction.
 pub(crate) mod incoming;
 mod mcp;
-#[cfg(feature = "worker-checks")]
 mod refresh;
 
 mod allow;
@@ -466,6 +465,27 @@ impl Server {
         Ok(looking)
     }
 
+    async fn push_browsers(&self, mut needed: store::push_queue::Needed) -> Result<store::push_queue::Browsers> {
+        let mut all = store::push_queue::Browsers::default();
+        for key in self.db.read(lifecycle::push_keys)? {
+            if needed.iter().all(|n| *n == 0) {
+                break;
+            }
+            let sample: store::push_queue::Browsers =
+                self.call(&key, Command::Push(crate::push::Push::Browsers(needed))).await?;
+            for ((seen, browsers), limit) in all.iter_mut().zip(sample).zip(&mut needed) {
+                for browser in browsers {
+                    seen.insert(browser);
+                    if seen.len() >= *limit {
+                        *limit = 0;
+                        break;
+                    }
+                }
+            }
+        }
+        Ok(all)
+    }
+
     async fn expire_pushes(&self, now: Time) -> Result<()> {
         use moot_server::store::push_expiry;
         let visit = self.db.write(|tx, _| push_expiry::visit(tx, now), |_| {})?;
@@ -585,7 +605,7 @@ impl Server {
         })?;
         let mut warning = if me.server_admin && shown.account.server_admin { self.account_warning() } else { None };
         for key in &keys {
-            let command = Command::Mine { uid: me.uid, warning: warning.as_ref().is_some_and(check::Warning::needed) };
+            let command = Command::Mine { uid: me.uid, warning: warning.as_ref().and_then(check::Warning::needed) };
             let (mine, wrong): (Option<MyWorkspace>, Option<bool>) = self.call(key, command).await?;
             shown.workspaces.extend(mine);
             if let Some(warning) = &mut warning {
@@ -1040,12 +1060,12 @@ impl Server {
                 Principal::Bearer(secrets::hash(request.bearer().ok_or_else(identity::sign_in_first)?))
             };
             let key = self.db.read(|tx| lifecycle::route(tx, &address.to_lowercase()))?.unwrap_or_else(Key::nowhere);
-            #[cfg(feature = "worker-checks")]
-            if op.id == "push.keep" {
-                return self.refresh(request, &asks, &key, principal).await.map(Admitted::Done);
-            }
-            if crate::workspace::Preview::handles(op.id) {
-                let answer = self.ask_workspace(&asks, op, request, key.clone(), principal).await;
+            if op.id == "push.keep" || crate::workspace::Preview::handles(op.id) {
+                let answer = if op.id == "push.keep" {
+                    self.refresh(request, &asks, &key, principal).await
+                } else {
+                    self.ask_workspace(&asks, op, request, key.clone(), principal).await
+                };
                 if let Some(wait) = self.log.as_ref().and_then(|log| log.approval_wait.get()) {
                     self.record_timing(&key, &op, wait);
                 }
@@ -1820,6 +1840,18 @@ impl Database {
             let _ = inspect.call1(&JsValue::UNDEFINED, &line.into());
         }
         Ok(next.into_iter().chain(run.expires()).min().map(|time| time.0 as f64))
+    }
+
+    pub fn review_pushes(&self, binding: Function, env: &JsValue, sink: Function, saved: String, now: i64) -> Promise {
+        let server = Server::new(self, binding);
+        let review = crate::delivery::PushReview::new(self, env, sink, saved, now);
+        future_to_promise(async move {
+            let server = server.ok_or(JsValue::UNDEFINED)?;
+            let review = review.ok_or(JsValue::UNDEFINED)?;
+            let needed = review.needed();
+            let browsers = if needed.iter().any(|n| *n > 0) { server.push_browsers(needed).await.ok() } else { None };
+            Ok(review.finish(&server.db, browsers).into())
+        })
     }
 
     pub fn expire_pushes(&self, binding: Function, now: i64) -> Promise {

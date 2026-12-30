@@ -249,6 +249,20 @@ async function refreshAccounting(run) {
     await refresh(phone, ana);
     assert.equal((await server.allowances(false)).session - session, 50);
     console.log('PASS: ordinary accounting for a refused refresh token and one session charge across both handoffs');
+
+    await server.healthMode();
+    await server.diagnosticFault(null);
+    const start = Date.now() + 1000;
+    for (const fault of ['lost refresh', null]) {
+      await server.faultAt(fault);
+      await server.timingClock(start, start + 2, start + 50, start + 5);
+      await ws.timingClock(1000, 1003, 11);
+      await refresh(phone, ana, fault ? 503 : 200);
+      const { writes, slots } = JSON.parse(await server.timingState());
+      assert.equal(writes, fault ? 0 : 1);
+      if (!fault) assert.deepEqual(slots.map(r => [r.op, r.slowest_ms, r.longest_wait_ms]), [['push.keep', 50, 11]]);
+    }
+    console.log('PASS: one refresh timing across both turns, none after a lost commit reply');
   }, 'accounting');
 }
 
@@ -365,6 +379,10 @@ export async function pushRefresh(run) {
     for (let i = 0; i < 20; i++) await refresh(browser(i));
     assert.deepEqual(await ws.subscriptions(), Array.from({ length: 20 }, (_, i) => [2, 2, 0, browser(i).endpoint]));
     assert.equal(await ws.state(), original);
+    await server.healthMode();
+    await refresh(browser(20));
+    const none = (await call('server.check', {})).pushes.find(p => p.service === 'none');
+    assert.deepEqual(none.skipped, [{ reason: 'too_many', count: 1 }]);
     console.log('PASS: HTTP browser-only refresh, real validation, endpoint transfer, opt-out, 20 browser cap, rollback and lost replies');
   });
   await run(async (_, mf) => {

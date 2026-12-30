@@ -26,7 +26,6 @@ impl Preview {
             fields.remove("question");
         }
         match op.id {
-            #[cfg(feature = "worker-checks")]
             "push.subscribe" => Ok(Self::Subscribe(input::read(input)?)),
             "webhook.create" => Ok(Self::Webhook(input::read(input)?)),
             "invite.create" => Ok(Self::Invite(input::read(input)?)),
@@ -317,7 +316,6 @@ impl Server {
                 webhook = Some((input.kind, post_url, secret));
                 (Mutation::Webhook { input, delivery, seen }, None)
             }
-            #[cfg(feature = "worker-checks")]
             Preview::Subscribe(_) => return Err(unavailable()),
             Preview::Role(input) => {
                 let UserRef::Id(user) = input.user else { return Err(unavailable()) };

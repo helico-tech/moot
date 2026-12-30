@@ -15,7 +15,7 @@ use serde_json::Value;
 
 impl Server {
     pub(super) async fn refresh(
-        &self,
+        &mut self,
         request: &Request,
         asks: &Asks,
         key: &Key,
@@ -31,13 +31,17 @@ impl Server {
         let command =
             |commit| Command::Refresh { principal, site: request.site.clone(), fields: fields.clone(), commit };
         // Authenticate in Workspace before any alarm write can disclose its existence.
-        let reply = self.call::<Result<(i64, Option<push_expiry::Off>)>>(key, command(None)).await;
+        let reply = self.call::<(i64, Option<i64>, Result<Option<push_expiry::Off>>)>(key, command(None)).await;
         if matches!(principal, Principal::Bearer(_)) && matches!(&reply, Err(e) if e.code == ErrorCode::Unauthorized) {
             self.charge_address(super::AddressLimit::WrongToken, request.address(), Clock.now())?;
         }
-        let checked = reply?;
+        let (user, wait, checked) = reply?;
+        if let Some(log) = &mut self.log {
+            log.member(key, user);
+            log.approval_wait.set(wait);
+        }
         let result = async {
-            let (user, off) = checked?;
+            let off = checked?;
             let me = asks.account()?;
             let session = me.session()?.id;
             let questions = &self.access.questions;

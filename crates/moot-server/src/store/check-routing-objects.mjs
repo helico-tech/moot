@@ -16,6 +16,8 @@ function bucket(sql, kind, owner, debt) {
 }
 
 export class CheckServer extends Server {
+  // Never inherit production Fetch. Only enablePush installs a synthetic receiver.
+  sendPush;
   born = Date.now();
   fileMemory() { return { born: this.born, until: this.memory.until }; }
 
@@ -142,6 +144,7 @@ export class CheckServer extends Server {
       const hold = storage.kv.get('delay-reply');
       if (!hold && !this.fault) return answer;
       const command = JSON.parse(message)[1];
+      if (command.Send && this.fault === 'lost send receipt') throw Error('Lost send receipt');
       if (this.fault === 'slow create') this.now += command === 'Probe' ? 1200 : 900;
       if (this.fault === 'slow publication' && command.Call?.stream?.Publish) this.now += 2100;
       if (hold && command[hold]) {
@@ -155,6 +158,16 @@ export class CheckServer extends Server {
         try { await gate.promise; } finally { clearTimeout(timer); }
       }
       return answer;
+    };
+    const counts = this.warningCounts;
+    this.warningCounts = what => {
+      if (what === 'pushes' && this.diagnosticFailure === 'push counts') throw Error('not-a-real-secret');
+      if (what === 'pushes' && this.diagnosticFailure === 'unknown service') {
+        const totals = JSON.parse(counts(what));
+        totals.services = { unknown: totals.services['fcm.googleapis.com'] };
+        return JSON.stringify(totals);
+      }
+      return counts(what);
     };
     const sequence = this.sequence;
     this.sequence = deadline => {
@@ -302,6 +315,7 @@ export class CheckServer extends Server {
       }
       if (command.Refresh?.commit && this.fault === 'late refresh receipt') Date.now = () => this.faultTime;
       if (command.Refresh?.commit && this.fault === 'lost refresh') throw Error('Lost refresh');
+      if (command.Push?.Gone && this.fault === 'after gone') throw Error('Lost removal');
       if (command.Push?.Take && this.fault === 'after take') throw Error('Lost post');
       if (op === 'Call') {
         this.calls++;
@@ -309,6 +323,7 @@ export class CheckServer extends Server {
         if (this.fault === 'stale timing') this.ctx.storage.sql.exec('UPDATE temporary_log SET generation = generation + 1');
       }
       if (op === 'PrepareApproval') this.approvals++;
+      if (this.clock && command.Refresh) Date.now = () => command.Refresh.commit ? this.clock[2] : this.clock[3] ?? this.clock[2];
       if (this.clock && (op === 'PrepareApproval' || op === 'CheckApproval')) Date.now = () => this.clock[3] ?? this.clock[2];
       if (this.clock && (op === 'Directory' || op === 'Commit' || op === 'Send' || command.Create)) Date.now = () => this.clock[2];
       if (op === 'Call' && this.hopClock != null) {
@@ -1018,13 +1033,12 @@ export class CheckServer extends Server {
     const result = await gated(async () => {
       const admitted = this.clock?.[1] ?? Date.now();
       return this.requestTurn(message, (send, active, withdraw, arm) => {
-        let measure = JSON.parse(message).op === 'account.show' ? this.providerCounts : undefined;
+        let measure = JSON.parse(message).op === 'account.show' ? this.warningCounts : undefined;
         if (health) {
           this.health = health;
           measure = what => {
             if (what === 'connected') return this.streams.readers().length;
-            if (what === 'provider') return this.providerCounts(what);
-            if (what === 'pushes') return this.ctx.storage.kv.get('push-totals');
+            if (what === 'pushes' || what === 'provider') return this.warningCounts(what);
             health.measured++;
             if (this.fault === 'size') throw Error('not-a-real-secret');
             if (this.fault === 'fraction') return 1.5;
@@ -1306,21 +1320,6 @@ export class CheckServer extends Server {
   deliveryRun() {
     try { return this.db.delivery_run(this.logEnv()); } catch { return undefined; }
   }
-  // Hold just the allowlisted service and committed generation across the receiver wait.
-  observePush(url) {
-    const service = this.db.check_service(url), run = this.deliveryRun();
-    if (!service || !run) return;
-    return (key, result, now) => {
-      if (this.deliveryRun() !== run || this.db.webhook_active(JSON.stringify(key)) !== true) return;
-      const kv = this.ctx.storage.kv;
-      const saved = JSON.parse(kv.get('push-totals') ?? 'null');
-      const services = saved?.run === run ? saved.services : {};
-      const total = services[service] ??= { sent: 0, failed: 0, gone: 0, resting: 0, last_sent_at: null };
-      total[result] = Math.min(Number.MAX_SAFE_INTEGER, total[result] + 1);
-      if (result === 'sent') total.last_sent_at = now;
-      kv.put('push-totals', JSON.stringify({ run, services }));
-    };
-  }
   enablePush(now, live = false) {
     this.pushTime = now;
     this.pushNow = () => this.pushTime ?? Date.now();
@@ -1377,6 +1376,10 @@ export class CheckServer extends Server {
   }
   resumePush(answer, count = this.pushRelease.length, offset = 0) {
     for (const resolve of this.pushRelease.splice(offset, count)) resolve(answer);
+  }
+  pushHealth() {
+    const kv = this.ctx.storage.kv;
+    return { wake: kv.get('pushAt') ?? null, saved: kv.get('push-totals') };
   }
   async pushState() {
     return JSON.stringify({ sent: this.sent, takes: this.takes, targets: this.targets,
@@ -1958,6 +1961,7 @@ export class CheckWorkspace extends Workspace {
     const storage = this.ctx.storage;
     const exec = (...args) => {
       const rows = Array.from(storage.sql.exec(...args).raw());
+      if (/^SELECT (?:p\.)?id, [\s\S]*endpoint[\s\S]*FROM push_subscriptions/i.test(args[0])) this.diagnosticRows += rows.length;
       this.maxRows = Math.max(this.maxRows, rows.length);
       for (const row of rows) for (const value of row) {
         if (typeof value === 'string') this.maxText = Math.max(this.maxText, value.length);
@@ -1966,8 +1970,9 @@ export class CheckWorkspace extends Workspace {
     };
     this.db?.free();
     this.db = open({ transactionSync: work => storage.transactionSync(work), sql: { exec } }, 'workspace');
-    this.maxRows = this.maxText = 0;
+    this.diagnosticRows = this.maxRows = this.maxText = 0;
   }
+  pushDiagnosticRows() { return this.diagnosticRows; }
   pushReadSizes() { return [this.maxRows, this.maxText]; }
   pushRows() {
     const sql = this.ctx.storage.sql;
@@ -2703,7 +2708,7 @@ export class CheckWorkspace extends Workspace {
     const cmd = JSON.parse(message)[1];
     this.bootstrap = cmd.Push?.Expire?.Scan?.after === 0;
     this.fileTurn = !!(cmd.Commit || cmd.Directory?.pending.change.Profile?.changes_avatar || cmd.Call?.op === 'file.show');
-    if ((cmd.Commit || cmd.Directory || cmd.Send || cmd.Create || call?.initial === false) && this.terminalWait != null) {
+    if ((cmd.Commit || cmd.Directory || cmd.Send || cmd.Create || cmd.Refresh?.commit || call?.initial === false) && this.terminalWait != null) {
       this.times = [2000, 2000 + this.terminalWait];
       this.terminalWait = null;
     }

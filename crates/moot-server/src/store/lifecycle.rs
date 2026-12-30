@@ -77,6 +77,16 @@ pub fn delivery_active(tx: &Transaction, key: &Key) -> Result<Option<bool>> {
     })
 }
 
+/// Only open workspaces have live receivers. The directory admits at most ten.
+pub fn push_keys(tx: &Transaction) -> Result<Vec<Key>> {
+    let sql = format!("{ENTRIES} WHERE ready AND NOT opening AND NOT purging AND deleted_at IS NULL LIMIT 11");
+    let keys = tx.prepare_cached(&sql)?.query_map([], |row| Ok(entry(row)?.key))?.collect::<QueryResult<Vec<_>>>()?;
+    if keys.len() > 10 {
+        return Err(Error::Value);
+    }
+    Ok(keys)
+}
+
 /// Retained closed workspaces still occupy space. Refuse an incomplete snapshot rather than
 /// silently dropping workspaces beyond the private check's RPC budget.
 pub fn check_keys(tx: &Transaction) -> Result<Vec<(Key, bool)>> {

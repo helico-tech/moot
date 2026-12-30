@@ -243,6 +243,365 @@ async function withoutSender(_, mf) {
   console.log('PASS: incoming and ordinary messages without a push sender still require event recovery, never queue delivery');
 }
 
+async function pushOverflow(_, mf) {
+  const { server, call, team, create } = await fixture(mf);
+  const now = Date.now() + 86_400_000;
+  await server.seed();
+  await server.enablePush(now);
+  await server.healthMode();
+  const boats = team((await create('boats')).id);
+  await seed(boats, 1, 20);
+  await boats.seedIncoming(now);
+  for (let i = 0; i < 50; i++) assert.equal(await server.pushMessage('boats', `fill-${i}`), 0);
+  const queue = async () => (await inspect(boats)).queued;
+  const full = await queue();
+  assert.equal(full.length, 1000);
+  const warnings = async () => (await call('server.list_problems', {})).items.filter(p => p.event === 'push.dropped');
+  const message = (nonce, status) => call('boats/message.send', { ...plain, channel: 'general', nonce }, undefined, status);
+  const post = sender(mf);
+  // Refuse the event after the queue insert. Neither the old prefix nor a warning may escape rollback.
+  await boats.changePush('rollback');
+  await message('member', 500);
+  await post(key, built, 500);
+  await boats.changePush('allow');
+  assert.deepEqual(await queue(), full);
+  assert.deepEqual(await warnings(), []);
+  const sent = await message('member');
+  assert.deepEqual(await message('member'), sent);
+  assert.deepEqual((await warnings()).map(p => p.count), [1]);
+  await post(key, built);
+  await post(key, built);
+  assert.deepEqual((await warnings()).map(p => [p.count, p.requests]), [[2, []]]);
+  const lines = JSON.parse(await server.takeReports()).filter(line => line.event === 'push.dropped');
+  assert.deepEqual(lines.map(line => [line.workspace, line.pushes, line.level]), [[1, 20, 'warn']]);
+  await server.rejectLogWrite('problem');
+  const last = await message('diagnostic-failure');
+  await server.rejectLogWrite(null);
+  assert.deepEqual(await message('diagnostic-failure'), last);
+  const retained = await queue();
+  assert.equal(retained.length, 1000);
+  assert.deepEqual(retained[0], full[60]);
+  assert.deepEqual((await warnings()).map(p => p.count), [2]);
+  console.log('PASS: committed queue overflow for a member and incoming post, rollback, nonce replay and failed diagnostic');
+}
+
+async function pushReceipts(_, mf) {
+  const { server, call, team, create } = await fixture(mf);
+  let now = Date.now() + 86_400_000;
+  await server.seed();
+  await server.healthMode();
+  await server.enablePush(now);
+  const boats = team((await create('boats')).id);
+  await seed(boats);
+  const report = async () => (await call('server.check', {})).pushes;
+  const send = nonce => call('boats/message.send', { channel: 'general', text: '@reader2 Hi', nonce });
+  const run = (status = 204) => server.pushRun(now += 100, status);
+  await send('gone');
+  await server.faultAt('after gone');
+  await run(410);
+  await server.faultAt(null);
+  await run();
+  assert.deepEqual(await boats.subscriptions(), []);
+  assert.equal((await push(server)).sent.length, 1);
+  assert.deepEqual(await report(), [], 'unconfirmed removal is neither failed nor gone');
+  assert.ok(!(await call('server.list_problems', {})).items.some(p => p.event === 'push.failed'));
+  console.log('PASS: lost Gone reply cannot count a skip, failure or retry');
+
+  await seed(boats);
+  for (let i = 0; i < 4; i++) {
+    await send(`silent-${i}`);
+    await run('timeout');
+  }
+  const [quiet] = await report();
+  assert.deepEqual([quiet.failed, quiet.skipped], [3, [{ reason: 'resting', count: 1 }]]);
+  now += 300_000;
+  await send('back');
+  await run();
+  await run();
+  assert.equal((await server.pushHealth()).wake, null, 'success before the deadline cancels the evaluation');
+  assert.equal((await report())[0].sent, 1);
+  assert.ok(!JSON.parse(await server.takeReports()).some(line => line.event === 'push.works_again'));
+  console.log('PASS: resting is a skip, success before ten minutes clears the pending timer without a recovery warning');
+}
+
+async function pushSkips(_, mf) {
+  const { server, call, team, create } = await fixture(mf);
+  let now = Date.now() + 86_400_000;
+  await server.seed();
+  await server.healthMode();
+  await server.enablePush(now);
+  const boats = team((await create('boats')).id);
+  await seed(boats);
+  await boats.seedIncoming(now);
+  const send = nonce => call('boats/message.send', { ...plain, channel: 'general', nonce });
+  const run = () => server.pushRun(now += 100, 204);
+  const skipped = async () => (await call('server.check', {})).pushes.map(p => [p.service, p.skipped]);
+  await server.sayPush('boats', 2, now);
+  await boats.changePush('rollback');
+  await call('boats/message.send', { ...plain, channel: 'general', nonce: 'active' }, undefined, 500);
+  await boats.changePush('allow');
+  await server.faultAt('lost send receipt');
+  await call('boats/message.send', { ...plain, channel: 'general', nonce: 'lost' }, undefined, 503);
+  await server.faultAt(null);
+  await send('lost');
+  await send('active');
+  await send('active');
+  await sender(mf)(key, built);
+  await sender(mf)(key, built);
+  assert.deepEqual(await skipped(), [['fcm.googleapis.com', [{ reason: 'looking', count: 2 }]]]);
+  await server.sayPush('boats', 2, null);
+  await send('later');
+  await server.sayPush('boats', 2, now);
+  await run();
+  await server.sayPush('boats', 2, null);
+  await send('deleted');
+  await boats.changePush('mute');
+  await run();
+  await boats.changePush('unmute');
+  await send('lost-take');
+  await boats.changePush('mute');
+  await server.faultAt('after take');
+  await run();
+  await server.faultAt(null);
+  await boats.changePush('unmute');
+  await send('session');
+  await server.forget(12);
+  now += 60_000;
+  await run();
+  await send('none');
+  assert.equal((await push(server)).sent.length, 0);
+  assert.deepEqual(await skipped(), [
+    ['fcm.googleapis.com', [{ reason: 'deleted', count: 1 }, { reason: 'looking', count: 3 }, { reason: 'signed_out', count: 1 }]],
+    ['none', [{ reason: 'no_subscription', count: 1 }]],
+  ]);
+  console.log('PASS: confirmed skips at enqueue and consumption, including incoming posts, lost replies, rollback and nonce');
+}
+
+async function pushOutage(run) {
+  const first = Date.now() + 86_400_000, due = first + 600_000;
+  const down = async call => (await call('server.check', {})).wrong.some(w => w.what === 'push_fails');
+  await run(async (_, mf) => {
+    const { server, call, create, team } = await fixture(mf);
+    await server.seed();
+    await server.healthMode();
+    await server.enablePush(first - 100);
+    for (const name of ['boats', 'other']) await seed(team((await create(name)).id));
+    await server.pushMessage('boats', 'one');
+    await server.pushRun(first, 500);
+    await server.pushRun(first + 100);
+    assert.equal((await server.pushHealth()).wake, due, 'first failure schedules one evaluation');
+    assert.ok((await push(server)).alarm < due, 'the earlier directory wake is not displaced');
+    await server.pushMessage('boats', 'again');
+    assert.equal((await server.pushHealth()).wake, first + 200, 'earlier delivery wins');
+    await server.pushRun(first + 200, 500);
+    await server.pushRun(due - 1);
+    assert.equal((await server.pushHealth()).wake, due);
+    assert.equal((await push(server)).alarm, due);
+    assert.equal(await down(call), false);
+  }, 'push-outage');
+  await run(async (_, mf) => {
+    const { server, call } = await fixture(mf);
+    await server.healthMode();
+    await server.enablePush(due);
+    await server.pushRun(due);
+    assert.equal(await down(call), false, 'two failures for one browser are not all browsers');
+    assert.equal((await server.pushHealth()).wake, null, 'no polling after evaluation');
+    await server.pushMessage('other', 'now-all');
+    await server.pushRun(due + 100, 503);
+    await server.pushRun(due + 200);
+    assert.equal(await down(call), true, 'all browsers across workspaces');
+    assert.equal((await server.pushHealth()).wake, null);
+    assert.doesNotMatch((await server.pushHealth()).saved, /https:|\/1\/2\/1/);
+    const problems = (await call('server.list_problems', {})).items.filter(p => p.event === 'push.service_down');
+    assert.deepEqual(problems.map(p => p.count), [1]);
+    await server.pushMessage('boats', 'recover');
+    await server.pushRun(due + 300, 204);
+    assert.equal(await down(call), false);
+    const lines = JSON.parse(await server.takeReports()).filter(line => ['push.service_down', 'push.works_again'].includes(line.event));
+    assert.deepEqual(lines.map(l => [l.event, l.service, l.browsers ?? l.failed]), [
+      ['push.service_down', 'fcm.googleapis.com', 2], ['push.works_again', 'fcm.googleapis.com', 3],
+    ]);
+    assert.equal((await push(server)).sent.length, 2);
+    console.log('PASS: shared earliest alarm survives eviction; two distinct failures cover all, one success recovers');
+  }, 'push-outage');
+  await run(async (_, mf) => {
+    const { server, call, create, team } = await fixture(mf);
+    await server.seed();
+    await server.healthMode();
+    await server.enablePush(first - 100);
+    await seed(team((await create('boats')).id), 1, 4);
+    await seed(team((await create('other')).id));
+    await server.rejectLogWrite('problem');
+    await server.pushMessage('boats', 'batch');
+    await server.pushRun(first, 503);
+    await server.pushRun(first + 100);
+    assert.equal((await server.pushHealth()).wake, due);
+    assert.equal(await down(call), false);
+    await server.pushRun(due + 500);
+    assert.equal(await down(call), true, 'late alarm evaluates the first deadline; three suffice without all');
+    const saved = JSON.parse((await server.pushHealth()).saved);
+    const recent = saved.services['fcm.googleapis.com'].failures.recent;
+    assert.equal(recent.length, 3);
+    assert.ok(recent.every(([digest]) => digest.length === 32));
+    assert.equal((await server.pushHealth()).wake, null);
+    await server.rejectLogWrite(null);
+    assert.equal((await call('server.check', {})).pushes[0].failed, 4);
+    assert.equal((await push(server)).sent.length, 4);
+    await server.serverVersion('00000000-0000-4000-8000-000000000002');
+    assert.equal(await down(call), false, 'a new log run starts clean');
+    console.log('PASS: three of five, late alarm, diagnostic write failure, no notification retries or idle polling and run reset');
+  }, 'push-three');
+  await run(async (_, mf) => {
+    const { server, call, create, team } = await fixture(mf);
+    await server.seed();
+    await server.healthMode();
+    await server.enablePush(first - 100);
+    for (const name of ['boats', 'other']) await seed(team((await create(name)).id));
+    await server.pushMessage('boats', 'one');
+    await server.pushRun(first, 500);
+    await server.pushRun(due);
+    await server.pushMessage('other', 'later');
+    await server.pushRun(due + 100, 503);
+    await server.pushRun(due + 200);
+    assert.equal(await down(call), false, 'the first failure has left the sliding ten-minute window');
+    await team(1).changePush('off');
+    await server.pushMessage('other', 'only');
+    await server.pushRun(due + 300, 503);
+    await server.pushRun(due + 400);
+    assert.equal(await down(call), true, 'only one active browser remains');
+    await team(2).changePush('off');
+    assert.equal(await down(call), false, 'no open subscriptions to the down service');
+    console.log('PASS: sliding failure window and live subscription filter for one or no browsers');
+  }, 'push-window');
+}
+
+async function pushWarning(_, mf) {
+  const { server, call, team, create } = await fixture(mf);
+  const first = Date.now() + 86_400_000;
+  await server.seed();
+  await server.healthMode();
+  await server.enablePush(first - 100);
+  const other = team((await create('other')).id), boats = team((await create('boats')).id);
+  await seed(other, 16, 16, 'web.push.apple.com');
+  await seed(boats, 1, 3);
+  await server.pushMessage('boats', 'one');
+  await server.pushRun(first, 503);
+  await other.measurePushReads();
+  await boats.measurePushReads();
+  const poll = who => call('account.show', {}, who && { origin: site, cookie: `__Host-moot_session=not-a-real-session-${who}` });
+  assert.equal((await poll()).server_wrong, false);
+  assert.deepEqual([await other.pushDiagnosticRows(), await boats.pushDiagnosticRows()], [0, 0], 'no healthy census');
+  await server.pushRun(first + 600_000);
+  assert.equal((await poll()).server_wrong, true, 'admin sees the push warning in Mine');
+  assert.equal(await server.lastLookup(), '2:Mine');
+  assert.deepEqual([await other.pushDiagnosticRows(), await boats.pushDiagnosticRows()], [256, 3]);
+  const outside = await poll('cal');
+  assert.equal(outside.server_wrong, true);
+  assert.deepEqual(outside.workspaces, []);
+  assert.doesNotMatch(JSON.stringify(outside), /boats|other|push|googleapis|apple/);
+  assert.equal(await server.lastLookup(), '2:DeliveryWarning');
+  assert.ok(!Object.hasOwn(await poll('ben'), 'server_wrong'));
+  assert.equal(await server.lastLookup(), undefined);
+  for (const failure of ['push counts', 'unknown service']) {
+    await server.diagnosticFault(failure);
+    assert.ok(!Object.hasOwn(await poll(), 'server_wrong'), failure);
+  }
+  await server.diagnosticFault(null);
+  await boats.changePush('off');
+  assert.equal((await poll()).server_wrong, false, 'no active browser on the down service');
+  await seed(other, 1, 1, 'other.push.apple.com');
+  assert.ok(!Object.hasOwn(await poll(), 'server_wrong'), 'truncated scan is not an all-clear');
+  assert.ok(!Object.hasOwn(await poll('cal'), 'server_wrong'));
+  await boats.changePush('renew');
+  await seed(boats, 16, 16, 'web.push.apple.com');
+  await boats.measurePushReads();
+  assert.equal((await poll()).server_wrong, true, 'known positive after a truncated workspace');
+  assert.equal((await poll('cal')).server_wrong, true);
+  assert.equal(await boats.pushDiagnosticRows(), 64, 'stop at the first positive, even on a large workspace');
+  await boats.changeHook('disable');
+  await boats.seedReader(1);
+  await boats.webhookWarning(0, null);
+  assert.equal((await poll()).server_wrong, true, 'missing hook counts cannot hide a known push warning');
+  await boats.webhookWarning(1, null);
+  await server.diagnosticFault('push counts');
+  assert.equal((await poll('cal')).server_wrong, true, 'missing push counts cannot hide a known hook warning');
+  console.log('PASS: bounded admin push warning inside and outside memberships; no healthy scan, details or false all-clear');
+}
+
+async function pushLate(_, mf) {
+  const { server, call, team, create } = await fixture(mf);
+  const first = Date.now() + 86_400_000, due = first + 600_000;
+  await server.seed();
+  await server.healthMode();
+  await server.enablePush(first - 100);
+  for (const name of ['boats', 'other']) await seed(team((await create(name)).id));
+  await server.pushMessage('boats', 'first');
+  await server.pushRun(first, 500);
+  await server.pushRun(first + 100);
+  await server.pushMessage('other', 'held');
+  const held = server.pushRun(due - 100, 'hold');
+  const stop = Date.now() + 5000;
+  while ((await push(server)).sent.length < 2) {
+    assert.ok(Date.now() < stop);
+    await new Promise(resolve => setTimeout(resolve, 10));
+  }
+  await server.setClock(due + 1);
+  await server.resumePush(500);
+  await held;
+  await server.pushRun(due + 100);
+  const check = await call('server.check', {});
+  assert.equal(check.pushes[0].failed, 2);
+  assert.ok(!check.wrong.some(w => w.what === 'push_fails'), 'a held response one millisecond beyond the first window cannot pair with it');
+  assert.equal((await server.pushHealth()).wake, null);
+  console.log('PASS: a delayed alarm cannot mix failures more than ten minutes apart');
+}
+
+async function pushCensus(run) {
+  const first = Date.now() + 86_400_000, due = first + 600_000;
+  for (const mode of ['single', 'missing', 'boundary', 'overflow']) {
+    await run(async (_, mf) => {
+      const { server, call, team, create } = await fixture(mf);
+      await server.seed();
+      await server.healthMode();
+      await server.enablePush(first - 100);
+      await seed(team((await create('boats')).id));
+      const other = team((await create('other')).id);
+      await seed(other, 16, 16, mode === 'single' ? 'fcm.googleapis.com' : 'web.push.apple.com');
+      if (mode === 'missing' || mode === 'overflow') await seed(other, 1, 1, mode === 'missing' ? 'other.push.apple.com' : 'fcm.googleapis.com');
+      await server.pushMessage('boats', 'one');
+      await server.pushRun(first, 503);
+      await server.pushRun(first + 100);
+      await other.measurePushReads();
+      await server.pushRun(due);
+      const rows = await other.pushDiagnosticRows();
+      assert.equal(rows, mode === 'single' ? 32 : mode === 'boundary' ? 256 : 257, mode);
+      await server.pushRun(due + 100);
+      assert.equal(await other.pushDiagnosticRows(), rows, 'no idle retry of an incomplete census');
+      assert.equal((await server.pushHealth()).wake, null);
+      const report = await call('server.check', {});
+      assert.equal(report.wrong.some(w => w.what === 'push_fails'), mode === 'boundary', mode);
+    }, `push-census-${mode}`);
+  }
+  console.log('PASS: single-service census stops early; missing services and the 256-row boundary never certify a partial census');
+}
+
+async function pushBudget(_, mf) {
+  const { server, call, team, create } = await fixture(mf);
+  const now = Date.now() + 86_400_000;
+  await server.seed();
+  await server.healthMode();
+  await server.enablePush(now);
+  const boats = team((await create('boats')).id);
+  await seed(boats, 20, 20);
+  for (let user = 2; user <= 20; user++) await server.sayPush('boats', user, now);
+  await boats.measurePushReads();
+  await call('boats/message.send', { channel: 'general', text: '@channel note', nonce: 'busy' });
+  assert.equal(await boats.pushDiagnosticRows(), 257, 'one bounded diagnostic scan, not one page per reader');
+  assert.equal(JSON.parse(await boats.pushRows()).rows.length, 20, 'all eligible browsers still queued');
+  assert.deepEqual((await call('server.check', {})).pushes[0].skipped, [], 'no partial looking count');
+  console.log('PASS: bounded message diagnostics leave delivery eligibility intact');
+}
+
 async function webhookReports(_, mf) {
   const { server, call, team, create } = await fixture(mf);
   await server.seed();
@@ -354,6 +713,14 @@ async function webhookReports(_, mf) {
 }
 
 export async function incoming(run) {
+  await run(pushWarning, 'push-warning');
+  await run(pushLate, 'push-late');
+  await pushCensus(run);
+  await run(pushBudget, 'push-budget');
+  await run(pushReceipts, 'push-receipts');
+  await run(pushSkips, 'push-skips');
+  await pushOutage(run);
+  await run(pushOverflow, 'push-overflow');
   await run(withoutSender, 'no-sender');
   await run(webhookReports, 'webhook-reports');
   await deliveryHealth(run);

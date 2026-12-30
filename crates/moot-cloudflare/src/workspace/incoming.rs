@@ -84,27 +84,33 @@ impl Incoming<'_> {
         json(result?)
     }
 
-    pub fn post(&self, hash: [u8; 32], id: i64, body: String, notification: Notification) -> Result<Value, ApiError> {
+    pub fn post(
+        &self,
+        hash: [u8; 32],
+        id: i64,
+        body: String,
+        notification: Notification,
+    ) -> Result<push_queue::Notes, ApiError> {
         let db = &self.db.0;
         let result = (|| {
             db.read(|tx| current(tx, self.key, &hash, id))?;
             if matches!(notification, Notification::Failed) {
                 return Err(unavailable());
             }
-            db.write(
+            let notes = db.write(
                 |tx, out| {
                     let hook = current(tx, self.key, &hash, id)?;
                     let (caller, input) = webhook_protocol::incoming(self.key.id, hook, body.as_bytes())?;
                     let send = history::send(caller.id, input, Clock.now(), |_, _| Err(store::Error::Value))?;
                     let (message, created) = send(tx, out)?;
                     if created && let Notification::Armed(looking) = &notification {
-                        push_queue::enqueue(tx, self.key, message.id, looking)?;
+                        return push_queue::enqueue(tx, self.key, message.id, looking);
                     }
-                    Ok(())
+                    Ok(push_queue::Notes::default())
                 },
                 |_| {},
             )?;
-            Ok(Value::Null)
+            Ok(notes)
         })();
         self.note(id, result.as_ref().err());
         result

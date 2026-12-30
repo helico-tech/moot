@@ -1,4 +1,6 @@
 //! The Workspace owns the queue. Server remembers only which objects need another visit.
+use std::collections::BTreeSet;
+
 use moot_api::Time;
 use serde::{Deserialize, Serialize};
 
@@ -10,22 +12,68 @@ use super::{
 };
 use crate::push_protocol::{self, News, SERVICES};
 use crate::push_turns::{Places, WAITING, Whose};
+use crate::secrets;
 
 const PAGE: usize = 32;
+const DIAGNOSTIC_ROWS: usize = 256;
+
+/// A fixed-size receipt. Never send a list of active users or their endpoints back to Server.
+#[derive(Default, PartialEq, Serialize, Deserialize)]
+pub struct Notes {
+    pub dropped: usize,
+    pub no_subscription: u64,
+    pub looking: [u64; SERVICES.len()],
+    pub too_many: usize,
+}
+
+fn service(endpoint: &str) -> Option<usize> {
+    let name = push_protocol::service_of(endpoint)?;
+    SERVICES.iter().position(|s| s.trim_start_matches('.') == name)
+}
+
+/// The extra query must not scan the channel again. Seek by active user, including
+/// off rows in the limit. Omit the observation rather than report a partial count.
+fn looking_counts(tx: &Transaction, message: i64, looking: &str) -> Result<[u64; SERVICES.len()]> {
+    let sql = format!(
+        "SELECT id, CASE WHEN NOT off AND EXISTS ({NOTIFIED} AND u.id = b.user_id) THEN endpoint END
+         FROM push_subscriptions b INDEXED BY push_user
+         WHERE b.user_id IN (SELECT value FROM json_each(?2)) LIMIT ?3"
+    );
+    let mut statement = tx.prepare_cached(&sql)?;
+    let mut rows = statement.query(params![message, looking, (DIAGNOSTIC_ROWS + 1) as i64])?;
+    let mut counts = [0; SERVICES.len()];
+    for _ in 0..DIAGNOSTIC_ROWS {
+        let Some(row) = rows.next()? else { return Ok(counts) };
+        if let Some(i) = row.optional_text(1)?.as_deref().and_then(service) {
+            counts[i] += 1;
+        }
+    }
+    if rows.next()?.is_some() {
+        return Err(Error::Value);
+    }
+    Ok(counts)
+}
 
 /// In the message transaction, after mentions, only on the new-message branch. Nobody active
 /// at that point can become eligible by going away while the queue drains.
-pub fn enqueue(tx: &Transaction, key: &Key, message: i64, looking: &[i64]) -> Result<usize> {
+pub fn enqueue(tx: &Transaction, key: &Key, message: i64, looking: &[i64]) -> Result<Notes> {
     lifecycle::gate(tx, key, false)?;
+    let observe = !looking.is_empty() && looking.len() <= DIAGNOSTIC_ROWS;
     let looking = serde_json::to_string(looking)?;
-    let from = format!(
-        "FROM ({NOTIFIED}) n JOIN push_subscriptions p ON p.user_id = n.id
-                        JOIN push_browsers b ON b.subscription_id = p.id
-                        WHERE NOT p.off AND p.user_id NOT IN (SELECT value FROM json_each(?2))"
+    // Count people without subscriptions during the mandatory audience count, not in another scan.
+    let sql = format!(
+        "SELECT count(b.id) FILTER (WHERE p.user_id NOT IN (SELECT value FROM json_each(?2))),
+                             count(*) FILTER (WHERE p.id IS NULL)
+        FROM ({NOTIFIED}) n LEFT JOIN push_subscriptions p INDEXED BY push_user ON p.user_id = n.id AND NOT p.off
+        LEFT JOIN push_browsers b ON b.subscription_id = p.id"
     );
-    let count: usize = tx.query_row(&format!("SELECT count(*) {from}"), params![message, looking], |r| r.get(0))?;
+    let (count, none): (usize, u32) = tx.query_row(&sql, params![message, looking], |r| Ok((r.get(0)?, r.get(1)?)))?;
+    let mut notes = Notes { no_subscription: none.into(), ..Default::default() };
+    if observe {
+        notes.looking = looking_counts(tx, message, &looking).unwrap_or_default();
+    }
     if count == 0 {
-        return Ok(0);
+        return Ok(notes);
     }
     let waiting: usize = tx.query_row("SELECT count(*) FROM push_queue", [], |r| r.get(0))?;
     let dropped = (waiting + count).saturating_sub(WAITING);
@@ -38,11 +86,15 @@ pub fn enqueue(tx: &Transaction, key: &Key, message: i64, looking: &[i64]) -> Re
     // As on native, keep the newest tail even when one message has more than WAITING browsers.
     let sql = format!(
         "INSERT INTO push_queue(message_id, browser)
-        SELECT ?1, browser FROM (SELECT p.user_id, p.id, b.id AS browser {from}
+        SELECT ?1, browser FROM (SELECT p.user_id, p.id, b.id AS browser
+          FROM ({NOTIFIED}) n JOIN push_subscriptions p ON p.user_id = n.id
+          JOIN push_browsers b ON b.subscription_id = p.id
+          WHERE NOT p.off AND p.user_id NOT IN (SELECT value FROM json_each(?2))
           ORDER BY p.user_id DESC, p.id DESC LIMIT ?3) ORDER BY user_id, id"
     );
     tx.execute(&sql, params![message, looking, WAITING as i64])?;
-    Ok(dropped)
+    notes.dropped = dropped;
+    Ok(notes)
 }
 
 /// A short-lived offer, not an authorization. No endpoint, message or browser key leaves with it.
@@ -61,8 +113,7 @@ const BROWSERS: &str = "FROM push_queue q JOIN push_browsers b ON b.id = q.brows
     JOIN push_subscriptions p ON p.id = b.subscription_id JOIN users u ON u.id = p.user_id";
 
 fn target(row: &Row) -> QueryResult<Target> {
-    let name = push_protocol::service_of(&row.text(5)?);
-    let service = SERVICES.iter().position(|s| Some(s.trim_start_matches('.')) == name);
+    let service = service(&row.text(5)?);
     Ok(Target {
         id: row.get(0)?,
         browser: row.get(1)?,
@@ -80,18 +131,22 @@ pub fn page(tx: &Transaction, key: &Key, after: i64) -> Result<Vec<Target>> {
 }
 
 /// A late 404 or 410 may only end this exact revision, in this generation.
-pub fn gone(tx: &Transaction, key: &Key, browser: i64) -> Result<()> {
+pub fn gone(tx: &Transaction, key: &Key, browser: i64) -> Result<bool> {
     lifecycle::gate(tx, key, false)?;
-    tx.execute(
+    Ok(tx.execute(
         "DELETE FROM push_subscriptions WHERE id = (SELECT subscription_id FROM push_browsers WHERE id = ?1)",
         [browser],
-    )?;
-    Ok(())
+    )? == 1)
+}
+
+pub enum Taken {
+    Post(Box<News>, [u8; 32]),
+    Skipped(&'static str),
 }
 
 /// Commit consumption before releasing a post. Interruption after this point can lose it,
 /// but neither a repeated alarm nor a lost RPC reply can send a second copy.
-pub fn take(tx: &Transaction, key: &Key, offer: &Target, signed_in: bool, looking: bool) -> Result<Option<News>> {
+pub fn take(tx: &Transaction, key: &Key, offer: &Target, signed_in: bool, looking: bool) -> Result<Option<Taken>> {
     lifecycle::gate(tx, key, false)?;
     let sql = format!("{TARGET}, q.message_id, p.p256dh, p.auth {BROWSERS} WHERE q.id = ?1");
     let current = tx
@@ -117,12 +172,72 @@ pub fn take(tx: &Transaction, key: &Key, offer: &Target, signed_in: bool, lookin
     };
     if !signed_in {
         gone(tx, key, offer.browser)?;
-        return Ok(None);
+        return Ok(Some(Taken::Skipped("signed_out")));
     }
     if looking {
-        return Ok(None);
+        return Ok(Some(Taken::Skipped("looking")));
     }
-    push_protocol::news(tx, message, browser)
+    Ok(Some(match push_protocol::news(tx, message, browser)? {
+        Some(news) => Taken::Post(Box::new(news), secrets::hash(&subscription.endpoint)),
+        None => Taken::Skipped("deleted"),
+    }))
+}
+
+/// A zero skips this service. Otherwise stop as soon as enough distinct browsers
+/// disprove “all failed”. Never send one workspace the hashes from another.
+pub type Needed = [usize; SERVICES.len()];
+pub type Browsers = [BTreeSet<[u8; 32]>; SERVICES.len()];
+
+pub fn browsers(tx: &Transaction, key: &Key, needed: Needed) -> Result<Browsers> {
+    lifecycle::gate(tx, key, false)?;
+    let mut seen = Browsers::default();
+    if needed.iter().any(|&n| n > 3) {
+        return Err(Error::Value);
+    }
+    scan_browsers(tx, |i, endpoint| {
+        if seen[i].len() < needed[i] {
+            seen[i].insert(secrets::hash(endpoint));
+        }
+        seen.iter().zip(needed).all(|(ids, limit)| ids.len() >= limit)
+    })?;
+    Ok(seen)
+}
+
+pub type Down = [bool; SERVICES.len()];
+
+/// The admin poll needs only one match. An incomplete scan cannot give an all-clear.
+pub fn affected(tx: &Transaction, down: Down) -> Result<bool> {
+    if !down.contains(&true) {
+        return Ok(false);
+    }
+    scan_browsers(tx, |i, _| down[i])
+}
+
+fn scan_browsers(tx: &Transaction, mut stop: impl FnMut(usize, &str) -> bool) -> Result<bool> {
+    // Off subscriptions count towards the read budget too. Read one extra id to
+    // distinguish an exact fit from a partial census, which proves nothing.
+    let mut statement = tx.prepare_cached(
+        "SELECT id, CASE WHEN NOT off THEN endpoint END FROM push_subscriptions WHERE id > ?1 ORDER BY id LIMIT ?2",
+    )?;
+    let mut after = 0i64;
+    for page in 0..=DIAGNOSTIC_ROWS / PAGE {
+        let sentinel = page * PAGE == DIAGNOSTIC_ROWS;
+        let mut rows = statement.query([after, if sentinel { 1 } else { PAGE as i64 }])?;
+        for _ in 0..PAGE {
+            let Some(row) = rows.next()? else { return Ok(false) };
+            if sentinel {
+                return Err(Error::Value);
+            }
+            after = row.get(0)?;
+            let Some(endpoint) = row.optional_text(1)? else { continue };
+            if let Some(i) = service(&endpoint)
+                && stop(i, &endpoint)
+            {
+                return Ok(true);
+            }
+        }
+    }
+    Err(Error::Value)
 }
 
 // Server database below. Only the serialized Server turn moves a wake or admits a batch.
