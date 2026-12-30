@@ -44,7 +44,7 @@ Bucket refill uses the exact stored time. Only collection of a bucket that is no
 `server.set_log` is not ready for public use. Two gaps with the [contract](../design/contract.md) need investigation before activation:
 
 - Native can log more on a full disk after checking the admin again, even if it cannot record the action. The Worker cannot reliably distinguish a full store from other failures or keep a change in process memory across eviction. Never guess from exception text. For now, refuse the change if the Server cannot commit it and its action together.
-- Requests that end before a Server reply (including wrong methods, oversized input and an unavailable object) use the entry Worker’s configured levels. A returned override can only add to those levels. Check the cost and availability of covering these early outcomes before activation.
+- Requests that end before a Server reply (including wrong methods and an unavailable object) use the entry Worker’s configured levels. A returned override can only add to those levels. Check the cost and availability of covering these early outcomes before activation.
 
 Only the Server’s trusted version metadata (`VERSION.id`) identifies the run. Entry Workers from either side of a rollout may call the same Server. Never take a deployment id from them or from a browser. Reopening on the same version keeps the override and recent problems. A committed change of Server version, including a rollback, starts fresh. A failed check uses the configured levels and retries; a deployment never observed in durable storage cannot mark a restart. Missing metadata disables temporary logging. Do not publish counts from an unverified run.
 

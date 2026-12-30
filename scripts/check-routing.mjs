@@ -598,7 +598,8 @@ async function coldRetry(call, harbour, first) {
   assert.equal(await harbour.writes(), writes + 2);
   assert.equal(await harbour.wake(), null);
   await harbour.watchAlarms(false);
-  await call('harbour/channel.show', general);
+  // The reader passed admission even when the channel lookup itself fails.
+  await call('harbour/channel.show', { channel: 'missing' }, admin, 404);
   assert.equal(await harbour.wake(), first + 600_000);
   assert.equal(await harbour.writes(), writes + 3);
 }

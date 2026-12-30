@@ -267,7 +267,8 @@ impl Database {
                         let _ = db.write(|tx, _| store::use_token(tx, id, now, before), |_| {});
                     }
                 }
-                Ok((answer.is_ok(), json(answer)?))
+                // Admission succeeded even if the handler could not find a channel.
+                authorized(answer)
             }
             Command::VerifyPurge | Command::Forget => {
                 db.write(|tx, _| lifecycle::seal(tx, &key), |_| {})?;
