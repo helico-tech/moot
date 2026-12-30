@@ -30,6 +30,11 @@ const handles = async (team, id) => JSON.parse(await team.handles(id));
 
 async function accounts(server, call, team) {
   const token = grant => ({ authorization: `Bearer moot_server_not-a-real-token-${grant}` });
+  // The token works at admission, then expires while account.show waits for a workspace.
+  await server.faultAt('expire server token');
+  await call('account.show', {}, token('idle'));
+  await server.faultAt(null);
+  await call('account.show', {}, token('idle'), 401);
   for (const op of ['account.list', 'account.update']) {
     await call(op, {}, {}, 401);
     await call(op, {}, { ...admin, ...workspaceToken }, 401);

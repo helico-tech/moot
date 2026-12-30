@@ -22,6 +22,7 @@ export class CheckServer extends Server {
       }
       if (this.fault === `before ${op}`) throw new Error('Interrupted');
       const reply = await send(id, message);
+      if (this.fault === 'expire server token' && op === 'Mine') this.ageUnusedToken(6);
       if (this.fault === `after ${op}`) throw new Error('Lost reply');
       return reply;
     };
@@ -48,7 +49,8 @@ export class CheckServer extends Server {
         id, await hash(`not-a-real-session-${name}`), now, now, now);
     }
     for (const [id, suffix, may, until] of [[11, '', 'read'], [11, '-write', 'write'],
-      [11, '-manage', 'manage', now + day], [11, '-expired', 'manage', now], [12, '-member', 'manage', now + day]]) {
+      [11, '-manage', 'manage', now + day], [11, '-expired', 'manage', now], [12, '-member', 'manage', now + day],
+      [11, '-idle', 'read']]) {
       sql.exec(`INSERT INTO tokens (account_id, hash, name, may, manage_until, created_at) VALUES (?, ?, 'check', ?, ?, ?)`,
         id, await hash(`moot_server_not-a-real-token${suffix}`), may, until ?? null, now);
     }
