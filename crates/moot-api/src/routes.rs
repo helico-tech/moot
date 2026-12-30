@@ -246,7 +246,7 @@ pub static ROUTES: &[Route] = &[
         method: "get",
         path: "/healthz/full",
         summary: "See whether the server can write to disk",
-        details: "For monitoring, not for deciding when to restart. The server checks once a minute.",
+        details: "For monitoring, not for deciding when to restart. The binary checks once a minute. The Cloudflare Worker checks on demand and keeps the result for up to a minute.",
         who: Who::Anyone,
         right: None,
         limit: None,

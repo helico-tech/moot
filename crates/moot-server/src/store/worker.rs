@@ -409,11 +409,25 @@ pub fn empty(exec: &Function) -> Result<bool> {
     Ok(tx.query_row(sql, [], |r| r.get(0))?)
 }
 
-fn migrate(tx: &Transaction, kind: Kind, compatible: &mut bool) -> Result<()> {
-    let name = match kind {
+fn schema_kind(kind: Kind) -> &'static str {
+    match kind {
         Kind::Server => "server",
         Kind::Workspace => "workspace",
-    };
+    }
+}
+
+/// Exercise the live writer without changing the stamp. A missing or replaced row is not a success.
+pub fn probe_write(tx: &Transaction) -> Result<()> {
+    let kind = tx.writable.ok_or(Error::WrongSchema)?;
+    let sql = "UPDATE moot_schema SET version = version WHERE singleton = 1 AND kind = ?1 AND version = ?2";
+    if tx.execute(sql, params![schema_kind(kind), kind.migrations().len() as i64])? != 1 {
+        return Err(Error::WrongSchema);
+    }
+    Ok(())
+}
+
+fn migrate(tx: &Transaction, kind: Kind, compatible: &mut bool) -> Result<()> {
+    let name = schema_kind(kind);
     let files = kind.migrations();
     let stamped: bool =
         tx.query_row("SELECT EXISTS (SELECT 1 FROM sqlite_schema WHERE name = 'moot_schema')", [], |r| r.get(0))?;

@@ -313,6 +313,12 @@ At 20 in ten minutes, `auth.guessing` may show the grouped address, as may the f
 
 Keep only digests for grouping. They are still identifying data. Never print them. Problems and delayed lines omit the address and keep the last `tries` or `limit`. Keep up to 1,000 guessing windows from the first wrong key. At capacity, leave new addresses out rather than pooling them. Neither warning uses the shared `others` count when out of room. The diagnostic clock survives eviction and counts only forward intervals. The alarm expires up to 32 windows at a time by index. Changing the Server run clears them with the holds. A failed observation cannot change admission or the response.
 
+## Health checks
+
+`GET` and `HEAD` on `/healthz` need no storage. For `/healthz/full`, Server keeps the last result, even a failure, in memory for up to one minute. Eviction loses it. Only a request starts a check. No alarm polls for health.
+
+Under the Server gate, write the current version back to the matching `moot_schema` row on Server and in each open Workspace. Require one affected row and a matching workspace identity and generation. Use the same bounded directory as `server.check`, skipping closed workspaces. An incomplete directory, a failed write or a check that takes longer than two seconds in total gives `503 not well`. This checks SQL writes, not free space or R2. The [local check](../../scripts/check-worker-health.mjs) uses SQLite triggers to count committed updates and to refuse writes. It does not simulate a hosted quota.
+
 ## Server check
 
 `server.check` uses the shared report text, the Server’s recorded start time, its effective log levels and the names of supplied bindings, never their values. The Worker has no local log, backups, upgrade copies or separate write-ahead log. Free space is unknown. Server counts live readers, not a value supplied by a request. It does not probe writes. The private sender counts actual service replies, failed attempts, confirmed removals and resting destinations. Webhook totals count verified incoming outcomes and current outgoing receipts. Both follow the Server run across eviction. A stale delivery receipt cannot update a later run. A diagnostic failure cannot repeat a post. The check reports current webhook failures, traffic and waiting events. It does not infer a service outage from a failed push or estimate skips before a recipient is selected.

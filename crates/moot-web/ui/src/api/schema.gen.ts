@@ -2511,7 +2511,7 @@ export interface paths {
         };
         /**
          * See whether the server can write to disk
-         * @description For monitoring, not for deciding when to restart. The server checks once a minute.
+         * @description For monitoring, not for deciding when to restart. The binary checks once a minute. The Cloudflare Worker checks on demand and keeps the result for up to a minute.
          */
         get: {
             parameters: {

@@ -190,6 +190,7 @@ pub enum Command {
         touch: bool,
     },
     Probe,
+    Health,
     CheckDatabase {
         run: Option<i64>,
         closed: bool,
@@ -676,6 +677,16 @@ impl Database {
                 }
                 // Discovery gets only a boolean. Only a failed write needs a member for its warning.
                 json(caller.filter(|caller| self.touch_token(caller, now)).map(|caller| caller.id))
+            }
+            Command::Health => {
+                db.write(
+                    |tx, _| {
+                        lifecycle::gate(tx, &key, false)?;
+                        store::probe_write(tx)
+                    },
+                    |_| {},
+                )?;
+                json(key)
             }
             Command::CheckDatabase { closed, run } => {
                 let size = crate::database_size(turn.measure.as_ref().ok_or_else(unavailable)?)?;

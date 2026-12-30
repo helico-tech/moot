@@ -1576,7 +1576,9 @@ server cannot record the action. On Cloudflare the change and action must both b
 Server reply use the configured logging level. Events: none.
 
 **Health checks** — Anyone can ask. `GET /healthz` answers `200 ok`. `GET /healthz/full` answers `200 ok` or `503 not well` when
-the disk is full or a database cannot be written. It uses the last check, made once a minute. Do not use it to decide when to restart.
+the disk is full or a database cannot be written. The binary checks once a minute. On Cloudflare the [Worker](../references/worker.md#health-checks)
+checks the Server and open workspace databases on demand, not R2. It keeps either result for up to a minute and answers `503` if it
+cannot verify the writes. Do not use it to decide when to restart.
 
 **`client.report`** · Step of `/` — In: `kind`, `page` (route pattern), `error` (name), `version` (`this` or `older`), optional
 `build` (entry script), `location` (file:line:column) and, for an unreadable answer, its `request` number. Out: `{}`. Who: account with a session.
