@@ -129,15 +129,27 @@ impl Server {
         serde_json::from_str::<Result<T>>(&reply).map_err(|_| unavailable())?
     }
 
-    fn identify(&self, request: &Request, now: Time) -> Result<Asks> {
+    /// A generation mismatch has the same answer whether the directory or the workspace
+    /// first notices it. A bearer must not learn whether the workspace still exists.
+    fn changed_workspace(asks: &Asks, keyed: bool) -> ApiError {
+        if keyed {
+            moot_server::addresses::ended()
+        } else if asks.account.is_some() {
+            identity::no_workspace()
+        } else {
+            identity::sign_in_first()
+        }
+    }
+
+    fn identify(db: &Store, request: &Request, now: Time) -> Result<Asks> {
         let account = if let Some(token) = request.bearer() {
             if request.workspace.is_some() {
                 return Ok(Asks::default());
             }
             let page = format!("{}{}", request.site, identity::ACCOUNT_TOKENS);
-            self.db.read(|tx| store::account_of_token(tx, Some(page.into()), &secrets::hash(token), now))?
+            db.read(|tx| store::account_of_token(tx, Some(page.into()), &secrets::hash(token), now))?
         } else if let Some(value) = request.session()? {
-            self.db.read(|tx| store::session(tx, &secrets::hash(value), now))?
+            db.read(|tx| store::session(tx, &secrets::hash(value), now))?
         } else {
             None
         };
@@ -350,7 +362,7 @@ impl Server {
                 Asks { account: Some(me), caller: None }
             }
             Some(Login::Bearer(_)) => Asks::default(),
-            None => self.identify(&request, now)?,
+            None => Self::identify(&self.db, &request, now)?,
         };
         if let Some(address) = &request.workspace {
             let principal = if let Some(me) = &asks.account {
@@ -361,18 +373,13 @@ impl Server {
                 Principal::Bearer(secrets::hash(request.bearer().ok_or_else(identity::sign_in_first)?))
             };
             let key = self.db.read(|tx| lifecycle::route(tx, &address.to_lowercase()))?.unwrap_or_else(Key::nowhere);
-            if grant.as_ref().is_some_and(|g| g.key != key) {
-                return Err(moot_server::addresses::ended());
-            }
             // Never forward the original credentials or body to a replacement workspace.
             let (staged, dispatched) = publication.unzip();
-            if staged.as_ref().is_some_and(|file| file.plan.key != key)
+            if grant.as_ref().is_some_and(|g| g.key != key)
+                || staged.as_ref().is_some_and(|file| file.plan.key != key)
                 || request.checked_workspace.as_ref().is_some_and(|checked| checked != &key)
             {
-                return Err(match principal {
-                    Principal::Session { .. } => identity::no_workspace(),
-                    Principal::Bearer(_) => identity::sign_in_first(),
-                });
+                return Err(Self::changed_workspace(&asks, grant.is_some()));
             }
             let initial = request.checked_workspace.is_none() && staged.is_none();
             let touch = initial && request.bytes.is_none() && grant.is_none();

@@ -1,15 +1,34 @@
 //! A raw transfer lives in Server memory from admission until publication or refusal.
-use super::{Grant, Request, Result, Server, json, response, unavailable};
+use super::{Database, Grant, Request, Result, Server, json, response, unavailable};
 use crate::workspace::{Owner, Prepared, Staged, Stream, UploadPlan};
 use js_sys::{Array, futures as wasm_bindgen_futures};
 use moot_api::ErrorCode;
-use moot_server::{Clock, addresses::Addresses, download, input, secrets, upload};
+use moot_server::{Clock, addresses::Addresses, download, identity, input, secrets, store::Store, upload};
 use serde::Deserialize;
 use serde_json::Value;
 use std::rc::Rc;
 use wasm_bindgen::prelude::*;
 
 type Reply = std::result::Result<JsValue, JsValue>;
+
+/// Recheck the session locally, without forwarding credentials to a replacement workspace.
+fn stage_refused(db: &Store, request: &Request, keyed: bool) -> Reply {
+    let asks = if keyed {
+        identity::Asks::default()
+    } else {
+        Server::identify(db, request, Clock.now()).map_err(|_| JsValue::UNDEFINED)?
+    };
+    let error = Server::changed_workspace(&asks, keyed);
+    response(Err(identity::way_in(error, Some(request.site.clone()), request.workspace.as_deref())))
+}
+
+#[wasm_bindgen]
+impl Database {
+    pub fn inline_stage_refused(&self, message: &str) -> Reply {
+        let request: Request = serde_json::from_str(message).map_err(|_| JsValue::UNDEFINED)?;
+        stage_refused(&self.0, &request, false)
+    }
+}
 
 pub(super) async fn prepare(server: &Server, request: Request, addresses: Rc<Addresses<Grant>>) -> Reply {
     let login = request.login();
@@ -125,6 +144,14 @@ impl Incoming {
             return response(Err(upload::too_big(&coming.name, limit)));
         }
         Ok(Array::of2(&self.length.map_or(JsValue::NULL, |n| JsValue::from(n as u32)), &(limit as u32).into()).into())
+    }
+
+    /// Only a definite lifecycle refusal can end a claim before the write starts.
+    pub fn stage_refused(&mut self) -> Reply {
+        if let Some(claim) = &mut self.claim {
+            claim.used = true;
+        }
+        stage_refused(&self.server.db, &self.request, self.grant.is_some())
     }
 
     pub fn failure(&self, cause: &str) -> Reply {

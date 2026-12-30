@@ -2,7 +2,7 @@
 import { DurableObject } from 'cloudflare:workers';
 import { MemoryLease } from './memory.mjs';
 import {
-  discardFresh, downloadInline, downloadStream, present, removeUploads, shareable, stageInline, upload, withUploadBuffers,
+  StageRefused, discardFresh, downloadInline, downloadStream, present, removeUploads, shareable, stageInline, upload, withUploadBuffers,
 } from './r2.mjs';
 import { empty as isEmpty, open } from './storage.mjs';
 import { download_refusal, initSync, missing_download, upload_refusal } from './moot_cloudflare.js';
@@ -265,7 +265,12 @@ export class Server extends DurableObject {
     const transfer = withUploadBuffers(2 * (message.length + 2 * first[1].length), async () => {
       const [plan, content] = JSON.parse(first[1]);
       return withUploadSlot(this.#uploads, plan, async () => {
-        const file = await stageInline(this.env.FILES, plan.key, plan.checked, content, plan.digest, this.#stage(plan.key));
+        let file;
+        try { file = await stageInline(this.env.FILES, plan.key, plan.checked, content, plan.digest, this.#stage(plan.key)); }
+        catch (error) {
+          if (error instanceof StageRefused) return turn(this.ctx, () => this.db.inline_stage_refused(message));
+          throw error;
+        }
         const staged = JSON.stringify({ plan, ...file });
         // Re-run the unchanged request, including auth, routing, membership and token rights.
         const result = await turn(this.ctx, () => this.db.request(message, this.send, staged));
@@ -281,7 +286,9 @@ export class Server extends DurableObject {
   #stage(key) {
     return async (name, digest) => {
       const message = JSON.stringify([key, { Stage: { name, digest } }]);
-      const intent = JSON.parse(await this.send(String(key.id), message)).Ok;
+      const { Ok: intent, Err: refusal } = JSON.parse(await this.send(String(key.id), message));
+      // Only the workspace gate returns not_found. A missing or lost reply is not a refusal.
+      if (refusal?.code === 'not_found') throw new StageRefused();
       if (!Number.isSafeInteger(intent) || intent < 1) throw new Error('Upload unavailable');
       return intent;
     };
@@ -299,7 +306,10 @@ export class Server extends DurableObject {
     const bucket = this.env.FILES;
     let file;
     try { file = await upload(bucket, key, body, ...headers, this.#stage(key)); }
-    catch (error) { return incoming.failure(error.message); }
+    catch (error) {
+      if (error instanceof StageRefused) return turn(this.ctx, () => incoming.stage_refused());
+      return incoming.failure(error.message);
+    }
     let discard = true;
     try {
       const metadata = JSON.stringify({ ...file, head: [...file.head] });

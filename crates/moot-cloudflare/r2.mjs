@@ -6,6 +6,7 @@ function path({ id, stamp }, name) {
 }
 
 class UploadError extends Error {}
+export class StageRefused extends UploadError {}
 
 async function piece(reader) {
   for (;;) {

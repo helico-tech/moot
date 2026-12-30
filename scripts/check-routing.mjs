@@ -981,6 +981,57 @@ export async function uploadCleanup(run) {
     console.log('PASS: staging before R2, restart, lost publication and storage replies, two-pass removal, earliest alarm and concurrent reupload');
 
     const bytes = Buffer.alloc(5 * 1024 * 1024 + 1, 97);
+    await ws.seedWriter();
+    const writer = { authorization: 'Bearer moot_not-a-real-writer' };
+    for (const restore of [true, false]) {
+      for (const [headers, status, code] of [[{}, 410, 'gone'], [admin, 404, 'not_found'], [writer, 401, 'unauthorized']]) {
+        const keyed = status === 410;
+        const url = keyed ? (await call('harbour/file.upload', { name: 'parts' })).upload_url : files + '?name=parts';
+        if (keyed) {
+          await server.faultAt('before Stage');
+          await post(mf, url, 'retryable', {}, 503);
+          await server.faultAt(null);
+          assert.ok((await server.fileMemory()).until);
+        }
+        const refused = await held(server, 'hold part', () => post(mf, url, bytes, headers, status), async () => {
+          assert.equal((await server.remove('harbour'))[0], 200);
+          if (restore) await call('workspace.restore', { address: 'harbour' });
+        });
+        assert.equal(refused.error.code, code);
+        if (status === 401) assert.equal(refused.error.open_url, site + '/harbour/settings/tokens');
+        if (!restore) await call('workspace.restore', { address: 'harbour' });
+        if (keyed) {
+          assert.equal((await server.fileMemory()).until, 0);
+          await post(mf, url, 'old', {}, 410);
+        }
+        assert.deepEqual(await state(), empty);
+        assert.deepEqual(await keys(), []);
+        assert.equal(await ws.wake(), null);
+      }
+    }
+    // A concurrent session revocation still takes precedence over a direct 404.
+    await server.temporarySession();
+    const expired = await held(server, 'hold part', () => post(mf, files + '?name=old', bytes, session('temporary'), 401), async () => {
+      await server.renewTemporary();
+      assert.equal((await server.remove('harbour'))[0], 200);
+    });
+    assert.equal(expired.error.open_url, site + '/harbour/settings/tokens');
+    await server.closeTemporary();
+    await call('workspace.restore', { address: 'harbour' });
+    // Inline repair reaches Stage after a confirmed miss, not during the initial admission.
+    await upload('repair');
+    await bucket.delete(await keys());
+    for (const [headers, status] of [[admin, 404], [writer, 401]]) {
+      await held(server, 'hold get', () => call('harbour/file.upload', input('repair'), headers, status), async () => {
+        assert.equal((await server.remove('harbour'))[0], 200);
+        await call('workspace.restore', { address: 'harbour' });
+      });
+      assert.deepEqual(await state(), { ...empty, files: 1, loose: 1, live: 1 });
+      assert.deepEqual(await keys(), []);
+    }
+    await ws.sweep(Date.now() + day);
+    assert.deepEqual(await state(), empty);
+    console.log('PASS: close or restore during multipart input or inline repair ends keys and preserves session and bearer refusals');
     const body = await call('harbour/file.upload', { name: 'parts' });
     await held(server, 'hold part', () => post(mf, body.upload_url, bytes, {}, 503), async () => {
       await ws.sweep(body.expires_at + day); // still taking parts: no publication deadline yet
