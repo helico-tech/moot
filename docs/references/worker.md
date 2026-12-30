@@ -223,6 +223,19 @@ The [reconnect check](../../scripts/check-reconnect.mjs) opens two Chromium tabs
 
 The [browser proof](../../proof/cloudflare/README.md) is a separate experiment. It does not establish that the full dispatcher or the WebAuthn verifier builds for production.
 
+### Workspace switcher
+
+Run the [polling check](../../scripts/measure-polling.mjs) separately after the local build above. It uses full Chromium, not the headless shell, so changing tabs really hides a page. No clock or visibility overrides.
+
+```sh
+cp scripts/measure-polling.mjs target/check-worker/
+(cd target/check-worker && unset MINIFLARE_WORKERD_PATH && node measure-polling.mjs)
+```
+
+In one 61-second run after startup (Chromium 161, Worker `1a7c07d3`), both tabs were in Harbour. The visible tab made one `account.show` request and the hidden one made none. Server received it once. Each Workspace received one `Mine` call. Separately, Server ran ten alarms. Eight produced a JSON heartbeat, with eight `Listen` calls to Harbour. One Workspace alarm ran. The fixture counted four new Server instances and five new Workspace instances during the same minute. These are local constructor and method calls, not billed wakes. Alarms can share work and their timing varies.
+
+Outside that minute, each menu opening and each return to a tab fetched `account.show` once. The unread mark and one mention for Other agreed with fresh `account.show` and Other’s `client.boot`. Reading there cleared both. Returning to the hidden tab also picked up a new unread message and later its read mark.
+
 ### Hibernating WebSockets
 
 Run the [transport check](../../scripts/check-hibernation.mjs) separately with the same cached packages. It needs no Wasm build.

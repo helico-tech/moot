@@ -15,7 +15,7 @@ const chat = '/harbour/c/1', api = '/harbour/api/v1/', session = '__Host-moot_se
 const value = who => `not-a-real-session-${who}`;
 
 // Trust Miniflare's local certificate up front instead of failing and retrying every TLS handshake.
-async function certificatePin(port) {
+export async function certificatePin(port) {
   const local = connect({ host: '127.0.0.1', port: Number(port), rejectUnauthorized: false });
   try {
     await once(local, 'secureConnect', { signal: AbortSignal.timeout(5_000) });
