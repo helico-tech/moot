@@ -132,8 +132,11 @@ if ! grep -qxF "$tag" <<< "$tags"; then
   # ---- 5. Commit and push
   grep -qxF "version: $version" "$chart" && grep -qxF "appVersion: \"$version\"" "$chart" || stop "$chart must match $version"
   step "pushing the commit"
-  git add -A
-  git diff --cached --quiet || git commit --quiet -m "Release $version"
+  # A retry changes the panel timestamp. That alone must not replace the tested commit.
+  if ! clean; then
+    git add -A
+    git commit --quiet -m "Release $version"
+  fi
   trap - EXIT
   git push --quiet origin main
 
@@ -141,16 +144,25 @@ if ! grep -qxF "$tag" <<< "$tags"; then
   step "waiting for CI"
   wait_for ci.yml "$(git rev-parse HEAD)" || stop "ci.yml did not pass on this commit"
 
-  # ---- 7. Tag. One that is only here is from a run whose push failed
+  # ---- 7. The hosted check must identify this exact candidate, not an earlier build.
+  candidate="$(git rev-parse HEAD)"
+  evidence="target/cloudflare/candidate-$tag"
+  [ -s "$evidence" ] && [ "$(<"$evidence")" = "hosted $candidate" ] ||
+    stop "verify the hosted candidate $candidate and record it in $evidence (release.md, Cloudflare distribution)"
   step "pushing the tag"
-  git tag --force --annotate "$tag" -m "moot $version"
+  if git show-ref --verify --quiet "refs/tags/$tag"; then
+    [ "$(git cat-file -t "refs/tags/$tag")" = tag ] && [ "$(git rev-parse "refs/tags/$tag^{commit}")" = "$candidate" ] ||
+      stop "local tag $tag is not an annotated tag on the candidate"
+  else
+    git tag --annotate "$tag" -m "moot $version"
+  fi
   git push --quiet origin "refs/tags/$tag"
 fi
-git fetch --quiet --tags --force origin
-commit="$(git rev-parse "$tag^{commit}")"
+git fetch --quiet --tags origin
+commit="$(git rev-parse "refs/tags/$tag^{commit}")"
 
 # ---- 8. Wait for the image, chart and GitHub release
-step "waiting for the image, the chart, the programs and the GitHub release"
+step "waiting for the image, the chart, the programs, the Worker and the GitHub release"
 wait_for release.yml "$commit" || stop "release.yml did not pass on $tag"
 
 # ---- 9. Update the tap
@@ -210,7 +222,16 @@ if [ -d site ] && { [ -z "$previous" ] || ! git diff --quiet "$previous" "$tag" 
   curl -fsS --retry 5 --retry-all-errors -o /dev/null https://moot.helico.app/
 fi
 
-# ---- 14. Record it
+# ---- 14. Record only what the released button actually installed.
+step "checking the published Worker"
+[ -s "target/cloudflare/verified-$tag" ] || stop "check the released button and server.info (release.md, Cloudflare distribution)"
+(
+  downloads="$(mktemp -d)"
+  trap 'rm -rf "$downloads"' EXIT
+  gh release download "$tag" --repo helico-tech/moot --dir "$downloads" --pattern SHA256SUMS --pattern "moot-$version-cloudflare.tar.gz"
+  tree="$(gh api repos/helico-tech/moot-cloudflare/commits/main --jq .commit.tree.sha)"
+  node scripts/distribute-cloudflare.mjs released "$downloads" "$tag" "$tree"
+)
 step "recording it"
 node scripts/progress.mjs release "$milestone" "$tag" brew
 node scripts/progress.mjs now ""
