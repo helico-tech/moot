@@ -985,7 +985,12 @@ impl Server {
                 self.db.charge_address(AddressLimit::Anonymous, from, now)?;
             } else if request.stream.is_none() && request.bytes.is_none() {
                 // One ordinary session across workspaces. Raw uploads charge the uploader instead.
-                self.db.charge(&asks, op.limit, now)?;
+                if let Err(error) = self.db.charge(&asks, op.limit, now) {
+                    if request.mcp && op.scope == Scope::Server {
+                        self.touch_server(&asks, request).await;
+                    }
+                    return Err(error.into());
+                }
             }
         }
         if let Some(address) = &request.workspace

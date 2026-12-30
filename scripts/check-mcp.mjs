@@ -284,6 +284,19 @@ export async function admission(mf, exact, wire) {
   await send('', serverRead, list);
   await server.setPeer('2001:db8::1');
   console.log('PASS: independent MCP wrong-site, wrong-token and anonymous debt on a trusted address group');
+  // Workspace creation shares an account allowance across distinct server tokens.
+  const operator = { authorization: 'Bearer moot_server_not-a-real-manager' };
+  for (let i = 0; i < 10; i++) {
+    const { result } = await send('', serverManage, invoke('workspace_create'));
+    if (result.structuredContent.error.code === 'rate_limited') break;
+    assert.equal(result.structuredContent.error.code, 'invalid');
+  }
+  await send('', operator, list);
+  assert.equal(await server.usedToken('operator'), null, 'discovery does not count as token use');
+  await tool('', operator, 'workspace_create', { name: 'No room', address: 'full' }, 'rate_limited');
+  assert.ok(await server.usedToken('operator'), 'a rate-limited resolved server tool still uses its token');
+  assert.equal(await server.info('full'), undefined);
+  console.log('PASS: a rate-limited MCP server tool notes first token use without creating a workspace');
   await server.remove('harbour');
   await send('harbour', manage, list, 401);
   assert.equal(await server.lastLookup(), '0:McpBearer');
