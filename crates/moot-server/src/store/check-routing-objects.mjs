@@ -23,6 +23,11 @@ export class CheckServer extends Server {
       this.lookup = `${id}:${op}`;
       if (this.fault === `before ${op}`) throw new Error('Interrupted');
       const reply = await send(id, message);
+      if (op === 'Call') {
+        this.calls++;
+        if (this.clock) Date.now = () => this.clock[2];
+        if (this.fault === 'stale timing') this.ctx.storage.sql.exec('UPDATE temporary_log SET generation = generation + 1');
+      }
       if (op === 'Call' && this.hopClock != null) {
         this.completed = true;
         const finish = Date.now() + this.hopClock;
@@ -132,6 +137,12 @@ export class CheckServer extends Server {
             (fault === 'log read' && statement.includes('SELECT version, generation, started_at FROM temporary_log'))) {
           throw Error('not-a-real-secret');
         }
+        if (statement.includes('INSERT OR REPLACE INTO workspace_timings')) {
+          server.timingWrites++;
+          changed = true;
+          if (fault === 'timing write') throw Error('not-a-real-secret');
+        }
+        if (fault === 'timing read' && statement.includes('FROM workspace_timings')) throw Error('not-a-real-secret');
         if (statement.includes('INSERT INTO actions')) changed = true;
         if (statement.includes('diagnostic_')) {
           changed = true;
@@ -173,6 +184,14 @@ export class CheckServer extends Server {
     return [sql.exec('SELECT last_used_at FROM sessions WHERE account_id = 11').one().last_used_at,
       sql.exec("SELECT last_used_at FROM tokens WHERE may = 'manage'").one().last_used_at];
   }
+  calls = 0;
+  timingWrites = 0;
+  timingClock(received, admitted, finished) { this.clock = [received, admitted, finished]; }
+  timingState() {
+    const slots = this.ctx.storage.sql.exec('SELECT * FROM workspace_timings ORDER BY workspace_id, slot').toArray();
+    return JSON.stringify({ slots, calls: this.calls, writes: this.timingWrites });
+  }
+  corruptTiming(op) { this.ctx.storage.sql.exec('UPDATE workspace_timings SET op = ?', op); }
   healthMode(upload) { this.health = { upload }; }
   healthState() { return JSON.stringify(this.health); }
   databaseSize() { return this.ctx.storage.sql.databaseSize; }
@@ -233,12 +252,15 @@ export class CheckServer extends Server {
   }
   request(message, number, cli) {
     if (!this.reportLevel && !this.health) return super.request(message);
+    const received = this.clock?.[0] ?? Date.now();
     return this.ctx.blockConcurrencyWhile(async () => {
+      const admitted = this.clock?.[1] ?? Date.now();
       await this.arm();
       const original = Date.now;
       let timer;
       try {
         let send = this.send, measure;
+        if (this.clock && JSON.parse(message).op === 'server.check') Date.now = () => admitted;
         if (this.health && JSON.parse(message).op === 'server.check') {
           this.health = { upload: this.health.upload, visited: [], measured: 0 };
           measure = () => {
@@ -256,7 +278,9 @@ export class CheckServer extends Server {
             return Promise.race([this.checkDatabase(id, message), deadline]);
           };
         }
-        const metadata = JSON.stringify({ number, cli: !!cli, http: !!this.http });
+        const admission = this.health && Number.isSafeInteger(received) && Number.isSafeInteger(admitted)
+          ? [received, admitted] : undefined;
+        const metadata = JSON.stringify({ number, cli: !!cli, http: !!this.http, admission });
         return await this.db.check_report(message, send, metadata, this.logEnv(), record => {
           if (this.fault === 'individual sink') throw Error('not-a-real-secret');
           if (measure) this.health.sample = JSON.parse(record);
@@ -264,7 +288,8 @@ export class CheckServer extends Server {
         }, measure);
       } finally {
         clearTimeout(timer);
-        if (this.completed) Date.now = original;
+        if (this.completed || this.clock) Date.now = original;
+        this.clock = null;
         this.completed = false;
         this.hopClock = null;
       }
@@ -382,7 +407,15 @@ export class CheckWorkspace extends Workspace {
   // Inject faults at the actual alarm write, including the fallback after a failed deadline write.
   alarmWrites = 0;
   watchAlarms(fail, jump = 0) { this.watch = { fail, jump }; }
+  timingClock(received, admitted) { this.admission = [received, admitted]; }
   async receive(message) {
+    if (this.admission) {
+      // Only replace the two calls at JS receipt and entry to the turn, not the admission clock.
+      const original = Date.now;
+      Date.now = () => this.admission.shift() ?? original();
+      try { return await super.receive(message); }
+      finally { this.admission = null; Date.now = original; }
+    }
     if (!this.watch) return super.receive(message);
     const storage = this.ctx.storage;
     const original = Date.now, setAlarm = storage.setAlarm;

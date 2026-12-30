@@ -101,12 +101,13 @@ impl Database {
         push: Option<Vec<u8>>,
         prearm: Function,
         measure: Option<Function>,
+        waited_ms: Option<f64>,
     ) -> Promise {
         let db = Database(self.0.clone());
         let message = serde_json::from_str(message);
         future_to_promise(async move {
             let result = match message {
-                Ok((key, command)) => db.apply(key, command, push, prearm, measure).await,
+                Ok((key, command)) => db.apply(key, command, push, prearm, measure, waited_ms).await,
                 Err(_) => Err(unavailable()),
             };
             // Admission is not implied by an RPC success: a membership lookup may return None.
@@ -129,6 +130,7 @@ impl Database {
         push: Option<Vec<u8>>,
         prearm: Function,
         _measure: Option<Function>,
+        _waited_ms: Option<f64>,
     ) -> Result<(bool, Value), ApiError> {
         let db = &self.0;
         if db.kind() != Kind::Workspace {
@@ -284,9 +286,9 @@ impl Database {
                     }
                 }
                 // Admission succeeded even if the handler could not find a channel.
-                // The user id stays in the private object handoff, outside the operation result.
+                // Only the private object handoff carries the user and measured admission wait.
                 #[cfg(feature = "worker-checks")]
-                let answer = (caller.id, answer);
+                let answer = (caller.id, answer, _waited_ms.map(|n| n as i64));
                 authorized(answer)
             }
             Command::VerifyPurge | Command::Forget => {

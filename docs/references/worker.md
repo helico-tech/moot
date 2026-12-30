@@ -60,7 +60,13 @@ Only the local fixture enables `server.check`. With no workspaces it uses the sh
 
 Read `storage.sql.databaseSize` on the owning object, after authorization. Local workerd reports a positive integer in bytes; reject missing, fractional or unsafe values. Read the directory eight rows at a time in id order, including retained closed workspaces. Refuse an incomplete transition or more than 32 entries before contacting any workspace. Allow five seconds for all Workspace reads together. Check the key and closed state at the Workspace and check the directory and admin again after each reply. A failed read cannot leave a partial sample.
 
-With workspaces, keep only the measured database sizes in the fixture and return `unavailable`. Before activation, measure uploaded bytes and the last hour’s operations and wait times. Do not infer either from warnings or list an unbounded R2 prefix. Connect live stream counts, delivery and provider totals and their current problems before enabling the assembled check. The local database size is not a measurement of a separate write-ahead log or a storage quota.
+With workspaces, keep the measured database sizes and timings in the fixture and return `unavailable`. Before activation, measure uploaded bytes without listing an unbounded R2 prefix. Connect live stream counts, delivery and provider totals and their current problems. The local database size is not a measurement of a separate write-ahead log or a storage quota.
+
+### Last-hour timings
+
+For an admitted Workspace operation the Server measures from receipt in JavaScript through the Workspace reply, not the client body read or the later diagnostic work. A handler’s refusal counts. A missing identity, failed admission or lost reply does not. Each object measures its own wait from JavaScript receipt to entry into its serialized turn. The longer of the two is the visible admission wait. It does not measure a platform queue before dispatch, network time or the alarm write. Never subtract clocks on different objects. A clock that does not advance can give a real zero with an operation name. Discard invalid or reversed intervals and waits longer than the whole call.
+
+Keep one slot per UTC minute for each workspace, using the Server’s completion time. Write only for a new minute or a higher duration or wait. The two maxima are independent. Read at most 60 slots, excluding future minutes. After a clock reversal an older minute cannot replace a newer one in the same slot. A Server run change hides old slots immediately without sweeping the table. New samples overwrite those slots, and permanent deletion removes them. There is no added RPC. Losing a measurement cannot change an operation’s answer.
 
 ## Local check
 

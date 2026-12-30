@@ -108,7 +108,7 @@ export async function serverCheck(run) {
     for (const id of visited) {
       const bytes = await team(id).databaseSize();
       assert.ok(Number.isSafeInteger(bytes) && bytes > 0);
-      expected.push([id, bytes]);
+      expected.push([id, bytes, null]);
     }
     assert.deepEqual(sample, [await server.databaseSize(), expected]);
   }

@@ -7,8 +7,8 @@ use crate::identity::SignedIn;
 use crate::log::Policy;
 
 pub struct LogRun {
-    version: [u8; 32],
-    generation: i64,
+    pub(super) version: [u8; 32],
+    pub(super) generation: i64,
     pub started_at: Time,
     active: Option<Temporary>,
 }
@@ -127,13 +127,18 @@ fn resume(tx: &Transaction, now: Time) -> Result<Option<Temporary>> {
 
 /// A delayed observation advances the current run's clock, but cannot start or replace a run.
 pub(super) fn observe(tx: &Transaction, version: [u8; 32], generation: i64, now: Time) -> Result<()> {
+    current(tx, version, generation)?;
+    resume(tx, now)?;
+    Ok(())
+}
+
+pub(super) fn current(tx: &Transaction, version: [u8; 32], generation: i64) -> Result<()> {
     if !tx
         .prepare_cached("SELECT 1 FROM temporary_log WHERE version = ?1 AND generation = ?2")?
         .exists((version, generation))?
     {
         return Err(Error::Value);
     }
-    resume(tx, now)?;
     Ok(())
 }
 

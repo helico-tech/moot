@@ -95,6 +95,7 @@ struct CheckRequest {
     number: moot_api::Number,
     cli: bool,
     http: bool,
+    admission: Option<[Time; 2]>,
 }
 
 #[cfg(feature = "worker-checks")]
@@ -107,6 +108,7 @@ struct CheckLog {
     inspect: Function,
     measure: Option<Function>,
     sources: Vec<moot_api::SettingSource>,
+    admission: Option<[Time; 2]>,
 }
 
 struct Server {
@@ -372,11 +374,20 @@ impl Server {
                 oversized: request.oversized,
             };
             #[cfg(feature = "worker-checks")]
-            let answer = self.call::<(i64, Result<Value>)>(&key, command).await.map(|(user, answer)| {
+            let answer = self.call::<(i64, Result<Value>, Value)>(&key, command).await.map(|(user, answer, wait)| {
                 // No workspace context on a failed lookup, failed handoff or missing membership.
-                if let Some(context) = self.log.as_mut().and_then(|check| check.context.as_mut()) {
-                    context.workspace = Some(key.id);
-                    context.user = Some(user);
+                if let Some(check) = self.log.as_mut() {
+                    if let Some(context) = check.context.as_mut() {
+                        context.workspace = Some(key.id);
+                        context.user = Some(user);
+                    }
+                    // The inner answer is final, even on a handler refusal or a failed timing write.
+                    if let (Some(run), Some([received, admitted]), Some(workspace_wait_ms)) =
+                        (&check.run, check.admission, wait.as_i64())
+                    {
+                        let timing = store::Timing { received, admitted, finished: Clock.now(), workspace_wait_ms };
+                        let _ = run.record_timing(&self.db, &key, &op, timing);
+                    }
                 }
                 answer
             });
@@ -433,24 +444,27 @@ impl Server {
             })
             .map_err(check_error)?;
         let server = crate::database_size(measure)?;
+        let sampled = Clock.now();
         let mut databases = Vec::new();
         for (key, closed) in keys {
             let size = self.call::<u64>(&key, Command::CheckDatabase { closed }).await;
-            self.db
+            let timings = self
+                .db
                 .read(|tx| {
                     directory::still_admin(tx, me, Clock.now())?;
-                    lifecycle::check_current(tx, &key, closed)
+                    lifecycle::check_current(tx, &key, closed)?;
+                    run.timings(tx, key.id, sampled)
                 })
                 .map_err(check_error)?;
             let database = size.map_err(|_| unavailable())?;
             if !(1..=9_007_199_254_740_991).contains(&database) {
                 return Err(unavailable());
             }
-            databases.push((key.id, database));
+            databases.push((key.id, database, timings));
         }
         if !databases.is_empty() {
-            // File usage and last-hour operation timings are not available yet. Keep the
-            // measured sizes in the private fixture, never return an incomplete report.
+            // File usage is not available yet. Keep the measurements in the private
+            // fixture, never return an incomplete report.
             let sample = serde_json::to_string(&(server, databases)).map_err(|_| unavailable())?;
             let _ = check.inspect.call1(&JsValue::UNDEFINED, &sample.into());
             return Err(unavailable());
@@ -694,10 +708,12 @@ impl Database {
                 }
             },
         );
-        if let (Ok(CheckRequest { number, cli, http }), Ok(settings)) = (serde_json::from_str(metadata), settings) {
+        if let (Ok(CheckRequest { number, cli, http, admission }), Ok(settings)) =
+            (serde_json::from_str(metadata), settings)
+        {
             let base = moot_server::log::Policy { levels: settings.log, slow: settings.log_slow };
             let context = run.as_ref().filter(|_| http).map(store::LogRun::http_context);
-            server.log = Some(CheckLog { number, base, run, inspect, cli, context, measure, sources });
+            server.log = Some(CheckLog { number, base, run, inspect, cli, context, measure, sources, admission });
         }
         server.dispatch(message, false)
     }

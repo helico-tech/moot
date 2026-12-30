@@ -2,6 +2,7 @@
 import { reports } from './check-report.mjs';
 import { httpProblems } from './check-http-problems.mjs';
 import { serverCheck } from './check-server-check.mjs';
+import { checkTimings } from './check-timings.mjs';
 import { temporary } from './check-temporary-log.mjs';
 import { bodyAdmission, routing, workspaceExpiry } from './check-routing.mjs';
 import assert from 'node:assert/strict';
@@ -178,7 +179,9 @@ try {
     const active = await previous.seedLogRun();
     assert.equal(await previous.migrate('server', 'commit'), failed);
     assert.equal(await previous.logRun(), active);
+    assert.ok(!(await state(previous)).tables.includes('workspace_timings'));
     assert.equal(await previous.migrate('server'), version('server'));
+    assert.ok((await state(previous)).tables.includes('workspace_timings'));
     assert.deepEqual(JSON.parse(await previous.logRun()), { ...JSON.parse(active), generation: 1, started_at: null });
     console.log('PASS: log run upgrade preserves an active override across rollback and retry');
     const team = object('writers');
@@ -236,6 +239,7 @@ try {
   await run((_, mf) => bodyAdmission(mf), join(dir, 'bodies'));
   await workspaceExpiry(check => run((_, mf) => check(mf), join(dir, 'workspace-expiry')));
   await temporary(check => run((_, mf) => check(mf), join(dir, 'temporary')));
+  await checkTimings((check, group) => run((_, mf) => check(mf), join(dir, group)));
   await serverCheck((check, group) => run((_, mf) => check(mf), join(dir, group)));
   await httpProblems((check, group) => run((_, mf) => check(mf), join(dir, group)));
   await reports((check, group = 'reports') => run((_, mf) => check(mf), join(dir, group)));

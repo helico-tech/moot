@@ -23,6 +23,9 @@ pub use health_report::text as check_text;
 pub mod identity;
 #[path = "ops/log_change.rs"]
 mod log_change;
+#[cfg(any(not(target_arch = "wasm32"), feature = "worker-checks"))]
+#[path = "health/timings.rs"]
+mod timings;
 pub use log_change::LogChange;
 #[path = "ops/membership.rs"]
 pub mod membership;

@@ -16,6 +16,8 @@ mod migrations;
 mod people;
 mod push;
 mod temporary_log;
+#[cfg(feature = "worker-checks")]
+mod timings;
 mod tokens;
 mod worker_limits;
 mod worker_row;
@@ -58,6 +60,8 @@ pub use people::{
 };
 pub use push::*;
 pub use temporary_log::LogRun;
+#[cfg(feature = "worker-checks")]
+pub use timings::Timing;
 pub use tokens::*;
 pub use worker_limits::AddressLimit;
 pub use worker_row::Row;

@@ -9,6 +9,7 @@ use moot_api::{
     ApiError, ErrorCode, ProviderCheck, ServerCheck, ServerSettings, SettingSource, Time, WorkspaceCheck, Wrong,
 };
 
+use crate::timings::Minute;
 use crate::{Server, VERSION, deliveries, log, ops, state};
 
 /// One high-water mark per minute of the last hour, regardless of traffic.
@@ -20,36 +21,21 @@ impl Default for Timings {
     }
 }
 
-#[derive(Clone, Copy, Default)]
-struct Minute {
-    at: i64,
-    slowest: Option<(&'static str, Duration)>,
-    wait: Duration,
-}
-
 impl Timings {
     pub(crate) fn add(&self, now: Time, op: &'static str, took: Duration, wait: Duration) {
-        let at = now.0.div_euclid(60_000);
+        let at = Minute::at(now);
         let mut hour = self.0.lock().unwrap_or_else(PoisonError::into_inner);
-        let minute = &mut hour[at.rem_euclid(60) as usize];
-        if minute.at != at {
-            *minute = Minute { at, ..Default::default() };
-        }
-        if minute.slowest.is_none_or(|(_, old)| took > old) {
-            minute.slowest = Some((op, took));
-        }
-        minute.wait = minute.wait.max(wait);
+        hour[Minute::slot(at)].add(at, op, took, wait);
     }
 
     fn fill(&self, now: Time, row: &mut WorkspaceCheck) {
-        let minute = now.0.div_euclid(60_000);
         let hour = self.0.lock().unwrap_or_else(PoisonError::into_inner);
-        let recent = hour.iter().filter(|one| (0..60).contains(&(minute - one.at)));
-        if let Some((op, took)) = recent.clone().filter_map(|one| one.slowest).max_by_key(|(_, took)| *took) {
-            row.slowest_op = Some(op.into());
-            row.slowest_ms = took.as_millis() as u64;
+        let highs = Minute::highs(&hour[..], now);
+        if let Some(one) = &highs {
+            row.slowest_op = Some(one.slowest_op.into());
+            row.slowest_ms = one.slowest_ms;
         }
-        row.longest_wait_ms = recent.map(|one| one.wait.as_millis() as u64).max().unwrap_or(0);
+        row.longest_wait_ms = highs.map_or(0, |one| one.longest_wait_ms);
     }
 }
 

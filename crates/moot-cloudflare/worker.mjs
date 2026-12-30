@@ -254,7 +254,12 @@ export class Workspace extends DurableObject {
   }
 
   receive(message) {
+    // Only the wait visible between JS receipt and admission to this turn, not platform queueing.
+    const received = Date.now();
     return turn(this.ctx, async () => {
+      const admitted = Date.now();
+      const wait = Number.isSafeInteger(received) && received >= 0 && Number.isSafeInteger(admitted)
+        && admitted >= received ? admitted - received : undefined;
       const [key, command] = JSON.parse(message);
       if (!Number.isSafeInteger(key.id) || key.id < 0 || this.ctx.id.toString() !==
           this.env.WORKSPACES.idFromName(String(key.id)).toString()) throw new Error('Wrong object');
@@ -273,7 +278,7 @@ export class Workspace extends DurableObject {
       let pending;
       const [authorized, reply] = await this.db.receive(message, creating ? await pushKey() : undefined, async () => {
         pending = await arm(storage);
-      }, command.CheckDatabase ? () => storage.sql.databaseSize : undefined);
+      }, command.CheckDatabase ? () => storage.sql.databaseSize : undefined, wait);
       // Even a refused call can commit debt. Otherwise discover pre-upgrade rows only after
       // a successful lookup. Recheck on restoration even if this object stayed in memory.
       const discover = authorized && key.id !== 0 && !forgetting

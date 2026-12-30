@@ -28,7 +28,7 @@ cargo test --locked -p moot-server --features worker-checks --target "$target" -
 CARGO_PROFILE_RELEASE_STRIP=none cargo build --locked --release --target-dir "$out/build" \
   --target "$target" -p moot-cloudflare --features worker-checks
 wasm-bindgen --target web --no-typescript --out-dir "$out" "$out/build/$target/release/moot_cloudflare.wasm"
-cp scripts/check-worker.mjs scripts/check-routing.mjs scripts/check-log.mjs scripts/check-http-problems.mjs scripts/check-server-check.mjs scripts/check-report.mjs scripts/check-temporary-log.mjs \
+cp scripts/check-worker.mjs scripts/check-routing.mjs scripts/check-log.mjs scripts/check-http-problems.mjs scripts/check-server-check.mjs scripts/check-timings.mjs scripts/check-report.mjs scripts/check-temporary-log.mjs \
   crates/moot-cloudflare/storage.mjs crates/moot-cloudflare/worker.mjs \
   crates/moot-server/src/store/check-storage.mjs crates/moot-server/src/store/check-routing-objects.mjs "$out/"
 cd "$out"
