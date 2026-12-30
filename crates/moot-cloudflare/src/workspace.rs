@@ -1,4 +1,7 @@
 //! Private messages from Server. A browser never gets to supply a principal, object id or command.
+#[cfg(feature = "worker-checks")]
+mod incoming;
+
 use js_sys::{
     Function, Promise,
     futures::{JsFuture, future_to_promise},
@@ -47,6 +50,18 @@ impl From<Names> for Handles {
 #[derive(Serialize, Deserialize)]
 pub enum Command {
     Push(crate::push::Push),
+    #[cfg(feature = "worker-checks")]
+    Incoming {
+        hash: [u8; 32],
+        body: Result<String, ApiError>,
+    },
+    #[cfg(feature = "worker-checks")]
+    Post {
+        hash: [u8; 32],
+        id: i64,
+        body: String,
+        looking: Option<Vec<i64>>,
+    },
     #[cfg(feature = "worker-checks")]
     McpBearer {
         hash: [u8; 32],
@@ -138,6 +153,11 @@ impl Database {
                         Err(identity::no_workspace().into())
                     }
                     #[cfg(feature = "worker-checks")]
+                    Command::Incoming { hash, .. } => {
+                        store::webhook_behind(tx, &hash)?;
+                        Ok(json(crate::server::incoming::Admission::Missing)?)
+                    }
+                    #[cfg(feature = "worker-checks")]
                     Command::McpBearer { hash, .. } => {
                         store::token_caller(tx, 0, None, &hash, now)?;
                         Ok(Value::Bool(false))
@@ -154,7 +174,13 @@ impl Database {
                 })
                 .map_err(Into::into);
         }
+        #[cfg(feature = "worker-checks")]
+        let incoming = incoming::Incoming { db: self, key: &key, counts, now: webhook_now };
         match command {
+            #[cfg(feature = "worker-checks")]
+            Command::Incoming { hash, body } => incoming.admit(hash, body),
+            #[cfg(feature = "worker-checks")]
+            Command::Post { hash, id, body, looking } => incoming.post(hash, id, body, looking, arm).await,
             Command::Push(push) => crate::push::workspace(db, &key, push),
             #[cfg(feature = "worker-checks")]
             Command::McpBearer { hash, touch } => {

@@ -303,18 +303,24 @@ impl Database {
         let now = Time(now);
         let finished = self.0.write(|tx, _| finish(tx, saved, outcome, site, now), |_| {}).map_err(failed)?;
         if let Some((owner, id)) = finished.delivered {
-            arrivals(counts, owner, |hooks| {
-                // Recover a missed deletion without growing beyond the workspace's limit.
-                if hooks.len() >= MOST as usize && !hooks.contains_key(&id) {
-                    let Ok(live) = self.0.read(store::outgoing) else { return };
-                    hooks.retain(|id, _| live.contains(id));
-                    if hooks.len() >= MOST as usize {
-                        return;
-                    }
-                }
-                hooks.entry(id).or_insert_with(|| Minutes::new(now)).record(now);
-            });
+            self.arrived(counts, owner, id, now);
         }
         Ok(finished.schedule)
+    }
+}
+
+impl Database {
+    pub(super) fn arrived(&self, counts: &Function, owner: [u8; 32], id: i64, now: Time) {
+        arrivals(counts, owner, |hooks| {
+            // Recover a missed deletion without growing beyond the workspace's limit.
+            if hooks.len() >= MOST as usize && !hooks.contains_key(&id) {
+                let Ok(live) = self.0.read(store::webhooks) else { return };
+                hooks.retain(|id, _| live.iter().any(|hook| hook.id == *id));
+                if hooks.len() >= MOST as usize {
+                    return;
+                }
+            }
+            hooks.entry(id).or_insert_with(|| Minutes::new(now)).record(now);
+        });
     }
 }

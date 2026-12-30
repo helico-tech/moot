@@ -8,7 +8,7 @@ const google = 'fcm.googleapis.com';
 const apple = 'web.push.apple.com';
 const browser = createECDH('prime256v1');
 browser.setPrivateKey(Buffer.alloc(32, 7));
-const seed = (team, users = 1, count = 1, host = google) => team.browsers({ users, count, host,
+export const seed = (team, users = 1, count = 1, host = google) => team.browsers({ users, count, host,
   p256dh: browser.getPublicKey().toString('base64url'), auth: Buffer.alloc(16, 9).toString('base64url') });
 
 const state = async server => JSON.parse(await server.pushState());

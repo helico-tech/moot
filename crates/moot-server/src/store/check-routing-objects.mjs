@@ -17,6 +17,9 @@ export class CheckServer extends Server {
       if (command.Push?.Take) this.takes++;
       if (command.Push?.Take && this.fault === 'before take') throw Error('Interrupted');
       const reply = await send(id, message);
+      if (command.Incoming && this.fault === 'revoke hook') {
+        await this.env.WORKSPACES.getByName(id).changeIncoming('deactivate');
+      }
       if (command.McpBearer && this.fault === 'revoke after lookup') {
         await this.env.WORKSPACES.getByName(id).changeHook('revoke token');
       }
@@ -45,6 +48,24 @@ export class CheckServer extends Server {
   async arm() {
     if (this.fault === 'repair alarm') throw Error('private storage failure');
     await super.arm();
+  }
+  // The trusted network group and clock are fixture inputs, never HTTP headers.
+  peer = '2001:db8::1';
+  setPeer(address) { this.peer = address; }
+  incoming(workspace, hash, bytes) {
+    if (this.fault === 'Server RPC') throw Error('private Server failure');
+    return turn(this.ctx, async () => {
+      const head = JSON.stringify({ workspace, hash, address: this.peer, now: this.pushNow() });
+      const before = async address => {
+        if (this.fault === 'push alarm') throw Error('private push failure');
+        const { key, looking } = await this.pushes.before(address);
+        return JSON.stringify([key, looking]);
+      };
+      return this.db.incoming(head, this.fault === 'broken body' ? undefined : bytes, this.send, before);
+    });
+  }
+  addresses() {
+    return JSON.stringify(this.ctx.storage.sql.exec('SELECT kind, hex(address) AS digest, full_at, charged_at FROM address_buckets ORDER BY address').toArray());
   }
   mcp(head, bytes, number) {
     if (this.fault === 'Server RPC') throw Error('private Server failure');
@@ -357,17 +378,60 @@ export class CheckWorkspace extends Workspace {
     // The last two events are the public join and a private read update.
     this.seedReader(1, sql.exec('SELECT max(seq) - 2 AS cursor FROM events').one().cursor);
   }
+  async seedIncoming(now) {
+    await this.seed();
+    await this.seedWebhookOperations(now);
+    const sql = this.ctx.storage.sql;
+    sql.exec('INSERT INTO members (user_id, channel_id, joined_at) VALUES (3, 1, ?)', now);
+    sql.exec('UPDATE webhooks SET channel_id = 1 WHERE id = 1');
+    sql.exec('UPDATE webhooks SET cursor_seq = (SELECT max(seq) FROM events) WHERE id = 2');
+    sql.exec("INSERT INTO users (kind, handle, name, created_at) VALUES ('bot', 'builder', 'Builder', ?)", now);
+    sql.exec('INSERT INTO members (user_id, channel_id, joined_at) VALUES (4, 2, ?)', now);
+    sql.exec(`INSERT INTO webhooks (kind, name, channel_id, user_id, hash, created_by, created_at)
+              VALUES ('incoming', 'Builder', 2, 4, ?, 1, ?)`, await hash('not-a-real-second-secret'), now);
+  }
+  incomingState() {
+    const sql = this.ctx.storage.sql;
+    const rows = statement => sql.exec(statement).toArray();
+    return JSON.stringify({
+      hooks: rows("SELECT id, arrived_at, failed_at, reason, tries FROM webhooks WHERE kind = 'incoming' ORDER BY id"),
+      charges: rows('SELECT kind, owner, full_at, charged_at FROM rate_buckets ORDER BY kind, owner'),
+      messages: rows('SELECT id, user_id, channel_id, text, nonce FROM messages WHERE id > 1 ORDER BY id'),
+      mentions: rows('SELECT * FROM mentions ORDER BY user_id, message_id'),
+      events: rows("SELECT channel_id, message_id, payload FROM events WHERE type = 'message.created' ORDER BY seq"),
+      queued: rows('SELECT * FROM push_queue ORDER BY id'),
+    });
+  }
+  changeIncoming(change) {
+    const sql = this.ctx.storage.sql;
+    switch (change) {
+      case 'deactivate': return void sql.exec('UPDATE users SET deactivated_at = 1 WHERE id = 3');
+      case 'owner out': return void sql.exec('UPDATE users SET deactivated_at = 1 WHERE id = 1');
+      case 'restore': return void sql.exec("UPDATE users SET deactivated_at = NULL, role = CASE id WHEN 1 THEN 'owner' ELSE role END");
+      case 'archive': return void sql.exec('UPDATE channels SET archived_at = 1 WHERE id = 2');
+      case 'leave': return void sql.exec('DELETE FROM members WHERE user_id = 4 AND channel_id = 2');
+      case 'delete': return void sql.exec('DELETE FROM webhooks WHERE id = 3');
+      case 'refuse note': return void sql.exec(`CREATE TRIGGER refuse BEFORE UPDATE OF arrived_at ON webhooks
+        BEGIN SELECT RAISE(ABORT, 'private statistics failure'); END`);
+      case 'replan': {
+        const plan = this.db.webhook_plan.bind(this.db);
+        this.db.webhook_plan = () => { this.db.webhook_plan = plan; throw Error('private replan failure'); };
+        break;
+      }
+    }
+  }
   seedReader(creator, cursor = 0) {
     this.ctx.storage.sql.exec(`INSERT INTO webhooks (kind, name, url, secret, cursor_seq, created_by, created_at)
       VALUES ('outgoing', 'Reader', 'https://hooks.example:8443/not-a-real-path?key=not-a-real-query',
         'whsec_not/a/real/key/not/a/real/key/not/a/real/00=', ?, ?, ?)`, cursor, creator, Date.now());
   }
   savedCounts() { return this.ctx.storage.kv.get('webhook-counts'); }
-  staleCounts() {
+  staleCounts(preserve = false) {
     // Missed removals filled the allotted space. None belongs to the current reader.
     const { owner, hooks } = JSON.parse(this.savedCounts());
     const [old] = Object.values(hooks);
-    const stale = Object.fromEntries(Array.from({ length: 50 }, (_, i) => [100 + i, old]));
+    const stale = preserve ? hooks : {};
+    for (let i = Object.keys(stale).length; i < 50; i++) stale[100 + i] = old;
     this.webhookCounts(JSON.stringify({ owner, hooks: stale }));
   }
   webhookEffects() {
@@ -449,6 +513,7 @@ export class CheckWorkspace extends Workspace {
       this.alarmWrites++;
       if (change === 'fail') throw Error('private alarm failure');
       await this.setAlarm(at);
+      if (change === 'end hook') this.changeIncoming('deactivate');
       if (change === 'end invite') storage.sql.exec('UPDATE invites SET expires_at = 1');
       if (change === 'expire') this.changeHook('expire token');
       if (change === 'unused') storage.sql.exec("UPDATE tokens SET created_at = 1 WHERE name = 'unused'");

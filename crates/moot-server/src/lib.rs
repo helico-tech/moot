@@ -9,13 +9,22 @@ pub use native::*;
 
 #[path = "ops/access.rs"]
 pub mod access;
+#[cfg(all(target_arch = "wasm32", feature = "worker-checks"))]
+#[path = "ops/attachments.rs"]
+mod attachments;
 #[cfg(target_arch = "wasm32")]
 mod bucket;
+#[cfg(all(target_arch = "wasm32", feature = "worker-checks"))]
+#[path = "ops/chat.rs"]
+pub mod chat;
 pub mod counts;
 #[path = "ops/directory.rs"]
 pub mod directory;
 #[path = "ops/download.rs"]
 pub mod download;
+#[cfg(all(target_arch = "wasm32", feature = "worker-checks"))]
+#[path = "ops/history.rs"]
+pub mod history;
 pub mod identity;
 #[path = "ops/membership.rs"]
 pub mod membership;

@@ -1,6 +1,7 @@
 // Local fixtures only. No external requests or persistent test installation.
 import { webhookAlarms } from './check-webhook-alarms.mjs';
 import { pushQueue } from './check-push-queue.mjs';
+import { incoming } from './check-incoming.mjs';
 import { admission } from './check-mcp.mjs';
 import { routing } from './check-routing.mjs';
 import assert from 'node:assert/strict';
@@ -27,10 +28,46 @@ const worker = `
   export { Fixture } from './check-storage.mjs';
   export { CheckServer, CheckWorkspace } from './check-routing-objects.mjs';
   import worker from './worker.mjs';
-  import { mcp_begin, mcp_file_case, mcp_tools, mcp_unavailable, mcp_wire, openapi, scope } from './moot_cloudflare.js';
+  import { incoming_begin, mcp_begin, mcp_file_case, mcp_tools, mcp_unavailable, mcp_wire, openapi, scope } from './moot_cloudflare.js';
+  // Keep the one excess byte to defer oversize errors until after authentication.
+  async function bounded(request) {
+    const bytes = new Uint8Array(256 * 1024 + 1);
+    let used = 0;
+    if (request.body) for await (const chunk of request.body) {
+      const take = chunk.subarray(0, bytes.length - used);
+      bytes.set(take, used);
+      used += take.length;
+      if (used === bytes.length) break;
+    }
+    return bytes.subarray(0, used);
+  }
   export default {
     async fetch(request, env) {
       const path = new URL(request.url).pathname;
+      const hook = /^[/]_incoming[/]([^/]+)[/]hooks[/]([^/]+)$/.exec(path);
+      if (hook) {
+        if (new URL(request.url).origin !== env.MOOT_URL || request.method !== 'POST') return new Response(null, { status: 404 });
+        let token;
+        try { token = decodeURIComponent(hook[2]); } catch { token = undefined; }
+        const [number, hash] = JSON.parse(incoming_begin(token));
+        const headers = new Headers({ 'cache-control': 'no-store', 'x-request-id': number });
+        const bytes = await bounded(request).catch(() => undefined);
+        let status, result;
+        try {
+          const reply = await env.SERVER.getByName('server').incoming(hook[1], hash, bytes);
+          [status, result] = JSON.parse(reply);
+        } catch {
+          status = 503;
+          result = { error: { code: 'unavailable', message: 'That didn’t work. Try again.' } };
+        }
+        if (status === 200) {
+          headers.set('content-type', 'text/plain');
+          return new Response('ok', { headers });
+        }
+        result.error.request = number;
+        if (result.error.retry_after) headers.set('retry-after', String(result.error.retry_after));
+        return Response.json(result, { status, headers });
+      }
       const match = /^[/]_admit[/](?:([^/]+)[/])?mcp$/.exec(path);
       if (match || path === '/_wire/server' || path === '/_wire/workspace') {
         const site = env.MOOT_URL;
@@ -48,14 +85,7 @@ const worker = `
         // Forward only transport headers. Keep the JSON-RPC payload as bytes, including large integer ids.
         const names = ['accept', 'content-type', 'mcp-method', 'mcp-name', 'mcp-protocol-version', 'mcp-session-id'];
         const headers = Object.fromEntries(names.map(name => [name, request.headers.get(name)]));
-        const chunks = [];
-        let left = 256 * 1024 + 1;
-        if (request.body) for await (const chunk of request.body) {
-          chunks.push(chunk.subarray(0, left));
-          left -= chunk.length;
-          if (left <= 0) break;
-        }
-        const bytes = new Uint8Array(await new Blob(chunks).arrayBuffer());
+        const bytes = await bounded(request);
         if (!match) return send(JSON.parse(mcp_wire(path === '/_wire/workspace', request.method, JSON.stringify(headers), bytes)));
         const authorization = request.headers.get('authorization');
         const head = JSON.stringify({ workspace: match[1], method: request.method, authorization, headers });
@@ -313,6 +343,7 @@ try {
   }
   console.log('PASS: shared webhook queries, incoming bot, signed bytes, private audiences, ordered retries, cleanup gaps and deletion across restarts');
   await run((_, mf) => admission(mf, exact, wire), join(dir, 'mcp'));
+  await incoming(check => run(check, join(dir, 'incoming')));
   await webhookAlarms(run);
   await routing(run);
   await pushQueue(check => run(check, join(dir, 'push-queue')));
