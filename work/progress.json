@@ -1,8 +1,8 @@
 {
   "project": "moot",
-  "updated": "2026-12-30T08:45:01.830Z",
+  "updated": "2026-12-30T09:23:17.053Z",
   "phase": "build",
-  "now": "M5.9: applying the four Cloudflare decisions in ADR 0020. Verifying delivery and diagnostics locally. Production senders remain disabled.",
+  "now": "M5.9: live events complete. Integrating the approved warning and temporary logging policies across all entry points. Outbound transport remains a release blocker.",
   "milestones": [
     {
       "id": "M0",
@@ -950,8 +950,8 @@
         {
           "id": "M5.9-06",
           "title": "Hibernating WebSockets, presence and live events",
-          "status": "doing",
-          "note": "Owner accepted Cloudflare-managed dead connections. Reviewed a 61-second trace: one visible poll, no hidden poll, current unread and mention counts after menu and tab changes. Combine the measurement script with 08; measure dead-peer cost before release.",
+          "status": "done",
+          "note": "Integrated through 21208e1f on lane/M5.9-all. Local hibernation, live authorization, browser recovery and unread checks passed. In 61 seconds: one visible refresh and no hidden refresh. ADR 0020 leaves dead-peer cost to 12.",
           "ui": true
         },
         {
@@ -965,14 +965,14 @@
           "id": "M5.9-08",
           "title": "Alarms, push notifications, webhooks and MCP",
           "status": "doing",
-          "note": "Combining 02d9564f with diagnostics. Owner approved pursuing a Worker outbound policy, not weaker protections. Collect documented isolation guarantees and verify the checks before enabling either sender.",
+          "note": "Integrated private delivery and diagnostics through 99ee01a6 on lane/M5.9-all. CI, PostgreSQL and eight browser proof checks passed on fc5e6589. Webhook alarm race fixed and verified normally and with delayed alarm. Outbound Fetch guarantees fall short; no production senders.",
           "ui": false
         },
         {
           "id": "M5.9-09",
           "title": "Configuration, logging and server diagnostics",
           "status": "doing",
-          "note": "Integrated 1a7c07d3 on lane/M5.9-all. Owner approved atomic log changes, configured level before a Server reply and no addresses in delayed warnings. Implementing and testing these rules in lane/M5.9-09.",
+          "note": "Reviewed 4e503725 with delayed warning privacy and atomic temporary logging. 43 focused Worker checks. Combining with 99ee01a6 and verifying MCP, hooks, file and socket paths. Public diagnostic operations remain off.",
           "ui": true
         },
         {
@@ -1081,6 +1081,18 @@
   ],
   "log": [
     {
+      "at": "2026-12-30T09:23:17.025Z",
+      "text": "M5.9-09 doing: Reviewed 4e503725 with delayed warning privacy and atomic temporary logging. 43 focused Worker checks. Combining with 99ee01a6 and verifying MCP, hooks, file and socket paths. Public diagnostic operations remain off."
+    },
+    {
+      "at": "2026-12-30T09:23:16.999Z",
+      "text": "M5.9-08 doing: Integrated private delivery and diagnostics through 99ee01a6 on lane/M5.9-all. CI, PostgreSQL and eight browser proof checks passed on fc5e6589. Webhook alarm race fixed and verified normally and with delayed alarm. Outbound Fetch guarantees fall short; no production senders."
+    },
+    {
+      "at": "2026-12-30T09:23:16.973Z",
+      "text": "M5.9-06 done: Integrated through 21208e1f on lane/M5.9-all. Local hibernation, live authorization, browser recovery and unread checks passed. In 61 seconds: one visible refresh and no hidden refresh. ADR 0020 leaves dead-peer cost to 12."
+    },
+    {
       "at": "2026-12-30T08:45:01.806Z",
       "text": "M5.9-09 doing: Integrated 1a7c07d3 on lane/M5.9-all. Owner approved atomic log changes, configured level before a Server reply and no addresses in delayed warnings. Implementing and testing these rules in lane/M5.9-09."
     },
@@ -1187,18 +1199,6 @@
     {
       "at": "2026-12-30T04:26:59.321Z",
       "text": "M5.9-06 doing: lane/M5.9-06: two-tab reconnect and read state reviewed, 50-reader fan-out tested. At a2112a64 all 27 Worker checks passed. Active replay delivered 1,080 events instead of stopping at 199. Clear old typing counts when a queue drains. Protocol Ping decision and combined load checks remain."
-    },
-    {
-      "at": "2026-12-30T04:26:59.294Z",
-      "text": "M5.9-05 doing: lane/M5.9-05: role and approval fixes reviewed through e53d9cc5. 167 focused native tests and 44 PostgreSQL cases passed. Expiry at 53ef09fc passed 63 local Worker checks. Follow up on cold redirects, clock reversal and batch cleanup. Provider settings and combined approval checks remain."
-    },
-    {
-      "at": "2026-12-30T03:30:55.746Z",
-      "text": "M5.9-09 doing: lane/M5.9-09 through 5d8abbea: reviewed cold expiry discovery, bounded body reads and private HTTP problem history across deployment changes. 32 Worker groups and 113 native tests passed. Fix delayed logging expiry on clock reversal. Server checks and full-store behavior remain. Combined SQL smoke test passed 17 Server and 23 Workspace steps, not a merged build."
-    },
-    {
-      "at": "2026-12-30T03:30:55.723Z",
-      "text": "M5.9-08 doing: lane/M5.9-08 through 50336b30: reviewed bounded event cleanup, delivery cancellation, retry deadlines and webhook allowances. 46 Worker groups, both 530-probe MCP checks and 40 native tests passed. Partial refill at clock reversal, incoming hooks and push registration remain. Production senders off pending transport guarantees."
     }
   ]
 }
