@@ -1,7 +1,6 @@
 //! What the host can see without making the server walk the disk on each request.
 
 mod disk;
-mod report;
 
 use std::sync::{Arc, Mutex, OnceLock, PoisonError, RwLock};
 use std::time::Duration;
@@ -209,7 +208,7 @@ impl Sample {
             log: log::effective(),
             report: String::new(),
         };
-        check.report = report::text(&check);
+        check.report = crate::health_report::text(&check);
         check
     }
 }

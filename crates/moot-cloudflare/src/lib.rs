@@ -12,11 +12,23 @@ use moot_server::store::{Error, Kind, Store};
 use std::rc::Rc;
 use wasm_bindgen::prelude::*;
 
+fn binding(env: &JsValue, name: &str) -> Result<Option<String>, InvalidBinding> {
+    let value = js_sys::Reflect::get(env, &name.into()).map_err(|_| InvalidBinding)?;
+    if value.is_undefined() { Ok(None) } else { value.as_string().map(Some).ok_or(InvalidBinding) }
+}
+
 fn config(env: &JsValue) -> Result<Config, InvalidBinding> {
-    Config::read(|name| {
-        let value = js_sys::Reflect::get(env, &name.into()).map_err(|_| InvalidBinding)?;
-        if value.is_undefined() { Ok(None) } else { value.as_string().map(Some).ok_or(InvalidBinding) }
-    })
+    Config::read(|name| binding(env, name))
+}
+
+#[cfg(feature = "worker-checks")]
+fn database_size(measure: &Function) -> Result<u64, moot_api::ApiError> {
+    let bytes = measure.call0(&JsValue::UNDEFINED).map_err(|_| server::unavailable())?;
+    if !js_sys::Number::is_safe_integer(&bytes) {
+        return Err(server::unavailable());
+    }
+    let bytes = bytes.as_f64().filter(|n| *n > 0.0).ok_or_else(server::unavailable)?;
+    Ok(bytes as u64)
 }
 
 /// Read only bindings selected by the settings table. Return just the public values.

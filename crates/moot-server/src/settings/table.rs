@@ -123,11 +123,18 @@ macro_rules! settings {
         impl Bindings {
             pub(super) fn read(
                 mut get: impl FnMut(&str) -> Result<Option<String>, InvalidBinding>,
+                mut supplied: impl FnMut(&'static str, String),
             ) -> Result<Self, InvalidBinding> {
                 Ok(Self { $($(
-                    $name: <$binding as Value>::read(
-                        get(&variable_name(stringify!($name)))?.as_deref().unwrap_or($default)
-                    ).map_err(|_| InvalidBinding)?,
+                    $name: {
+                        let key = stringify!($name);
+                        let source = variable_name(key);
+                        let text = get(&source)?;
+                        if text.is_some() {
+                            supplied(key, source);
+                        }
+                        <$binding as Value>::read(text.as_deref().unwrap_or($default)).map_err(|_| InvalidBinding)?
+                    },
                 )?)+ })
             }
         }

@@ -2,13 +2,23 @@
 
 use moot_api::{ServerCheck, Time};
 
-use crate::{files::size, time};
+use crate::time;
+
+/// `50 MB`
+pub fn size(bytes: u64) -> String {
+    let (count, unit) = match bytes {
+        1_000_000.. => (bytes as f64 / 1e6, "MB"),
+        1_000.. => (bytes as f64 / 1e3, "KB"),
+        _ => (bytes as f64, "bytes"),
+    };
+    format!("{} {unit}", (count * 10.0).round() / 10.0)
+}
 
 fn last(at: Option<Time>) -> String {
     at.map_or_else(|| "never".into(), |at| time::show(at.0))
 }
 
-pub(super) fn text(check: &ServerCheck) -> String {
+pub fn text(check: &ServerCheck) -> String {
     let mut lines = vec![format!(
         "moot {}, started {}. Connected: {}.",
         check.version,

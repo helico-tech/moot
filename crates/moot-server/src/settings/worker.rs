@@ -54,7 +54,15 @@ pub struct Config {
 
 impl Config {
     pub fn read(get: impl FnMut(&str) -> Result<Option<String>, InvalidBinding>) -> Result<Self, InvalidBinding> {
-        let bindings = table::Bindings::read(get)?;
+        Self::read_with_sources(get, |_, _| {})
+    }
+
+    /// Only known keys and variable names, never binding values, belong in a server check.
+    pub fn read_with_sources(
+        get: impl FnMut(&str) -> Result<Option<String>, InvalidBinding>,
+        supplied: impl FnMut(&'static str, String),
+    ) -> Result<Self, InvalidBinding> {
+        let bindings = table::Bindings::read(get, supplied)?;
         Ok(Self {
             url: bindings.url.0,
             max_upload: bindings.max_upload.0.min(MAX_LOOSE_BYTES),

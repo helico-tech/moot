@@ -273,7 +273,7 @@ export class Workspace extends DurableObject {
       let pending;
       const [authorized, reply] = await this.db.receive(message, creating ? await pushKey() : undefined, async () => {
         pending = await arm(storage);
-      });
+      }, command.CheckDatabase ? () => storage.sql.databaseSize : undefined);
       // Even a refused call can commit debt. Otherwise discover pre-upgrade rows only after
       // a successful lookup. Recheck on restoration even if this object stayed in memory.
       const discover = authorized && key.id !== 0 && !forgetting

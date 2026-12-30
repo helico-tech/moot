@@ -1,6 +1,7 @@
 // Local fixtures only. No external requests or persistent test installation.
 import { reports } from './check-report.mjs';
 import { httpProblems } from './check-http-problems.mjs';
+import { serverCheck } from './check-server-check.mjs';
 import { temporary } from './check-temporary-log.mjs';
 import { bodyAdmission, routing, workspaceExpiry } from './check-routing.mjs';
 import assert from 'node:assert/strict';
@@ -235,6 +236,7 @@ try {
   await run((_, mf) => bodyAdmission(mf), join(dir, 'bodies'));
   await workspaceExpiry(check => run((_, mf) => check(mf), join(dir, 'workspace-expiry')));
   await temporary(check => run((_, mf) => check(mf), join(dir, 'temporary')));
+  await serverCheck((check, group) => run((_, mf) => check(mf), join(dir, group)));
   await httpProblems((check, group) => run((_, mf) => check(mf), join(dir, group)));
   await reports((check, group = 'reports') => run((_, mf) => check(mf), join(dir, group)));
 } finally { rmSync(dir, { recursive: true, force: true }); }

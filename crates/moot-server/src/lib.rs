@@ -15,6 +15,11 @@ pub use actions::ActionPage;
 mod bucket;
 #[path = "ops/directory.rs"]
 pub mod directory;
+#[cfg(any(not(target_arch = "wasm32"), feature = "worker-checks"))]
+#[path = "health/report.rs"]
+mod health_report;
+#[cfg(all(target_arch = "wasm32", feature = "worker-checks"))]
+pub use health_report::text as check_text;
 pub mod identity;
 #[path = "ops/log_change.rs"]
 mod log_change;

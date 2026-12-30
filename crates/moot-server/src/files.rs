@@ -29,6 +29,7 @@ use tokio::time::timeout;
 use crate::addresses::{self, Addresses, Claim, Coming};
 use crate::auth::{self, Address, Browser};
 use crate::folder::{make_folder, sync};
+pub use crate::health_report::size;
 use crate::http::{At, Fail, Id, broke_off, frame};
 use crate::log::{self, Request, event, via, within};
 use crate::ops::file::{find, gone};
@@ -513,16 +514,6 @@ fn kind(head: &[u8], said: Option<&str>) -> String {
         (None, Some(said)) if !SHOWN.contains(&said.as_str()) && said != "text/html" => said,
         _ => "application/octet-stream".into(),
     }
-}
-
-/// `50 MB`
-pub fn size(bytes: u64) -> String {
-    let (count, unit) = match bytes {
-        1_000_000.. => (bytes as f64 / 1e6, "MB"),
-        1_000.. => (bytes as f64 / 1e3, "KB"),
-        _ => (bytes as f64, "bytes"),
-    };
-    format!("{} {unit}", (count * 10.0).round() / 10.0)
 }
 
 /// The word for the log. Whoever has an address from `file.upload` or `file.download` is a program, and sends no token.

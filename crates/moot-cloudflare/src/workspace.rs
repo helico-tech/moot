@@ -46,6 +46,10 @@ impl From<Names> for Handles {
 #[derive(Serialize, Deserialize)]
 pub enum Command {
     Probe,
+    #[cfg(feature = "worker-checks")]
+    CheckDatabase {
+        closed: bool,
+    },
     Initialize {
         owner: Person,
         name: String,
@@ -91,12 +95,18 @@ impl Database {
     }
 
     /// A typed reply or a redacted error. Never let a driver exception cross the binding.
-    pub fn receive(&self, message: &str, push: Option<Vec<u8>>, prearm: Function) -> Promise {
+    pub fn receive(
+        &self,
+        message: &str,
+        push: Option<Vec<u8>>,
+        prearm: Function,
+        measure: Option<Function>,
+    ) -> Promise {
         let db = Database(self.0.clone());
         let message = serde_json::from_str(message);
         future_to_promise(async move {
             let result = match message {
-                Ok((key, command)) => db.apply(key, command, push, prearm).await,
+                Ok((key, command)) => db.apply(key, command, push, prearm, measure).await,
                 Err(_) => Err(unavailable()),
             };
             // Admission is not implied by an RPC success: a membership lookup may return None.
@@ -118,6 +128,7 @@ impl Database {
         command: Command,
         push: Option<Vec<u8>>,
         prearm: Function,
+        _measure: Option<Function>,
     ) -> Result<(bool, Value), ApiError> {
         let db = &self.0;
         if db.kind() != Kind::Workspace {
@@ -145,6 +156,11 @@ impl Database {
                 .map_err(Into::into);
         }
         match command {
+            #[cfg(feature = "worker-checks")]
+            Command::CheckDatabase { closed } => {
+                db.read(|tx| lifecycle::gate(tx, &key, closed)).map_err(|_| unavailable())?;
+                authorized(crate::database_size(&_measure.ok_or_else(unavailable)?)?)
+            }
             Command::Probe => {
                 let found = db.read(|tx| lifecycle::probe(tx, &key))?;
                 Ok((found, Value::Bool(found)))

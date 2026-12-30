@@ -9,6 +9,7 @@ use crate::log::Policy;
 pub struct LogRun {
     version: [u8; 32],
     generation: i64,
+    pub started_at: Time,
     active: Option<Temporary>,
 }
 
@@ -35,6 +36,11 @@ impl LogRun {
 
     pub fn effective(&self, base: Policy, now: Time) -> Policy {
         self.active.as_ref().filter(|one| now < one.expires).map_or(base, |one| base.raised(one.extra))
+    }
+
+    pub fn show(&self, base: Policy, now: Time) -> LogLevels {
+        let who = self.active.as_ref().filter(|one| now < one.expires).map(|one| (one.by, one.expires));
+        self.effective(base, now).show(who)
     }
 
     /// Forward only canonical wishes, not the account or the deployment identity.
@@ -85,7 +91,7 @@ impl LogRun {
             |_| {},
         )?;
         self.active = active;
-        Ok(self.effective(base, now).show(self.active.as_ref().map(|one| (one.by, one.expires))))
+        Ok(self.show(base, now))
     }
 }
 
@@ -148,7 +154,8 @@ impl Store {
                         Ok((r.get::<_, [u8; 32]>(0)?, r.get::<_, i64>(1)?, r.get::<_, Option<i64>>(2)?))
                     })
                     .optional()?;
-                let mut run = LogRun { version, generation: previous.map_or(0, |row| row.1), active: None };
+                let mut run =
+                    LogRun { version, generation: previous.map_or(0, |row| row.1), started_at: now, active: None };
                 if previous.is_none_or(|row| row.0 != version) {
                     // A transition and its new generation commit together, even on rollback to
                     // a previously observed version. Never wrap or reuse a generation.
@@ -163,7 +170,9 @@ impl Store {
                         params![version, run.generation, now.0],
                     )?;
                 } else {
-                    if previous.is_some_and(|row| row.2.is_none()) {
+                    if let Some(started) = previous.and_then(|row| row.2) {
+                        run.started_at = Time(started);
+                    } else {
                         tx.execute("UPDATE temporary_log SET started_at = ?1", [now.0])?;
                     }
                     run.active = resume(tx, now)?;

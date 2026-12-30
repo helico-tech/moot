@@ -161,8 +161,43 @@ export class CheckServer extends Server {
       } finally { Date.now = original; }
     });
   }
+  almostExpired() {
+    this.expiresAt = Date.now() + 60_000;
+    const used = this.expiresAt - 90 * day, sql = this.ctx.storage.sql;
+    sql.exec('UPDATE sessions SET last_used_at = ? WHERE account_id = 11', used);
+    sql.exec("UPDATE tokens SET created_at = ?, last_used_at = NULL WHERE may = 'manage'", used);
+    return used;
+  }
+  credentialsUsed() {
+    const sql = this.ctx.storage.sql;
+    return [sql.exec('SELECT last_used_at FROM sessions WHERE account_id = 11').one().last_used_at,
+      sql.exec("SELECT last_used_at FROM tokens WHERE may = 'manage'").one().last_used_at];
+  }
+  healthMode(upload) { this.health = { upload }; }
+  healthState() { return JSON.stringify(this.health); }
+  databaseSize() { return this.ctx.storage.sql.databaseSize; }
+  async checkDatabase(id, message) {
+    this.health.visited.push(Number(id));
+    if (this.fault === 'stall') return new Promise(() => {});
+    const reply = await this.send(id, message);
+    const sql = this.ctx.storage.sql;
+    if (this.fault === 'unused') {
+      this.completed = true;
+      Date.now = () => this.expiresAt;
+    }
+    if (this.fault === 'demote') sql.exec('UPDATE accounts SET server_admin = 0 WHERE id = 11');
+    if (this.fault === 'expire') sql.exec("UPDATE tokens SET manage_until = ? WHERE may = 'manage'", Date.now() - 1);
+    if (this.fault === 'revoke') this.forget(11);
+    if (this.fault === 'transition') sql.exec('UPDATE workspaces SET generation = generation + 1 WHERE id = ?', Number(id));
+    if (this.fault === 'invalid reply') return '{"Ok":9007199254740993}';
+    return reply;
+  }
+  checkDirectory(opening, purging, ready = 1) {
+    this.ctx.storage.sql.exec('UPDATE workspaces SET opening = ?, purging = ?, ready = ? WHERE id = 1', opening, purging, ready);
+  }
   logEnv() {
     return { MOOT_URL: this.env.MOOT_URL, MOOT_LOG: this.reportLevel, MOOT_LOG_SLOW: this.slow,
+      MOOT_MAX_UPLOAD: this.health?.upload, MOOT_DATA: 'not-a-real-secret', MOOT_RESCUE_KEY: 'not-a-real-secret',
       VERSION: this.version == null ? undefined : { id: this.version } };
   }
   logRun() {
@@ -196,17 +231,38 @@ export class CheckServer extends Server {
       await hash('not-a-real-session-expired')).one().last_used_at;
   }
   request(message, number, cli) {
-    if (!this.reportLevel) return super.request(message);
+    if (!this.reportLevel && !this.health) return super.request(message);
     return this.ctx.blockConcurrencyWhile(async () => {
       await this.arm();
       const original = Date.now;
+      let timer;
       try {
-        const metadata = JSON.stringify({ number, cli: !!cli, http: this.http });
-        return await this.db.check_report(message, this.send, metadata, this.logEnv(), record => {
+        let send = this.send, measure;
+        if (this.health && JSON.parse(message).op === 'server.check') {
+          this.health = { upload: this.health.upload, visited: [], measured: 0 };
+          measure = () => {
+            this.health.measured++;
+            if (this.fault === 'size') throw Error('not-a-real-secret');
+            if (this.fault === 'fraction') return 1.5;
+            return this.databaseSize();
+          };
+          // One five-second deadline for all the reads, not one per workspace.
+          let deadline;
+          send = (id, message) => {
+            deadline ??= new Promise(resolve => {
+              timer = setTimeout(() => resolve(null), this.fault === 'stall' ? 10 : 5000);
+            });
+            return Promise.race([this.checkDatabase(id, message), deadline]);
+          };
+        }
+        const metadata = JSON.stringify({ number, cli: !!cli, http: !!this.http });
+        return await this.db.check_report(message, send, metadata, this.logEnv(), record => {
           if (this.fault === 'individual sink') throw Error('not-a-real-secret');
-          this.reports.push(JSON.parse(record));
-        });
+          if (measure) this.health.sample = JSON.parse(record);
+          else this.reports.push(JSON.parse(record));
+        }, measure);
       } finally {
+        clearTimeout(timer);
         if (this.completed) Date.now = original;
         this.completed = false;
         this.hopClock = null;
@@ -347,6 +403,7 @@ export class CheckWorkspace extends Workspace {
       Date.now = original;
     }
   }
+  databaseSize() { return this.ctx.storage.sql.databaseSize; }
   writes() { return this.alarmWrites; }
   debt(kind, owner) {
     return this.ctx.storage.sql.exec('SELECT full_at - charged_at AS debt FROM rate_buckets WHERE kind = ? AND owner = ?',
@@ -467,6 +524,11 @@ export class CheckWorkspace extends Workspace {
     return JSON.stringify(sql.exec(`SELECT length(push_key) AS bytes, (SELECT count(*) FROM users) AS users,
       (SELECT count(*) FROM members WHERE channel_id = 1) AS members, (SELECT count(*) FROM events) AS events,
       (SELECT sum(uses) FROM invites) AS used FROM workspace`).one());
+  }
+  newerSchema() {
+    this.ctx.storage.sql.exec('UPDATE moot_schema SET version = 9999');
+    this.db?.free();
+    this.db = undefined;
   }
   async erase() {
     await this.ctx.storage.deleteAll();

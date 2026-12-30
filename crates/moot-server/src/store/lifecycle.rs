@@ -64,6 +64,44 @@ pub fn route(tx: &Transaction, address: &str) -> Result<Option<Key>> {
     Ok(tx.query_row(&sql, [address], entry).optional()?.map(|one| one.key))
 }
 
+/// Retained closed workspaces still occupy space. Refuse an incomplete snapshot rather than
+/// silently dropping workspaces beyond the private check's RPC budget.
+#[cfg(feature = "worker-checks")]
+pub fn check_keys(tx: &Transaction) -> Result<Vec<(Key, bool)>> {
+    const PAGE: usize = 8;
+    const MAX: usize = 32;
+    let mut statement = tx.prepare_cached(
+        "SELECT id, address, incarnation, generation, deleted_at IS NOT NULL, ready AND NOT opening AND NOT purging
+         FROM workspaces ORDER BY id LIMIT ?1 OFFSET ?2",
+    )?;
+    let mut keys = Vec::new();
+    loop {
+        let before = keys.len();
+        let mut page = statement.query([PAGE as i64, before as i64])?;
+        while let Some(row) = page.next()? {
+            let id = row.get(0)?;
+            if id <= 0 || keys.len() == MAX || !row.get::<_, bool>(5)? {
+                return Err(Error::Value);
+            }
+            let key = Key { id, address: row.get(1)?, stamp: row.get(2)?, generation: row.get(3)? };
+            keys.push((key, row.get(4)?));
+        }
+        if keys.len() - before < PAGE {
+            return Ok(keys);
+        }
+    }
+}
+
+#[cfg(feature = "worker-checks")]
+pub fn check_current(tx: &Transaction, key: &Key, closed: bool) -> Result<()> {
+    let sql = "SELECT 1 FROM workspaces WHERE id = ?1 AND address = ?2 AND incarnation = ?3 AND generation = ?4
+               AND (deleted_at IS NOT NULL) = ?5 AND ready AND NOT opening AND NOT purging";
+    if !tx.prepare_cached(sql)?.exists(params![key.id, key.address, key.stamp, key.generation, closed])? {
+        return Err(Error::Value);
+    }
+    Ok(())
+}
+
 /// Commit local cleanup before any remote call, even if a workspace never answers.
 pub fn cleanup(tx: &Transaction, now: Time) -> Result<()> {
     const BATCH: i64 = 64;

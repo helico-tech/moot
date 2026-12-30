@@ -105,6 +105,8 @@ struct CheckLog {
     run: Option<store::LogRun>,
     cli: bool,
     inspect: Function,
+    measure: Option<Function>,
+    sources: Vec<moot_api::SettingSource>,
 }
 
 struct Server {
@@ -418,6 +420,59 @@ impl Server {
         answer
     }
 
+    #[cfg(feature = "worker-checks")]
+    async fn check(&self, me: &SignedIn) -> Result<Value> {
+        let check = self.log.as_ref().ok_or_else(unavailable)?;
+        let run = check.run.as_ref().ok_or_else(unavailable)?;
+        let measure = check.measure.as_ref().ok_or_else(unavailable)?;
+        let keys = self
+            .db
+            .read(|tx| {
+                directory::still_admin(tx, me, Clock.now())?;
+                lifecycle::check_keys(tx)
+            })
+            .map_err(check_error)?;
+        let server = crate::database_size(measure)?;
+        let mut databases = Vec::new();
+        for (key, closed) in keys {
+            let size = self.call::<u64>(&key, Command::CheckDatabase { closed }).await;
+            self.db
+                .read(|tx| {
+                    directory::still_admin(tx, me, Clock.now())?;
+                    lifecycle::check_current(tx, &key, closed)
+                })
+                .map_err(check_error)?;
+            let database = size.map_err(|_| unavailable())?;
+            if !(1..=9_007_199_254_740_991).contains(&database) {
+                return Err(unavailable());
+            }
+            databases.push((key.id, database));
+        }
+        if !databases.is_empty() {
+            // File usage and last-hour operation timings are not available yet. Keep the
+            // measured sizes in the private fixture, never return an incomplete report.
+            let sample = serde_json::to_string(&(server, databases)).map_err(|_| unavailable())?;
+            let _ = check.inspect.call1(&JsValue::UNDEFINED, &sample.into());
+            return Err(unavailable());
+        }
+        let mut result = moot_api::ServerCheck {
+            report: String::new(),
+            version: moot_server::VERSION.into(),
+            started_at: run.started_at,
+            connected: 0,
+            disk: moot_api::DiskCheck { free: None, server, log: 0, copies: 0, before: 0, backups: 0 },
+            workspaces: Vec::new(),
+            pushes: Vec::new(),
+            webhooks: Vec::new(),
+            provider: None,
+            settings: moot_api::ServerSettings { file: None, settings: check.sources.clone() },
+            wrong: Vec::new(),
+            log: run.show(check.base, Clock.now()),
+        };
+        result.report = moot_server::check_text(&result);
+        json(result)
+    }
+
     async fn handle(&mut self, asks: &Asks, op: row::Row, input: Value, site: &str, approved: bool) -> Result<Value> {
         let now = Clock.now();
         // Never run an approval-only operation until its passkey step has succeeded.
@@ -427,6 +482,8 @@ impl Server {
         let actor = || asks.actor(op.id, op.noting().ok_or_else(unavailable)?, None);
         match op.id {
             // These are private until all problem producers feed the same history.
+            #[cfg(feature = "worker-checks")]
+            "server.check" => self.check(asks.account()?).await,
             #[cfg(feature = "worker-checks")]
             "server.set_log" => {
                 let check = self.log.as_mut().ok_or_else(unavailable)?;
@@ -439,11 +496,7 @@ impl Server {
                     error
                 })?;
                 let run = check.run.as_mut().ok_or_else(unavailable)?;
-                let effective =
-                    run.change(&self.db, me, actor()?, &change, check.base, now).map_err(|error| match error {
-                        store::Error::Api(error) => error,
-                        _ => unavailable(),
-                    })?;
+                let effective = run.change(&self.db, me, actor()?, &change, check.base, now).map_err(check_error)?;
                 let how = crate::asked_how(me.token().is_some(), check.cli);
                 let changed = moot_server::log::event::server::log_changed {
                     account: me.id,
@@ -627,16 +680,24 @@ impl Database {
         metadata: &str,
         env: &JsValue,
         inspect: Function,
+        measure: Option<Function>,
     ) -> Promise {
         let mut server = self.server(binding);
         let version = deployment(env);
         let run = self.0.log_run(version, Clock.now()).ok().flatten();
-        if let (Ok(CheckRequest { number, cli, http }), Ok(settings)) =
-            (serde_json::from_str(metadata), crate::config(env))
-        {
+        let mut sources = Vec::new();
+        let settings = moot_server::settings::Config::read_with_sources(
+            |name| crate::binding(env, name),
+            |name, source| {
+                if measure.is_some() {
+                    sources.push(moot_api::SettingSource { name: name.into(), source });
+                }
+            },
+        );
+        if let (Ok(CheckRequest { number, cli, http }), Ok(settings)) = (serde_json::from_str(metadata), settings) {
             let base = moot_server::log::Policy { levels: settings.log, slow: settings.log_slow };
             let context = run.as_ref().filter(|_| http).map(store::LogRun::http_context);
-            server.log = Some(CheckLog { number, base, run, inspect, cli, context });
+            server.log = Some(CheckLog { number, base, run, inspect, cli, context, measure, sources });
         }
         server.dispatch(message, false)
     }
@@ -679,6 +740,14 @@ impl Database {
             let next = server.repair().await.map_err(|_| JsValue::UNDEFINED)?;
             Ok(next.map_or(JsValue::NULL, |at| JsValue::from_f64(at.0 as f64)))
         })
+    }
+}
+
+#[cfg(feature = "worker-checks")]
+fn check_error(error: store::Error) -> ApiError {
+    match error {
+        store::Error::Api(error) => error,
+        _ => unavailable(),
     }
 }
 

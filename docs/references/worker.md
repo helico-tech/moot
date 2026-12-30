@@ -54,6 +54,14 @@ The private checks record `http.failed`, `http.unavailable` and `http.slow` alon
 
 Only the entry prints the individual HTTP line. It uses `waitUntil` to ask the Server for a decision without delaying the response. A committed repeat belongs to the Server’s count. If no call was made or the Server confirms no commit, print the filtered line once. If the reply is lost or takes more than two seconds, do not print or retry: the Server may already have counted it. An individual line can be lost. There is no durable HTTP history without a numbered request and a trusted Server reply. These checks do not expose the diagnostic operations publicly.
 
+## Private server check
+
+Only the local fixture enables `server.check`. With no workspaces it uses the shared report text, the Server’s recorded start time, its effective log levels and the names of supplied bindings, never their values. The Worker has no local log, backups or upgrade copies. Free space is unknown. This fixture has no login provider or connection and delivery services. It does not probe writes.
+
+Read `storage.sql.databaseSize` on the owning object, after authorization. Local workerd reports a positive integer in bytes; reject missing, fractional or unsafe values. Read the directory eight rows at a time in id order, including retained closed workspaces. Refuse an incomplete transition or more than 32 entries before contacting any workspace. Allow five seconds for all Workspace reads together. Check the key and closed state at the Workspace and check the directory and admin again after each reply. A failed read cannot leave a partial sample.
+
+With workspaces, keep only the measured database sizes in the fixture and return `unavailable`. Before activation, measure uploaded bytes and the last hour’s operations and wait times. Do not infer either from warnings or list an unbounded R2 prefix. Connect live stream counts, delivery and provider totals and their current problems before enabling the assembled check. The local database size is not a measurement of a separate write-ahead log or a storage quota.
+
 ## Local check
 
 Install `wasm32-unknown-unknown` for the pinned Rust toolchain. Run `cargo install --locked --root target/tools wasm-bindgen-cli --version 0.2.130`, then `just test-cloudflare`. The script checks the two dependency trees, runs Wasm Clippy, builds the workspace crate and checks its bindings against `docs/openapi.json` in [Miniflare](https://developers.cloudflare.com/workers/testing/miniflare/) 5.20261217.1 with workerd 1.20261217.1. No browser, account or Wrangler. With packages already cached, set `CARGO_NET_OFFLINE=true` and `npm_config_offline=true`.
