@@ -1361,7 +1361,9 @@ export async function login(config, resourcePersistencePath) {
     assert.equal(await server.memoryUntil(), 0);
     const stale = await call('setup.start', setup);
     const deadline = await server.memoryUntil();
-    assert.equal(await server.armed(), false);
+    // The durable bucket fills before the attempt ends. The attempt owns only the memory timer.
+    const wake = await server.wakeAt();
+    assert.ok(wake !== null && wake < deadline);
     assert.ok(deadline > Date.now() && deadline <= Date.now() + 300_000);
     await call('server.info');
     assert.equal(await server.memoryUntil(), deadline);

@@ -167,27 +167,46 @@ fn consume(tx: &Transaction, purpose: &str, key: Fingerprint, now: Time) -> Resu
     Ok(())
 }
 
-/// A separate transaction: even a wrong key costs a try. All addresses on a /64 share a bucket.
-pub fn charge(tx: &Transaction, ip: IpAddr, now: Time) -> Result<()> {
-    let limit = Limit::Links;
-    let step = limit.every().as_millis() as i64;
-    let address = secrets::hash(&ip.to_string());
-    tx.execute(
-        "DELETE FROM link_limits WHERE address IN (SELECT address FROM link_limits WHERE full_at <= ?1 LIMIT 8)",
-        [now.0],
+pub(super) fn capacity() -> i64 {
+    (Limit::Links.every() * Limit::Links.size()).as_millis() as i64
+}
+
+pub(super) fn remove_full(tx: &Transaction, now: Time, limit: i64) -> Result<i64> {
+    let removed = tx.execute(
+        "DELETE FROM link_limits WHERE rowid IN
+         (SELECT rowid FROM link_limits WHERE full_at <= ?1 ORDER BY full_at LIMIT ?2)",
+        [now.0, limit],
     )?;
-    let full: Option<i64> =
-        tx.query_row("SELECT full_at FROM link_limits WHERE address = ?1", [address], |row| row.get(0)).optional()?;
-    let next = full.unwrap_or(now.0).max(now.0) + step;
-    let wait = next - now.0 - step * i64::from(limit.size());
-    if wait > 0 {
-        let seconds = u32::try_from((wait + 999) / 1000).unwrap_or(u32::MAX);
-        return Err(ApiError {
-            retry_after: Some(seconds),
-            ..ApiError::new(ErrorCode::RateLimited, "Too many tries. Wait and try again.")
-        }
-        .into());
+    Ok(removed as i64)
+}
+
+/// Even a refusal commits the elapsed refill. On a backwards step, move the remaining
+/// debt to the new clock without adding time to the wait. Pre-upgrade rows keep full_at.
+pub fn charge(tx: &Transaction, ip: IpAddr, now: Time) -> Result<Option<ApiError>> {
+    let address = secrets::hash(&ip.to_string());
+    let saved: Option<(i64, Option<i64>)> = tx
+        .query_row("SELECT full_at, charged_at FROM link_limits WHERE address = ?1", [address], |row| {
+            Ok((row.get(0)?, row.get(1)?))
+        })
+        .optional()?;
+    let (full, charged) = saved.unwrap_or((now.0, None));
+    let debt = (full - charged.unwrap_or(now.0).max(now.0)).clamp(0, capacity());
+    let step = Limit::Links.every().as_millis() as i64;
+    let wait = debt + step - capacity();
+    let next = now.0 + debt + if wait > 0 { 0 } else { step };
+    if saved != Some((next, Some(now.0))) {
+        tx.execute(
+            "INSERT INTO link_limits (address, full_at, charged_at) VALUES (?1, ?2, ?3)
+             ON CONFLICT(address) DO UPDATE SET full_at = excluded.full_at, charged_at = excluded.charged_at",
+            params![address, next, now.0],
+        )?;
     }
-    tx.execute("INSERT INTO link_limits (address, full_at) VALUES (?1, ?2) ON CONFLICT(address) DO UPDATE SET full_at = excluded.full_at", params![address, next])?;
-    Ok(())
+    if saved.is_none() {
+        // A burst of distinct addresses can outpace an alarm. Keep the insertion path bounded too.
+        remove_full(tx, now, 8)?;
+    }
+    Ok((wait > 0).then(|| ApiError {
+        retry_after: Some(u32::try_from((wait + 999) / 1000).unwrap_or(u32::MAX)),
+        ..ApiError::new(ErrorCode::RateLimited, "Too many tries. Wait and try again.")
+    }))
 }

@@ -1,4 +1,5 @@
 // Local fixtures only. No external requests or persistent test installation.
+import { accessExpiry } from './check-access-expiry.mjs';
 import { routing } from './check-routing.mjs';
 import { login } from './check-login.mjs';
 import { providerBrowser } from './check-provider-browser.mjs';
@@ -157,6 +158,7 @@ try {
     }
   });
   console.log('PASS: both schemas, refusal, rollback before and after the stamp, restart, retry, FTS triggers and shared Rust search pages');
+  await accessExpiry(config, join(dir, 'expiry'), migrations);
   await providerBrowser(config, join(dir, 'provider'));
   await routing(run);
   await login(config, join(dir, 'login'));

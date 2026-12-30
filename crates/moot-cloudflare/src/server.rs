@@ -15,7 +15,7 @@ use moot_api::{
 };
 use moot_server::identity::{self, Asks, SignedIn, With};
 use moot_server::store::{
-    self, Kind, Store,
+    self, Kind, Store, access_expiry,
     lifecycle::{self, Entry, Key, Projection},
 };
 use moot_server::{
@@ -204,7 +204,33 @@ impl Server {
         Ok(())
     }
 
-    async fn repair(&self) -> Result<u32> {
+    fn expire_access(&self, now: Time) -> store::Result<Option<Time>> {
+        let mut ended = None;
+        let result = self.db.write(
+            |tx, _| {
+                let batch = access_expiry::remove(tx, now)?;
+                let next = access_expiry::next(tx, now)?;
+                ended = Some(batch);
+                Ok(next)
+            },
+            |_| {},
+        );
+        if let Some(batch) = ended
+            && (result.is_ok()
+                || matches!(result, Err(store::Error::Storage))
+                    && matches!(self.db.read(|tx| batch.confirmed(tx)), Ok(true)))
+        {
+            for id in batch.sessions {
+                self.retire(Revoked::Session(id));
+            }
+            for (account, id) in batch.tokens {
+                self.retire(Revoked::AccountToken { account, id });
+            }
+        }
+        result
+    }
+
+    async fn repair(&self) -> Result<Option<Time>> {
         let now = Clock.now();
         let (floor, pending) = self.db.write(
             |tx, _| {
@@ -224,7 +250,7 @@ impl Server {
         if failed {
             return Err(unavailable());
         }
-        Ok(self.db.read(|tx| lifecycle::next_wake(tx, now, floor))?)
+        Ok(self.db.read(|tx| lifecycle::next_wake(tx, now, Some(floor)))?)
     }
 
     async fn repair_one(&self, one: Entry, now: Time, floor: Time) -> Result<()> {
@@ -451,13 +477,16 @@ impl Server {
             e
         })?;
         if op.limit == moot_api::Limit::Links {
-            self.db.write(
+            let refusal = self.db.write(
                 |tx, _| {
                     self.access.keys.expire(tx, now)?;
                     access_keys::charge(tx, request.address(), now)
                 },
                 |_| {},
             )?;
+            if let Some(error) = refusal {
+                return Err(error);
+            }
         }
         access::key_opens(&asks, &op, body.as_ref().ok())?;
         let fields = body.and_then(|v| input::fields(&op, v)).map(Value::Object);
@@ -646,20 +675,41 @@ fn response(
 
 #[wasm_bindgen]
 impl Database {
-    pub fn needs_repair_alarm(&self, message: &str) -> bool {
-        serde_json::from_str::<Request>(message).is_ok_and(|r| {
-            matches!(
-                r.op.as_str(),
-                "workspace.create"
-                    | "workspace.delete"
-                    | "workspace.restore"
-                    | "allow.answer"
-                    | "account.update"
-                    | "invite.join"
-                    | "invite.finish"
-                    | "setup.finish"
-            )
-        })
+    pub fn needs_repair_alarm(&self, op: &str) -> bool {
+        matches!(
+            op,
+            "workspace.create"
+                | "workspace.delete"
+                | "workspace.restore"
+                | "allow.answer"
+                | "account.update"
+                | "invite.join"
+                | "invite.finish"
+                | "setup.finish"
+        )
+    }
+
+    pub fn needs_access_alarm(&self, op: &str) -> bool {
+        matches!(op, "account.create_token" | "account.sign_in_link")
+            || row::find(op).is_some_and(|op| op.limit == moot_api::Limit::Links)
+    }
+
+    /// Keep a pre-existing alarm in JS. Only a cold object or a directory mutation
+    /// needs to rediscover directory work as well as the indexed access deadlines.
+    pub fn next_wake(&self, directory: bool) -> std::result::Result<Option<f64>, JsValue> {
+        let now = Clock.now();
+        self.0
+            .read(|tx| {
+                let access = access_expiry::next(tx, now)?;
+                let repair = if directory { lifecycle::next_wake(tx, now, None)? } else { None };
+                Ok(access.into_iter().chain(repair).min().map(|t| t.0 as f64))
+            })
+            .map_err(|_| JsValue::UNDEFINED)
+    }
+
+    pub fn expire_access(&self, binding: Function) -> std::result::Result<Option<f64>, JsValue> {
+        let server = Server::new(self, binding).ok_or(JsValue::UNDEFINED)?;
+        server.expire_access(Clock.now()).map(|next| next.map(|t| t.0 as f64)).map_err(|_| JsValue::UNDEFINED)
     }
 
     pub fn repair(&self, binding: Function) -> Promise {
@@ -669,7 +719,8 @@ impl Database {
             if server.db.kind() != Kind::Server {
                 return Err(JsValue::UNDEFINED);
             }
-            server.repair().await.map(JsValue::from).map_err(|_| JsValue::UNDEFINED)
+            let next = server.repair().await.map_err(|_| JsValue::UNDEFINED)?;
+            Ok(next.map_or(JsValue::NULL, |t| JsValue::from_f64(t.0 as f64)))
         })
     }
 }

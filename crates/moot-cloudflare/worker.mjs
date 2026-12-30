@@ -151,6 +151,7 @@ async function turn(ctx, work) {
 
 export class Server extends DurableObject {
   memory = new MemoryLease();
+  #cold = true;
 
   constructor(ctx, env) {
     super(ctx, env);
@@ -168,8 +169,30 @@ export class Server extends DurableObject {
 
   async arm() {
     const storage = this.ctx.storage;
-    const next = Date.now() + minute;
-    if ((await storage.getAlarm() ?? Infinity) > next) await storage.setAlarm(next);
+    const pending = await storage.getAlarm() ?? Infinity;
+    const armed = Math.min(pending, Date.now() + minute);
+    if (armed < pending) await storage.setAlarm(armed);
+    return { pending, armed };
+  }
+
+  async #schedule({ pending, armed }, next) {
+    const at = Math.min(pending, next ?? Infinity);
+    if (at === armed) return;
+    if (at === Infinity) await this.ctx.storage.deleteAlarm();
+    else await this.ctx.storage.setAlarm(at);
+  }
+
+  // A refusal may still commit an address charge. If the final lookup or alarm write
+  // fails, leave the durable retry in place rather than losing a committed reply.
+  async #finish(wake, directory, result) {
+    const reply = await this.#remember(result);
+    if (wake) {
+      try {
+        await this.#schedule(wake, this.db.next_wake(directory || this.#cold));
+        this.#cold = false;
+      } catch { /* prearmed */ }
+    }
+    return reply;
   }
 
   #check(message) {
@@ -187,11 +210,13 @@ export class Server extends DurableObject {
     const redirect = await this.#remember(this.db.provider_redirect(message, this.send));
     if (redirect === null) return null;
     return turn(this.ctx, async () => {
-      if (redirect.joining()) {
-        try { await this.arm(); } catch { return JSON.stringify([redirect.failed(), null]); }
+      const joining = redirect.joining();
+      let wake;
+      if (this.#cold || op === '/oidc/callback') {
+        try { wake = await this.arm(); } catch { return JSON.stringify([redirect.failed(), null]); }
       }
       const unreachable = op === '/oidc/start' ? redirect.unreachable() : null;
-      const reply = await this.#remember(redirect.finish());
+      const reply = await this.#finish(wake, joining, redirect.finish());
       const [to] = JSON.parse(reply);
       if (op === '/oidc/start' && !https(new URL(to, this.env[address]))) {
         return JSON.stringify([unreachable, null]);
@@ -203,9 +228,10 @@ export class Server extends DurableObject {
   request(message) {
     return turn(this.ctx, async () => {
       const request = this.#check(message);
-      // Set a durable wakeup *before* reserving, deleting or asking another object to commit.
-      if (this.db.needs_repair_alarm(message)) await this.arm();
-      const reply = await this.#remember(this.db.request(message, this.send));
+      // Arm before the first write. A refresh only extends an existing deadline.
+      const directory = this.db.needs_repair_alarm(request.op);
+      const wake = this.#cold || directory || this.db.needs_access_alarm(request.op) ? await this.arm() : null;
+      const reply = await this.#finish(wake, directory, this.db.request(message, this.send));
       // A receipt for configuration committed by this object, not the version serving ingress.
       if (request.op !== 'server.info') return reply;
       const fields = JSON.parse(reply);
@@ -216,11 +242,20 @@ export class Server extends DurableObject {
 
   alarm() {
     return turn(this.ctx, async () => {
-      const storage = this.ctx.storage;
-      await storage.setAlarm(Date.now() + minute);
-      const delay = await this.db.repair(this.send);
-      if (delay) await storage.setAlarm(Date.now() + delay);
-      else await storage.deleteAlarm();
+      const wake = await this.arm();
+      let access;
+      try { access = this.db.expire_access(this.send) ?? Infinity; }
+      catch { access = wake.armed; }
+      finally { this.memory.holdUntil(this.db.memory_until()); }
+      // A stalled workspace must not strand an earlier local batch. Conversely,
+      // a failed local transaction must not prevent directory repair.
+      if (access < wake.armed) {
+        await this.ctx.storage.setAlarm(access);
+        wake.armed = access;
+      }
+      const directory = await this.db.repair(this.send) ?? Infinity;
+      await this.#schedule(wake, Math.min(access, directory));
+      this.#cold = false;
     });
   }
 }

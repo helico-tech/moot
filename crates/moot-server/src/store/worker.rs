@@ -1,4 +1,5 @@
 //! A single Durable Object, with its own local SQL and synchronous transaction runner.
+pub mod access_expiry;
 pub mod access_keys;
 mod account_tokens;
 mod accounts;

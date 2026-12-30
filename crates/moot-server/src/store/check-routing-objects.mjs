@@ -7,6 +7,14 @@ const day = 86_400_000;
 
 export class CheckServer extends Server {
   constructor(ctx, env) {
+    if (env.BEFORE_EXPIRY) {
+      const { files, address, full } = JSON.parse(env.BEFORE_EXPIRY);
+      const sql = ctx.storage.sql;
+      for (const file of files) sql.exec(file + '\n; SELECT 1;');
+      sql.exec('CREATE TABLE moot_schema(singleton INTEGER PRIMARY KEY, kind TEXT, version INTEGER)');
+      sql.exec("INSERT INTO moot_schema VALUES (1, 'server', ?)", files.length);
+      sql.exec('INSERT INTO link_limits VALUES (?, ?)', new Uint8Array(address).buffer, full);
+    }
     super(ctx, env);
     if (env.TEST_PROVIDER) {
       this.provider = new TestProvider(env.TEST_PROVIDER);
@@ -236,7 +244,89 @@ export class CheckServer extends Server {
   }
   async arm() {
     if (this.fault === 'before arm') throw Error('Interrupted');
-    await super.arm();
+    return super.arm();
+  }
+  async wakeAt() { return this.ctx.storage.getAlarm(); }
+  async accessTurn(at, action, fault) {
+    const storage = this.ctx.storage;
+    const now = Date.now;
+    try {
+      Date.now = () => at;
+      if (action === 'alarm') {
+        // Delivery consumes the old wake before the handler runs.
+        await storage.deleteAlarm();
+        if (fault) this.failCommit(fault);
+        try { await this.alarm(); return true; } catch { return false; }
+      }
+      const site = this.env.MOOT_URL;
+      const message = { site, origin: site, op: action, address: '192.0.2.9',
+        content_type: 'application/json', body: action === 'auth.use_link' ? '{"token":"wrong"}' : '{}' };
+      const [status, reply] = JSON.parse(await this.request(JSON.stringify(message)));
+      return [status, reply.error?.retry_after ?? null];
+    } finally { Date.now = now; }
+  }
+  expiryRows(at) {
+    const sql = this.ctx.storage.sql;
+    sql.exec(`INSERT INTO access_keys VALUES (zeroblob(32), 'rescue', zeroblob(32), NULL, 0, 1);
+      INSERT INTO links (kind, hash, created_at) VALUES ('setup', zeroblob(32), 0)`);
+    for (let id = 1; id <= 68; id++) {
+      const due = at + (id === 67 ? 1 : id === 68 ? 2000 : 0);
+      const last = due - 90 * day;
+      const key = new Uint8Array(32).fill(id).buffer;
+      sql.exec('INSERT INTO accounts (id, uid, handle, name, created_at) VALUES (?, ?, ?, ?, 0)',
+        id, key.slice(0, 16), `user${id}`, 'Test');
+      sql.exec('INSERT INTO old_handles VALUES (?, ?, ?)', `old${id}`, id, due);
+      sql.exec('INSERT INTO sessions (account_id, hash, verified_at, created_at, last_used_at) VALUES (?, ?, 0, 0, ?)', id, key, last);
+      sql.exec(`INSERT INTO tokens (account_id, hash, name, may, created_at, last_used_at) VALUES (?, ?, 'Test', 'read', ?, ?)`,
+        id, key, id % 2 ? last : 0, id % 2 ? null : last);
+      sql.exec(`INSERT INTO links (kind, hash, account_id, created_at, expires_at) VALUES ('sign_in', ?, ?, 0, ?)`, key, id, due);
+      sql.exec('INSERT INTO link_limits VALUES (?, ?, ?)', key, due, at - 1000);
+    }
+  }
+  expiryReads() {
+    const sql = this.ctx.storage.sql, exec = sql.exec.bind(sql), reads = [];
+    sql.exec = (...args) => {
+      const cursor = exec(...args);
+      reads.push(cursor);
+      return cursor;
+    };
+    try {
+      this.db.next_wake(false);
+      return reads.reduce((n, cursor) => n + cursor.rowsRead, 0);
+    } finally { delete sql.exec; }
+  }
+  extendAccess(at) {
+    const sql = this.ctx.storage.sql;
+    sql.exec('UPDATE old_handles SET until = ? WHERE account_id = 66', at);
+    sql.exec('UPDATE sessions SET last_used_at = ? WHERE account_id = 66', at - 90 * day);
+    sql.exec('UPDATE tokens SET last_used_at = ? WHERE account_id = 66', at - 90 * day);
+    sql.exec('UPDATE links SET expires_at = ? WHERE account_id = 66', at);
+    sql.exec('UPDATE link_limits SET full_at = ? WHERE rowid = 66', at);
+  }
+  accessCounts() {
+    const sql = this.ctx.storage.sql;
+    return sql.exec(`SELECT (SELECT count(*) FROM old_handles), (SELECT count(*) FROM sessions),
+      (SELECT count(*) FROM tokens), (SELECT count(*) FROM links WHERE kind = 'sign_in'),
+      (SELECT count(*) FROM link_limits), (SELECT count(*) FROM links WHERE kind = 'setup'),
+      (SELECT count(*) FROM access_keys WHERE purpose = 'rescue' AND NOT active AND used_at = 1)`)
+      .raw().toArray()[0];
+  }
+  debt() { return this.ctx.storage.sql.exec('SELECT full_at, charged_at FROM link_limits').raw().toArray(); }
+  reverseBuckets(at) {
+    const sql = this.ctx.storage.sql;
+    for (let id = 1; id <= 66; id++) {
+      sql.exec('INSERT INTO link_limits VALUES (?, ?, ?)', new Uint8Array(32).fill(id).buffer,
+        id === 1 ? at : at + 95_000, id === 1 ? at - 1000 : at + 90_000);
+    }
+  }
+  ageAccess(at, token) {
+    const sql = this.ctx.storage.sql;
+    if (token) sql.exec('UPDATE tokens SET last_used_at = ? WHERE id = 3', at - 90 * day);
+    else sql.exec('UPDATE sessions SET last_used_at = ? WHERE account_id = 11', at - 90 * day);
+  }
+  retainWorkspace(at) {
+    const sql = this.ctx.storage.sql;
+    sql.exec(`INSERT INTO workspaces (address, name, ready, created_at, deleted_at) VALUES ('gone','Gone',1,0,?)`, at);
   }
   async armNow() { await this.ctx.storage.setAlarm(Date.now()); }
   async armed() { return await this.ctx.storage.getAlarm() !== null; }
