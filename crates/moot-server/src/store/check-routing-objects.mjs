@@ -42,6 +42,15 @@ export class CheckServer extends Server {
       },
     };
     super(ctx, { ...env, FILES: files });
+    const storage = ctx.storage;
+    const transaction = storage.transactionSync.bind(storage);
+    storage.transactionSync = work => {
+      if (this.failRead) {
+        this.failRead = false;
+        throw new Error('Private Server read failure');
+      }
+      return transaction(work);
+    };
     const send = this.send;
     this.send = async (id, message) => {
       const [, command] = JSON.parse(message);
@@ -54,6 +63,8 @@ export class CheckServer extends Server {
       if (this.fault === 'before inspection' && command.Call?.stream?.Inspect) throw new Error('Interrupted');
       if (this.fault === `before ${op}`) throw new Error('Interrupted');
       const reply = await send(id, message);
+      // The next Server read after inspection belongs to final admission, before publication RPC.
+      if (this.fault === 'final admission' && command.Call?.stream?.Inspect) this.failRead = true;
       if (this.fault === `after ${op}` || (this.fault === 'after publication' && command.Call?.staged)) {
         throw new Error('Lost reply');
       }

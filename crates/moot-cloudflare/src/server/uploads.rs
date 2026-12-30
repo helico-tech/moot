@@ -165,21 +165,27 @@ impl Incoming {
         let coming = self.coming.clone().map_err(|_| JsValue::UNDEFINED)?;
         self.request.stream = Some(Box::new(Stream::Publish { coming, head: file.head, size: file.size }));
         let name = if shared { plan.checked.clone().ok_or(JsValue::UNDEFINED)? } else { file.name };
-        let staged = Some(Box::new(Staged { plan, name }));
-        // If the commit reply is lost, a retry must not turn one address into two files.
-        if let Some(claim) = &mut self.claim {
-            claim.used = true;
-        }
-        let answer = self.server.request(self.request.clone(), false, staged, self.grant.clone()).await;
-        publication(answer, self.claim.as_mut().map(|one| &mut one.used))
+        let staged = Box::new(Staged { plan, name });
+        let used = self.claim.as_mut().map(|one| &mut one.used);
+        publish(&self.server, self.request.clone(), staged, self.grant.clone(), used).await
     }
 }
 
-/// Only a confirmed refusal can release the claim and discard a staged object. A storage
-/// error or rejected RPC can hide a successful commit. Null means a stale mapping.
-pub(super) fn publication(answer: Result<Value>, used: Option<&mut bool>) -> Reply {
+/// Local admission failures cannot have committed. After dispatch, only an explicit
+/// refusal or a stale mapping (null) can release the claim and discard the fresh object.
+pub(super) async fn publish(
+    server: &Server,
+    request: Request,
+    staged: Box<Staged>,
+    grant: Option<Grant>,
+    used: Option<&mut bool>,
+) -> Reply {
+    let mut unkeyed = false;
+    let dispatched = used.unwrap_or(&mut unkeyed);
+    let answer = server.request(request, false, Some((staged, dispatched)), grant).await;
     let refusal = match answer {
         Ok(Value::Null) => unavailable(),
+        Err(error) if !*dispatched => error,
         Err(error)
             if matches!(
                 error.code,
@@ -194,8 +200,6 @@ pub(super) fn publication(answer: Result<Value>, used: Option<&mut bool>) -> Rep
         }
         other => return response(other),
     };
-    if let Some(used) = used {
-        *used = false;
-    }
+    *dispatched = false;
     Ok(Array::of2(&"discard".into(), &response(Err(refusal))?).into())
 }

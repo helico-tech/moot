@@ -105,10 +105,21 @@ struct Server {
     binding: Function,
 }
 
+/// The flag belongs to this publication only, not to the earlier inspection RPC.
+type Publication<'a> = (Box<Staged>, &'a mut bool);
+
 impl Server {
     /// A rejected RPC may still have committed. Never translate it into a negative probe.
     async fn call<T: DeserializeOwned>(&self, key: &Key, command: Command) -> Result<T> {
+        self.send(key, command, None).await
+    }
+
+    async fn send<T: DeserializeOwned>(&self, key: &Key, command: Command, dispatched: Option<&mut bool>) -> Result<T> {
         let body = serde_json::to_string(&(key, command)).map_err(|_| unavailable())?;
+        // Even a throw from the binding can hide a successful commit.
+        if let Some(dispatched) = dispatched {
+            *dispatched = true;
+        }
         let sent = self
             .binding
             .call2(&JsValue::UNDEFINED, &key.id.to_string().into(), &body.into())
@@ -311,11 +322,11 @@ impl Server {
         &self,
         request: Request,
         approved: bool,
-        staged: Option<Box<Staged>>,
+        publication: Option<Publication<'_>>,
         grant: Option<Grant>,
     ) -> Result<Value> {
         let (site, workspace) = (request.site.clone(), request.workspace.clone());
-        self.admit(request, approved, staged, grant)
+        self.admit(request, approved, publication, grant)
             .await
             .map_err(|e| identity::way_in(e, Some(site), workspace.as_deref()))
     }
@@ -324,7 +335,7 @@ impl Server {
         &self,
         request: Request,
         approved: bool,
-        staged: Option<Box<Staged>>,
+        publication: Option<Publication<'_>>,
         grant: Option<Grant>,
     ) -> Result<Value> {
         let op = row::find(&request.op).ok_or_else(|| row::no_operation(&request.op))?;
@@ -354,6 +365,7 @@ impl Server {
                 return Err(moot_server::addresses::ended());
             }
             // Never forward the original credentials or body to a replacement workspace.
+            let (staged, dispatched) = publication.unzip();
             if staged.as_ref().is_some_and(|file| file.plan.key != key)
                 || request.checked_workspace.as_ref().is_some_and(|checked| checked != &key)
             {
@@ -376,7 +388,7 @@ impl Server {
                 stream: request.stream,
                 staged,
             };
-            let answer = self.call::<Result<Value>>(&key, command).await?;
+            let answer = self.send::<Result<Value>>(&key, command, dispatched).await?;
             if touch {
                 self.touch(&asks);
             }
@@ -513,17 +525,17 @@ impl Database {
                         return response(Err(unavailable()));
                     }
                     let approved = approved_delete && request.op == "workspace.delete";
-                    let upload = request.op == "file.upload";
-                    let staged = match staged {
-                        Some(value) if upload => Some(serde_json::from_str(&value).map_err(|_| JsValue::UNDEFINED)?),
-                        Some(_) => return response(Err(unavailable())),
-                        None => None,
-                    };
-                    if upload && staged.is_none() {
-                        return uploads::prepare(&server, request, addresses).await;
+                    if request.op == "file.upload" {
+                        let Some(value) = staged else {
+                            return uploads::prepare(&server, request, addresses).await;
+                        };
+                        let file = serde_json::from_str(&value).map_err(|_| JsValue::UNDEFINED)?;
+                        return uploads::publish(&server, request, file, None, None).await;
                     }
-                    let answer = server.request(request, approved, staged, None).await;
-                    if upload { uploads::publication(answer, None) } else { response(answer) }
+                    if staged.is_some() {
+                        return response(Err(unavailable()));
+                    }
+                    response(server.request(request, approved, None, None).await)
                 }
                 _ => response(Err(unavailable())),
             }

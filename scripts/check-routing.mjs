@@ -21,7 +21,8 @@ async function fixture(mf) {
       body: JSON.stringify(body) });
     const value = await response.json();
     if (expected === 429) assert.equal(response.headers.get('retry-after'), String(value.error.retry_after));
-    assert.equal(response.status, expected, path.endsWith('/file.download') ? path : `${path}: ${JSON.stringify(value)}`);
+    // A successful response can contain a live upload or download key.
+    assert.equal(response.status, expected, path);
     return value;
   }
   const create = (address, expected = 200) => call('workspace.create', { name: `Team ${address}`, address }, admin, expected);
@@ -151,6 +152,21 @@ async function streamedFiles(mf, server, team, call, writer, png, keys, counts) 
   await team.changeObject(big.id, repairedName.split('/').at(-1));
   await send(changed, large);
   console.log('PASS: raw quota checked before storage and at commit, stale shared mapping refused, same key retries');
+
+  for (const [who, bytes] of [[admin, 'fresh after local failure'], [writer, png]]) {
+    const retry = (await issue(who)).upload_url;
+    const stored = await keys(), previous = await counts();
+    await server.faultAt('final admission');
+    const refused = await send(retry, bytes, {}, 500);
+    await server.faultAt(null);
+    assert.equal(refused.error.code, 'internal');
+    assert.deepEqual(await counts(), previous);
+    assert.deepEqual(await keys(), stored);
+    await send(retry, bytes);
+    await send(retry, bytes, {}, 410);
+    assert.equal((await counts()).files, previous.files + 1);
+  }
+  console.log('PASS: failed Server read before publication discards only fresh bytes and releases the upload key');
 
   const stable = await keys();
   const start = await counts();
