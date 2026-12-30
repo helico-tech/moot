@@ -339,6 +339,8 @@ pub(crate) enum Saved {
     Lost { workspace: i64, webhook: i64, events: Option<i64> },
     Push { workspace: i64, service: String, reason: String, status: Option<i64> },
     Dropped { workspace: i64, pushes: i64 },
+    Down { service: String, reason: String, browsers: i64 },
+    Recovered { service: String, failed: i64 },
 }
 
 impl Saved {
@@ -353,6 +355,8 @@ impl Saved {
             Self::Lost { workspace, webhook, events } => lost(workspace, webhook, events)?,
             Self::Push { workspace, service, reason, status } => push(workspace, &service, &reason, status)?,
             Self::Dropped { workspace, pushes } => dropped(workspace, pushes)?,
+            Self::Down { service, reason, browsers } => down(&service, &reason, browsers)?,
+            Self::Recovered { service, failed } => recovered(&service, failed)?,
         };
         (record.row.event == row.event).then_some(record)
     }
@@ -363,13 +367,29 @@ impl Saved {
     }
 }
 
+fn push_service(service: &str) -> Option<&'static str> {
+    crate::push_protocol::SERVICES.into_iter().map(|name| name.trim_start_matches('.')).find(|s| *s == service)
+}
+
+fn push_reason(reason: &str) -> Option<&'static str> {
+    ["status", "timeout", "silent", "other"].into_iter().find(|r| *r == reason)
+}
+
+fn down(service: &str, reason: &str, browsers: i64) -> Option<Record> {
+    let (service, reason) = (push_service(service)?, push_reason(reason)?);
+    (1..=3).contains(&browsers).then(|| Record::from(event::push::service_down { service, reason, browsers }))
+}
+
+fn recovered(service: &str, failed: i64) -> Option<Record> {
+    let service = push_service(service)?;
+    (failed > 0).then(|| Record::from(event::push::works_again { service, failed }))
+}
+
 fn push(workspace: i64, service: &str, reason: &str, status: Option<i64>) -> Option<Record> {
     if !(1..=9_007_199_254_740_991).contains(&workspace) || status.is_some_and(|s| !(100..=599).contains(&s)) {
         return None;
     }
-    let service =
-        crate::push_protocol::SERVICES.into_iter().map(|name| name.trim_start_matches('.')).find(|s| *s == service)?;
-    let reason = ["status", "timeout", "silent", "other"].into_iter().find(|r| *r == reason)?;
+    let (service, reason) = (push_service(service)?, push_reason(reason)?);
     Some(event::push::failed { workspace, service: Some(service), reason, status, cause: None }.into())
 }
 
@@ -381,6 +401,8 @@ fn dropped(workspace: i64, pushes: i64) -> Option<Record> {
 pub enum PushWarning {
     Failed(event::push::failed),
     Dropped(event::push::dropped),
+    Down(event::push::service_down),
+    Recovered(event::push::works_again),
 }
 
 impl PushWarning {
@@ -397,6 +419,13 @@ impl PushWarning {
             }
             Self::Dropped(event::push::dropped { workspace, pushes }) => {
                 (Saved::Dropped { workspace, pushes }, dropped(workspace, pushes)?)
+            }
+            Self::Down(event::push::service_down { service, reason, browsers }) => {
+                let saved = Saved::Down { service: service.into(), reason: reason.into(), browsers };
+                (saved, down(service, reason, browsers)?)
+            }
+            Self::Recovered(event::push::works_again { service, failed }) => {
+                (Saved::Recovered { service: service.into(), failed }, recovered(service, failed)?)
             }
         };
         let key = record.row.key(&record.fields);
@@ -436,6 +465,7 @@ pub(crate) const DIAGNOSTICS: &[&Row] = &[
     &event::http::limited::ROW,
     &event::push::failed::ROW,
     &event::push::dropped::ROW,
+    &event::push::service_down::ROW,
     &event::hook::lost::ROW,
 ];
 
@@ -444,6 +474,9 @@ pub(crate) fn diagnostic(name: &str) -> Option<&'static Row> {
 }
 
 pub(crate) fn repeat(name: &str) -> Option<&'static Row> {
+    if name == event::push::works_again::ROW.event {
+        return Some(&event::push::works_again::ROW);
+    }
     if name == event::auth::not_signed_in::ROW.event {
         return Some(&event::auth::not_signed_in::ROW);
     }

@@ -468,6 +468,23 @@ impl Server {
         Ok(looking)
     }
 
+    async fn push_browsers(&self) -> Result<store::push_queue::Browsers> {
+        let mut all = store::push_queue::Browsers::default();
+        for key in self.db.read(lifecycle::push_keys)? {
+            let sample: store::push_queue::Browsers =
+                self.call(&key, Command::Push(crate::push::Push::Browsers)).await?;
+            for (seen, browsers) in all.iter_mut().zip(sample) {
+                for browser in browsers {
+                    if seen.len() == 3 {
+                        break;
+                    }
+                    seen.insert(browser);
+                }
+            }
+        }
+        Ok(all)
+    }
+
     async fn expire_pushes(&self, now: Time) -> Result<()> {
         use moot_server::store::push_expiry;
         let visit = self.db.write(|tx, _| push_expiry::visit(tx, now), |_| {})?;
@@ -1814,6 +1831,17 @@ impl Database {
             let _ = inspect.call1(&JsValue::UNDEFINED, &line.into());
         }
         Ok(next.into_iter().chain(run.expires()).min().map(|time| time.0 as f64))
+    }
+
+    pub fn review_pushes(&self, binding: Function, env: &JsValue, sink: Function, saved: String, now: i64) -> Promise {
+        let server = Server::new(self, binding);
+        let review = crate::delivery::PushReview::new(self, env, sink, saved, now);
+        future_to_promise(async move {
+            let server = server.ok_or(JsValue::UNDEFINED)?;
+            let review = review.ok_or(JsValue::UNDEFINED)?;
+            let browsers = if review.needs_browsers() { server.push_browsers().await.ok() } else { None };
+            Ok(review.finish(&server.db, browsers).into())
+        })
     }
 
     pub fn expire_pushes(&self, binding: Function, now: i64) -> Promise {

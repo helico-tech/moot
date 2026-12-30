@@ -1,4 +1,6 @@
 //! The Workspace owns the queue. Server remembers only which objects need another visit.
+use std::collections::BTreeSet;
+
 use moot_api::Time;
 use serde::{Deserialize, Serialize};
 
@@ -10,13 +12,64 @@ use super::{
 };
 use crate::push_protocol::{self, News, SERVICES};
 use crate::push_turns::{Places, WAITING, Whose};
+use crate::secrets;
 
 const PAGE: usize = 32;
 
+/// A fixed-size receipt. Never send a list of active users or their endpoints back to Server.
+#[derive(Default, PartialEq, Serialize, Deserialize)]
+pub struct Notes {
+    pub dropped: usize,
+    pub no_subscription: u64,
+    pub looking: [u64; SERVICES.len()],
+    pub too_many: usize,
+}
+
+fn service(endpoint: &str) -> Option<usize> {
+    let name = push_protocol::service_of(endpoint)?;
+    SERVICES.iter().position(|s| s.trim_start_matches('.') == name)
+}
+
+fn skipped(tx: &Transaction, message: i64, looking: &[i64]) -> Result<Notes> {
+    let sql = format!(
+        "SELECT count(*) FROM ({NOTIFIED}) n WHERE NOT EXISTS
+        (SELECT 1 FROM push_subscriptions p WHERE p.user_id = n.id AND NOT p.off)"
+    );
+    let no_subscription = tx.query_row(&sql, [message], |r| r.get::<_, u32>(0))?;
+    let mut notes = Notes { no_subscription: no_subscription.into(), ..Default::default() };
+    if !looking.is_empty() {
+        let sql = format!(
+            "SELECT p.id, p.endpoint FROM push_subscriptions p
+            WHERE p.id > ?3 AND NOT p.off AND p.user_id IN (SELECT value FROM json_each(?2))
+            AND p.user_id IN ({NOTIFIED}) ORDER BY p.id LIMIT ?4"
+        );
+        let looking = serde_json::to_string(looking)?;
+        let mut statement = tx.prepare_cached(&sql)?;
+        let mut after = 0i64;
+        loop {
+            let mut rows = statement.query(params![message, looking, after, PAGE as i64])?;
+            let mut count = 0;
+            while let Some(row) = rows.next()? {
+                after = row.get(0)?;
+                if let Some(i) = service(&row.text(1)?) {
+                    notes.looking[i] += 1;
+                }
+                count += 1;
+            }
+            if count < PAGE {
+                break;
+            }
+        }
+    }
+    Ok(notes)
+}
+
 /// In the message transaction, after mentions, only on the new-message branch. Nobody active
 /// at that point can become eligible by going away while the queue drains.
-pub fn enqueue(tx: &Transaction, key: &Key, message: i64, looking: &[i64]) -> Result<usize> {
+pub fn enqueue(tx: &Transaction, key: &Key, message: i64, looking: &[i64]) -> Result<Notes> {
     lifecycle::gate(tx, key, false)?;
+    // Missing diagnostic reads must not turn a message into a failed write.
+    let mut notes = skipped(tx, message, looking).unwrap_or_default();
     let looking = serde_json::to_string(looking)?;
     let from = format!(
         "FROM ({NOTIFIED}) n JOIN push_subscriptions p ON p.user_id = n.id
@@ -25,7 +78,7 @@ pub fn enqueue(tx: &Transaction, key: &Key, message: i64, looking: &[i64]) -> Re
     );
     let count: usize = tx.query_row(&format!("SELECT count(*) {from}"), params![message, looking], |r| r.get(0))?;
     if count == 0 {
-        return Ok(0);
+        return Ok(notes);
     }
     let waiting: usize = tx.query_row("SELECT count(*) FROM push_queue", [], |r| r.get(0))?;
     let dropped = (waiting + count).saturating_sub(WAITING);
@@ -42,7 +95,8 @@ pub fn enqueue(tx: &Transaction, key: &Key, message: i64, looking: &[i64]) -> Re
           ORDER BY p.user_id DESC, p.id DESC LIMIT ?3) ORDER BY user_id, id"
     );
     tx.execute(&sql, params![message, looking, WAITING as i64])?;
-    Ok(dropped)
+    notes.dropped = dropped;
+    Ok(notes)
 }
 
 /// A short-lived offer, not an authorization. No endpoint, message or browser key leaves with it.
@@ -61,8 +115,7 @@ const BROWSERS: &str = "FROM push_queue q JOIN push_browsers b ON b.id = q.brows
     JOIN push_subscriptions p ON p.id = b.subscription_id JOIN users u ON u.id = p.user_id";
 
 fn target(row: &Row) -> QueryResult<Target> {
-    let name = push_protocol::service_of(&row.text(5)?);
-    let service = SERVICES.iter().position(|s| Some(s.trim_start_matches('.')) == name);
+    let service = service(&row.text(5)?);
     Ok(Target {
         id: row.get(0)?,
         browser: row.get(1)?,
@@ -88,9 +141,14 @@ pub fn gone(tx: &Transaction, key: &Key, browser: i64) -> Result<bool> {
     )? == 1)
 }
 
+pub enum Taken {
+    Post(Box<News>, [u8; 32]),
+    Skipped(&'static str),
+}
+
 /// Commit consumption before releasing a post. Interruption after this point can lose it,
 /// but neither a repeated alarm nor a lost RPC reply can send a second copy.
-pub fn take(tx: &Transaction, key: &Key, offer: &Target, signed_in: bool, looking: bool) -> Result<Option<News>> {
+pub fn take(tx: &Transaction, key: &Key, offer: &Target, signed_in: bool, looking: bool) -> Result<Option<Taken>> {
     lifecycle::gate(tx, key, false)?;
     let sql = format!("{TARGET}, q.message_id, p.p256dh, p.auth {BROWSERS} WHERE q.id = ?1");
     let current = tx
@@ -116,12 +174,44 @@ pub fn take(tx: &Transaction, key: &Key, offer: &Target, signed_in: bool, lookin
     };
     if !signed_in {
         gone(tx, key, offer.browser)?;
-        return Ok(None);
+        return Ok(Some(Taken::Skipped("signed_out")));
     }
     if looking {
-        return Ok(None);
+        return Ok(Some(Taken::Skipped("looking")));
     }
-    push_protocol::news(tx, message, browser)
+    Ok(Some(match push_protocol::news(tx, message, browser)? {
+        Some(news) => Taken::Post(Box::new(news), secrets::hash(&subscription.endpoint)),
+        None => Taken::Skipped("deleted"),
+    }))
+}
+
+/// Three distinct failures suffice without a census. For fewer than three failures,
+/// three live browsers already disprove “all”. Bound every SQL page and the RPC reply.
+pub type Browsers = [BTreeSet<[u8; 32]>; SERVICES.len()];
+
+pub fn browsers(tx: &Transaction, key: &Key) -> Result<Browsers> {
+    lifecycle::gate(tx, key, false)?;
+    let mut seen = Browsers::default();
+    let mut statement = tx
+        .prepare_cached("SELECT id, endpoint FROM push_subscriptions WHERE id > ?1 AND NOT off ORDER BY id LIMIT ?2")?;
+    let mut after = 0i64;
+    loop {
+        let mut rows = statement.query([after, PAGE as i64])?;
+        let mut count = 0;
+        while let Some(row) = rows.next()? {
+            after = row.get(0)?;
+            let endpoint = row.text(1)?;
+            if let Some(i) = service(&endpoint)
+                && seen[i].len() < 3
+            {
+                seen[i].insert(secrets::hash(&endpoint));
+            }
+            count += 1;
+        }
+        if count < PAGE || seen.iter().all(|one| one.len() == 3) {
+            return Ok(seen);
+        }
+    }
 }
 
 // Server database below. Only the serialized Server turn moves a wake or admits a batch.

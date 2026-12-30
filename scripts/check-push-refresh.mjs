@@ -379,6 +379,10 @@ export async function pushRefresh(run) {
     for (let i = 0; i < 20; i++) await refresh(browser(i));
     assert.deepEqual(await ws.subscriptions(), Array.from({ length: 20 }, (_, i) => [2, 2, 0, browser(i).endpoint]));
     assert.equal(await ws.state(), original);
+    await server.healthMode();
+    await refresh(browser(20));
+    const none = (await call('server.check', {})).pushes.find(p => p.service === 'none');
+    assert.deepEqual(none.skipped, [{ reason: 'too_many', count: 1 }]);
     console.log('PASS: HTTP browser-only refresh, real validation, endpoint transfer, opt-out, 20 browser cap, rollback and lost replies');
   });
   await run(async (_, mf) => {

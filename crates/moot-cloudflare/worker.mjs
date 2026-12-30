@@ -644,16 +644,10 @@ export class Server extends DurableObject {
       if (result.recheck) this.streams.changed.add(id);
       if (result.count) this.streams.publish(result.key, result.count);
       if (result.signal) {
-        const { Typing, Presence, PushesDropped } = JSON.parse(result.signal);
+        const { Typing, Presence, Pushes } = JSON.parse(result.signal);
         if (Typing) this.streams.typing = { key: result.key, ...Typing };
         if (Presence) this.streams.said = Presence;
-        if (PushesDropped) {
-          // Both admission paths already armed cleanup. Never repeat a committed message for a warning.
-          try {
-            const bindings = this.diagnosticBindings();
-            if (bindings) this.db.record_dropped(JSON.stringify(result.key), PushesDropped, bindings.env, bindings.sink);
-          } catch { /* Keep the committed answer. */ }
-        }
+        if (Pushes) this.pushes.note(result.key, Pushes);
       }
       return result.reply;
     } catch (error) {
@@ -1146,7 +1140,11 @@ export class Server extends DurableObject {
       }
       const live = await this.streams.flush(true);
       const pushes = force ? [] : await this.pushes.plan(expire);
-      const pending = await this.pushes.schedule(now);
+      if (!force && this.pushes.reviewWake() <= now && await this.pushes.review(now)) {
+        // A service warning can create the first diagnostic deadline since drain().
+        local = Math.min(local ?? Infinity, now + minute);
+      }
+      const pending = await this.pushes.schedule(now, !force);
       await this.streams.wakeAt(Math.min(earlier, live), { finish: next, cleaned: local, access: nextAccess, push: pending });
       await storage.sync();
       for (const attempt of pushes) this.pushes.running.set(attempt, new AbortController());

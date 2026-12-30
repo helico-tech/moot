@@ -143,6 +143,7 @@ export class CheckServer extends Server {
       const hold = storage.kv.get('delay-reply');
       if (!hold && !this.fault) return answer;
       const command = JSON.parse(message)[1];
+      if (command.Send && this.fault === 'lost send receipt') throw Error('Lost send receipt');
       if (this.fault === 'slow create') this.now += command === 'Probe' ? 1200 : 900;
       if (this.fault === 'slow publication' && command.Call?.stream?.Publish) this.now += 2100;
       if (hold && command[hold]) {
@@ -303,6 +304,7 @@ export class CheckServer extends Server {
       }
       if (command.Refresh?.commit && this.fault === 'late refresh receipt') Date.now = () => this.faultTime;
       if (command.Refresh?.commit && this.fault === 'lost refresh') throw Error('Lost refresh');
+      if (command.Push?.Gone && this.fault === 'after gone') throw Error('Lost removal');
       if (command.Push?.Take && this.fault === 'after take') throw Error('Lost post');
       if (op === 'Call') {
         this.calls++;
@@ -1365,6 +1367,10 @@ export class CheckServer extends Server {
   }
   resumePush(answer, count = this.pushRelease.length, offset = 0) {
     for (const resolve of this.pushRelease.splice(offset, count)) resolve(answer);
+  }
+  pushHealth() {
+    const kv = this.ctx.storage.kv;
+    return { wake: kv.get('pushAt') ?? null, saved: kv.get('push-totals') };
   }
   async pushState() {
     return JSON.stringify({ sent: this.sent, takes: this.takes, targets: this.targets,

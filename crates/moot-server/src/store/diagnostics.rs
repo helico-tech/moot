@@ -150,7 +150,7 @@ impl Store {
         &self,
         run: &super::LogRun,
         base: log::Policy,
-        key: &super::lifecycle::Key,
+        key: Option<&super::lifecycle::Key>,
         warning: log::PushWarning,
         now: Time,
     ) -> Result<Option<String>> {
@@ -159,7 +159,9 @@ impl Store {
         }
         self.write(
             |tx, _| {
-                if super::lifecycle::delivery_active(tx, key)? != Some(true) {
+                if let Some(key) = key
+                    && super::lifecycle::delivery_active(tx, key)? != Some(true)
+                {
                     return Err(Error::Value);
                 }
                 let levels = run.observed_levels(tx, base, now)?;

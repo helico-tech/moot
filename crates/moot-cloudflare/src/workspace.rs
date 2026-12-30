@@ -360,7 +360,7 @@ fn no_membership() -> Result<Value, ApiError> {
 /// A private instruction for Server, never part of the HTTP result or event log.
 #[derive(Serialize)]
 enum Signal {
-    PushesDropped(usize),
+    Pushes(store::push_queue::Notes),
     Typing { users: Vec<i64>, frame: String },
     Presence { key: Key, user: i64, session: Option<i64>, token: Option<i64>, active: bool },
 }
@@ -524,6 +524,12 @@ struct Turn {
 }
 
 impl Turn {
+    fn pushes(&mut self, notes: store::push_queue::Notes) {
+        if notes != store::push_queue::Notes::default() {
+            self.signal = Some(Signal::Pushes(notes));
+        }
+    }
+
     async fn arm(&self) -> Result<(), ApiError> {
         let armed =
             self.prearm.call0(&JsValue::UNDEFINED).and_then(JsCast::dyn_into::<Promise>).map_err(|_| unavailable())?;
@@ -602,8 +608,7 @@ impl Database {
         match command {
             Command::Incoming { hash, body, run } => incoming(run).admit(hash, body, turn).await,
             Command::Post { hash, id, body, notification, run } => {
-                let dropped = incoming(run).post(hash, id, body, notification)?;
-                turn.signal = (dropped > 0).then_some(Signal::PushesDropped(dropped));
+                turn.pushes(incoming(run).post(hash, id, body, notification)?);
                 Ok(Value::Null)
             }
             Command::Refresh { principal, site, fields, commit } => {
@@ -638,7 +643,8 @@ impl Database {
                         let off = db.read(|tx| store::push_expiry::Off::matching(tx, &new))?;
                         return json(off);
                     };
-                    crate::push::keep(db, &key, &uid, &new, commit)?;
+                    let too_many = crate::push::keep(db, &key, &uid, &new, commit)?;
+                    turn.pushes(store::push_queue::Notes { too_many, ..Default::default() });
                     json(Done {})
                 })();
                 if initial { json((user_id, turn.waited_ms.map(|n| n as i64), answer)) } else { json(answer) }
@@ -738,8 +744,8 @@ impl Database {
                 access::admit(&asks, row.who)?;
                 access::key_opens(&asks, &row, Some(&fields))?;
                 let caller = asks.caller()?;
-                let result = send_message(db, &key, caller, fields, now, Some(&looking)).map(|(message, dropped)| {
-                    turn.signal = (dropped > 0).then_some(Signal::PushesDropped(dropped));
+                let result = send_message(db, &key, caller, fields, now, Some(&looking)).map(|(message, notes)| {
+                    turn.pushes(notes);
                     message
                 });
                 let not_noted = self.touch_token(caller, now);
@@ -1104,21 +1110,21 @@ fn send_message(
     fields: Value,
     now: Time,
     looking: Option<&[i64]>,
-) -> Result<(Value, usize), ApiError> {
+) -> Result<(Value, store::push_queue::Notes), ApiError> {
     let send = history::send(caller.id, input::read(fields)?, now, |tx, _| tx.charge_makes(caller, now))?;
-    let (message, dropped) = db.write(
+    let (message, notes) = db.write(
         |tx, out| {
             let (message, created) = send(tx, out)?;
-            let dropped = if created && let Some(looking) = looking {
+            let notes = if created && let Some(looking) = looking {
                 store::push_queue::enqueue(tx, key, message.id, looking)?
             } else {
-                0
+                Default::default()
             };
-            Ok((message, dropped))
+            Ok((message, notes))
         },
         |_| {},
     )?;
-    Ok((json(message)?, dropped))
+    Ok((json(message)?, notes))
 }
 
 // An out-of-range id cannot name a Worker row. Never round it to a neighbour in SQL.

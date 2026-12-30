@@ -53,10 +53,41 @@ export class Pushes {
     } catch { /* leave the guard and preserve the operation's reply */ }
   }
 
+  // Server's gate serializes these receipts with alarm evaluation and delivery results.
+  note(key, notes) {
+    try {
+      const bindings = this.server.diagnosticBindings();
+      if (!bindings) return;
+      const kv = this.server.ctx.storage.kv;
+      const saved = this.server.db.push_notes(JSON.stringify(key), JSON.stringify(notes), kv.get('push-totals'), bindings.env, bindings.sink);
+      if (saved) kv.put('push-totals', saved);
+    } catch { /* Keep the committed answer. */ }
+  }
+
+  reviewWake(after) {
+    try {
+      const saved = this.server.ctx.storage.kv.get('push-totals');
+      if (saved) return Number(this.server.db.push_review_wake(saved, after) ?? Infinity);
+    } catch { /* Diagnostics cannot stop the queue. */ }
+    return Infinity;
+  }
+
+  async review(now) {
+    const server = this.server;
+    try {
+      const bindings = server.diagnosticBindings();
+      if (!bindings) return;
+      const kv = server.ctx.storage.kv;
+      const saved = await server.db.review_pushes(server.sequence(), bindings.env, bindings.sink, kv.get('push-totals'), BigInt(now));
+      if (saved) kv.put('push-totals', saved);
+      return !!saved;
+    } catch { /* No retry of a notification for a failed observation. */ }
+  }
+
   async guard(now) {
     const expiry = Number(this.server.db.push_expiry() ?? Infinity);
     const delivery = this.enabled ? Number(this.server.db.push_wake() ?? Infinity) : Infinity;
-    await this.arm(paced(Math.min(expiry, delivery), now));
+    await this.arm(paced(Math.min(expiry, delivery, this.reviewWake()), now));
     return expiry <= now;
   }
 
@@ -94,9 +125,11 @@ export class Pushes {
     return batch;
   }
 
-  async schedule(now) {
+  async schedule(now, reviewed = false) {
     const due = this.enabled ? Number(this.server.db.push_wake() ?? Infinity) : Infinity;
-    return Math.min(this.expiry(now), paced(due, now));
+    // Do not poll an unavailable diagnostic store. Preserve other services' later deadlines.
+    const review = this.reviewWake(reviewed ? BigInt(now) : undefined);
+    return Math.min(this.expiry(now), paced(Math.min(due, review), now));
   }
 
   session(attempt) {
@@ -128,15 +161,20 @@ export class Pushes {
         }
       });
       // No await from the last check until the start of transport. No input gate spans it.
-      if (!post || controller.signal.aborted || this.session(attempt) == null ||
-          server.looking(key, this.now(), target.user).includes(target.user)) return;
+      if (!post || controller.signal.aborted) return;
+      try {
+        const bindings = server.diagnosticBindings();
+        if (bindings && target.service != null) {
+          const digest = post.digest && new Uint8Array(post.digest);
+          observation = server.db.push_receipt(target.service, digest, bindings.env, bindings.sink);
+        }
+      } catch { /* No diagnostic can refuse a delivery. */ }
+      if (post.skipped) { result = post.skipped; return; }
+      if (this.session(attempt) == null) { result = 'signed_out'; return; }
+      if (server.looking(key, this.now(), target.user).includes(target.user)) { result = 'looking'; return; }
       const url = new URL(post.url);
       this.quiet ??= new QuietAddresses();
       if (!push_destination(url.href)) return;
-      try {
-        const bindings = server.diagnosticBindings();
-        if (bindings) observation = server.db.push_receipt(url.href, bindings.env, bindings.sink);
-      } catch { /* No diagnostic can refuse a delivery. */ }
       if (this.quiet.rests(url.href, BigInt(this.now()))) {
         result = 'resting';
         return;
@@ -147,7 +185,8 @@ export class Pushes {
       if (!controller.signal.aborted || status === null) {
         const silent = this.quiet.note(url.href, status !== null, BigInt(this.now()));
         if (status === null) result = silent ? 'silent' : 'timeout';
-        else result = status >= 200 && status <= 299 ? 'sent' : 'failed';
+        // 404/410 have no result until Workspace confirms removal of this exact revision.
+        else if (status !== 404 && status !== 410) result = status >= 200 && status <= 299 ? 'sent' : 'failed';
       }
     } catch { /* lost replies never retry a consumed notification */ }
     finally {
@@ -162,7 +201,7 @@ export class Pushes {
         if (observation) {
           try {
             if (result) {
-              if (['failed', 'silent', 'timeout'].includes(result)) await server.armCleanup();
+              if (['failed', 'silent', 'timeout', 'sent'].includes(result)) await server.armCleanup().catch(() => {});
               const kv = server.ctx.storage.kv;
               const totals = observation.finish(server.db, JSON.stringify(key), result, status, kv.get('push-totals'), BigInt(this.now()));
               if (totals) kv.put('push-totals', totals);
@@ -178,8 +217,8 @@ export class Pushes {
           for (const [out, start] of scan.blockers) if (start >= after) scan.blockers.delete(out);
           if (!scan.blockers.size) this.scans.delete(id);
         }
-        const due = server.db.push_wake();
-        if (due != null) await this.arm(Number(due));
+        const due = Math.min(Number(server.db.push_wake() ?? Infinity), this.reviewWake());
+        if (due !== Infinity) await this.arm(due);
       });
     }
   }

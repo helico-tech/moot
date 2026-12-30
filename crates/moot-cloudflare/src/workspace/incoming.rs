@@ -76,14 +76,20 @@ impl Incoming<'_> {
         json(result?)
     }
 
-    pub fn post(&self, hash: [u8; 32], id: i64, body: String, notification: Notification) -> Result<usize, ApiError> {
+    pub fn post(
+        &self,
+        hash: [u8; 32],
+        id: i64,
+        body: String,
+        notification: Notification,
+    ) -> Result<push_queue::Notes, ApiError> {
         let db = &self.db.0;
         let result = (|| {
             db.read(|tx| current(tx, self.key, &hash, id))?;
             if matches!(notification, Notification::Failed) {
                 return Err(unavailable());
             }
-            let dropped = db.write(
+            let notes = db.write(
                 |tx, out| {
                     let hook = current(tx, self.key, &hash, id)?;
                     let (caller, input) = webhook_protocol::incoming(self.key.id, hook, body.as_bytes())?;
@@ -92,11 +98,11 @@ impl Incoming<'_> {
                     if created && let Notification::Armed(looking) = &notification {
                         return push_queue::enqueue(tx, self.key, message.id, looking);
                     }
-                    Ok(0)
+                    Ok(push_queue::Notes::default())
                 },
                 |_| {},
             )?;
-            Ok(dropped)
+            Ok(notes)
         })();
         self.note(id, result.as_ref().err());
         result

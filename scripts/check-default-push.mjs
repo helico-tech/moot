@@ -164,7 +164,7 @@ try {
     await call('team/push.keep', phone);
   }
   const counted = await totals();
-  assert.deepEqual([counted.sent, counted.failed, counted.skipped], [1, 2, [{ reason: 'gone', count: 2 }]]);
+  assert.deepEqual([counted.sent, counted.failed, counted.skipped], [1, 2, [{ reason: 'gone', count: 2 }, { reason: 'looking', count: 1 }]]);
   await call('team/push.unsubscribe');
   await call('team/push.keep', phone, owner, 410);
   await send('off');
