@@ -301,7 +301,7 @@ impl Database {
                 };
                 let asks = Asks { account: None, caller: Some(caller) };
                 // Server counted ordinary sessions. Only Workspace knows the token owner.
-                if initial && matches!(row.id, "file.upload" | "file.delete") && stream.is_none() {
+                if initial && (row.id == "file.upload" || Checked::handles(row.id)) && stream.is_none() {
                     db.charge(&asks, row.limit, now)?;
                 }
                 access::admit(&asks, row.who)?;
@@ -328,7 +328,7 @@ impl Database {
                     };
                     access::key_opens(&asks, &row, input.as_ref().ok())?;
                     let fields = Value::Object(input::fields(&row, input?)?);
-                    if row.id == "file.delete" {
+                    if Checked::handles(row.id) {
                         Checked::prepare(self, &asks, &row, fields, now)
                     } else {
                         // The inner result distinguishes a handler failure from refusal before admission.
@@ -339,7 +339,7 @@ impl Database {
                             }
                             "file.show" => {
                                 let file: OneFile = input::read(fields)?;
-                                let id = file_id(file.file_id)?;
+                                let id = exact_id(file.file_id, attachments::gone)?;
                                 json(db.read(|tx| attachments::find(tx, caller.id, id))?.0)
                             }
                             "file.download" => source(db, key, caller.id, input::read(fields)?),
@@ -378,13 +378,13 @@ impl Database {
     }
 }
 
-// An out-of-range id cannot name a Worker file. Never round it to a neighbour in SQL.
-fn file_id(id: i64) -> Result<i64, ApiError> {
-    if id.unsigned_abs() > js_sys::Number::MAX_SAFE_INTEGER as u64 { Err(attachments::gone()) } else { Ok(id) }
+// An out-of-range id cannot name a Worker row. Never round it to a neighbour in SQL.
+fn exact_id(id: i64, gone: fn() -> ApiError) -> Result<i64, ApiError> {
+    if id.unsigned_abs() > js_sys::Number::MAX_SAFE_INTEGER as u64 { Err(gone()) } else { Ok(id) }
 }
 
 fn source(db: &Store, key: Key, user: i64, input: DownloadFile) -> Result<Value, ApiError> {
-    let id = file_id(input.file_id)?;
+    let id = exact_id(input.file_id, attachments::gone)?;
     let (membership, file, digest, name) = db.read(|tx| {
         let membership = lifecycle::active_membership(tx, user)?;
         let (file, digest) = attachments::find(tx, user, id)?;

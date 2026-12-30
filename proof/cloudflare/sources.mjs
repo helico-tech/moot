@@ -37,7 +37,8 @@ export function select(src, out) {
   save('setup', from('ops/setup')(['pub async fn start(', '    server.step().await;']),
     'Ok(SetupDone { account, uid, workspace_name, address })\n}', from('ops/setup')('check'));
   save('login', from('ops/auth')('start', 'finish', 'show_passkey', 'logout'));
-  save('message', from('ops/message')(['pub async fn send(', 'pub async fn list('], 'show', 'gone', 'root'),
+  save('message', from('ops/message')(['pub async fn send(', 'pub async fn list('], 'show', 'root'),
+    from('ops/removal')('gone'),
     from('ops/channel')('can_write', 'is_in', 'open'));
   save('file', from('ops/attachments')('gone'));
   save('accounts', from('store/accounts')(

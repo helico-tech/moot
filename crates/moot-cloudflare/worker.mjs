@@ -12,6 +12,7 @@ initSync({ module: wasm });
 
 const minute = 60_000;
 const limit = 256 * 1024;
+const removesFiles = op => op === 'file.delete' || op === 'message.delete';
 function answer(status, body) {
   const headers = { 'cache-control': 'no-store' };
   if (status >= 400 && body?.error?.retry_after != null) headers['retry-after'] = String(body.error.retry_after);
@@ -107,7 +108,7 @@ export default {
         const send = () => env.SERVER.getByName('server').request(message, request.body);
         return answer(...JSON.parse(await finish(ctx, withUploadBuffers(2 * message.length, send))));
       }
-      const fileWrite = match[2] === 'file.upload' || match[2] === 'file.delete';
+      const fileWrite = match[2] === 'file.upload' || removesFiles(match[2]);
       const fileCall = fileWrite || match[2] === 'file.download';
       const body = fileCall ? await finish(ctx, withUploadBuffers(limit, () => timedText(request))) : await text(request);
       // Defer file write input errors until admission. Send only the overflow flag, never a partial body.
@@ -503,7 +504,7 @@ export class Workspace extends DurableObject {
       // Only a private Commit can delete a file. An unauthenticated Call must never
       // write an alarm or learn whether another workspace could arm one.
       const changing = command.Stage || command.Discarded || command.Advance || command.Call?.staged ||
-        command.Commit?.op === 'file.delete';
+        removesFiles(command.Commit?.op);
       if (changing) await guardUploads(this, false);
       this.db ??= open(storage, 'workspace');
       const reply = this.db.receive(message, creating ? await pushKey() : undefined);

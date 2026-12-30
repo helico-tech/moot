@@ -1,5 +1,5 @@
 // Local fixtures only. No external requests or persistent test installation.
-import { fileDelete, routing, uploadCleanup, uploadLimits, workspacePurge } from './check-routing.mjs';
+import { fileDelete, messageDelete, routing, uploadCleanup, uploadLimits, workspacePurge } from './check-routing.mjs';
 import assert from 'node:assert/strict';
 import { mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -233,5 +233,6 @@ try {
   await uploadCleanup(check => run(check, join(dir, 'cleanup')));
   await uploadLimits(check => run(check, join(dir, 'upload-limits')));
   await fileDelete(check => run(check, join(dir, 'file-delete')));
+  await messageDelete(check => run(check, join(dir, 'message-delete')));
   await routing(run);
 } finally { rmSync(dir, { recursive: true, force: true }); }

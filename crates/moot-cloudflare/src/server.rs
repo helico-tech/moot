@@ -359,7 +359,7 @@ impl Server {
         op: row::Row,
         checked: Checked,
     ) -> Result<Value> {
-        if op.id != "file.delete" || op.on_top != Some(Limit::Destroys) || op.needs_a_person() {
+        if !Checked::handles(op.id) || op.on_top != Some(Limit::Destroys) || op.needs_a_person() {
             return Err(unavailable());
         }
         let now = Clock.now();
@@ -419,7 +419,7 @@ impl Server {
         if let Some(address) = &request.workspace {
             let initial = request.checked_workspace.is_none() && publication.is_none();
             // A JSON call counts against the session even for a missing workspace.
-            if initial && matches!(op.id, "file.upload" | "file.delete") && request.stream.is_none() {
+            if initial && (op.id == "file.upload" || Checked::handles(op.id)) && request.stream.is_none() {
                 self.db.charge(&asks, op.limit, now)?;
             }
             let principal = if let Some(me) = &asks.account {

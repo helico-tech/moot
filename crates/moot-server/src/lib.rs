@@ -28,6 +28,8 @@ pub mod input;
 pub mod mentions;
 #[path = "ops/preview.rs"]
 pub mod preview;
+#[path = "ops/removal.rs"]
+pub mod removal;
 #[path = "ops/row.rs"]
 pub mod row;
 pub mod secrets;

@@ -105,6 +105,7 @@ impl Database {
                     if !store::attach(tx, id, author, &files)? {
                         return Err(Error::Value);
                     }
+                    store::set_mentions(tx, id, thread, &moot_server::mentions::named(text))?;
                     let message = store::message(tx, id)?;
                     let thread = store::thread_of(tx, &message)?;
                     out.events.push(Sent {

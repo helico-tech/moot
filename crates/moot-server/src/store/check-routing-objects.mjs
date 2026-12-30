@@ -92,7 +92,7 @@ export class CheckServer extends Server {
       if (this.fault === 'before inspection' && command.Call?.stream?.Inspect) throw new Error('Interrupted');
       if (this.fault === `before ${op}`) throw new Error('Interrupted');
       const reply = await send(id, message);
-      if (command.Call?.op === 'file.delete') {
+      if (command.Call?.op === 'file.delete' || command.Call?.op === 'message.delete') {
         if (this.fault === 'renew session') await this.renewTemporary();
         if (this.fault === 'change route') this.changeGeneration('harbour', 1);
       }
@@ -235,7 +235,7 @@ export class CheckWorkspace extends Workspace {
     };
     storage.transactionSync = work => transaction(() => {
       const result = work();
-      if (this.fault === 'rollback action' && storage.sql.exec("SELECT 1 FROM actions WHERE op = 'file.delete'").toArray().length) {
+      if (this.fault === 'rollback action' && storage.sql.exec("SELECT 1 FROM actions WHERE op IN ('file.delete','message.delete')").toArray().length) {
         throw new Error('Interrupted after action insert');
       }
       return result;
@@ -292,9 +292,29 @@ export class CheckWorkspace extends Workspace {
   }
 
   attachFiles(author, files, text = '', thread = null, channel = 1) {
-    return this.db.attach_files(channel, author, text, thread, Uint32Array.from(files));
+    const original = Date.now;
+    if (this.admission) Date.now = () => this.admission;
+    try { return this.db.attach_files(channel, author, text, thread, Uint32Array.from(files)); }
+    finally { Date.now = original; }
   }
-  fileHistory() {
+  notesToSelf() {
+    const sql = this.ctx.storage.sql;
+    const { id } = sql.exec(`INSERT INTO channels (kind, dm_key, created_by, created_at)
+      VALUES ('dm', '2', 2, ?) RETURNING id`, Date.now()).one();
+    sql.exec('INSERT INTO members (user_id, channel_id, joined_at) VALUES (2, ?, ?)', id, Date.now());
+    return id;
+  }
+  reactTo(id) {
+    this.ctx.storage.sql.exec("INSERT INTO reactions VALUES (?, 1, '🙂', ?)", id, Date.now());
+  }
+  messageState(id, word) {
+    return JSON.stringify(this.ctx.storage.sql.exec(`SELECT text, deleted_at, reply_count, last_reply_at,
+      (SELECT count(*) FROM mentions WHERE message_id = ?1) AS mentions,
+      (SELECT count(*) FROM reactions WHERE message_id = ?1) AS reactions,
+      (SELECT count(*) FROM messages_fts WHERE messages_fts MATCH ?2 AND rowid = ?1) AS matches
+      FROM messages WHERE id = ?1`, id, word).one());
+  }
+  deletionHistory(what) {
     const frames = [];
     let since = 0;
     for (;;) {
@@ -304,7 +324,7 @@ export class CheckWorkspace extends Workspace {
       since = seq;
     }
     const actions = this.ctx.storage.sql.exec(`SELECT by_id, key, token_id, target_id, owner_id, channel_id
-      FROM actions WHERE op = 'file.delete' AND "on" = 'file' ORDER BY seq`).toArray();
+      FROM actions WHERE op = ? AND "on" = ? ORDER BY seq`, `${what}.delete`, what).toArray();
     return JSON.stringify({ frames, actions });
   }
   avatar(id) { this.ctx.storage.sql.exec('UPDATE users SET avatar_file_id = ? WHERE id = 1', id); }
@@ -319,11 +339,18 @@ export class CheckWorkspace extends Workspace {
   async receive(message) {
     if (this.fault) {
       const commit = JSON.parse(message)[1].Commit;
+      if (commit?.op === 'message.delete') {
+        if (this.fault === 'new year') this.admission++;
+        if (this.fault === 'edit') this.ctx.storage.sql.exec(
+          "UPDATE messages SET text = text || ' edited', edited_at = ? WHERE id = ?", Date.now(), commit.checked.input.message_id);
+      }
       if (commit?.op === 'file.delete') {
         const id = commit.checked.input.file_id;
-        if (this.fault === 'downgrade') this.restrictWriter();
         if (this.fault === 'attach') this.attachFiles(1, [id]);
         if (this.fault === 'avatar') this.avatar(id);
+      }
+      if (commit) {
+        if (this.fault === 'downgrade') this.restrictWriter();
         if (this.fault === 'lose access') this.privateMember(false);
         if (this.fault === 'return') { this.deactivate(); this.reactivate(); }
       }

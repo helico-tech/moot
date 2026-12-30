@@ -42,7 +42,7 @@ Without `content`, `file.upload` returns a ten-minute address for `POST /<worksp
 
 For a direct `POST` use `?name=…`, a session with the same-origin check or a workspace token. With a key, ignore other credentials and take the metadata from `file.upload`. Both paths refuse forms. Send the body as a stream over the private RPC. Check a known length against the file limit and unsent allowance before writing. Stage a fresh object, then ask the workspace which object has the same digest. Read and hash that whole object before sharing it. Discard only the unused fresh copy. A confirmed miss permits repair, not a failed read or a digest mismatch.
 
-For `file.upload` and `file.delete`, `Command::Call.initial` distinguishes admission from storage rechecks. `Server` counts the JSON call against the session, or `Workspace` against the token. If the body exceeds 256 KiB, discard it and send only an overflow flag in its place. Check the ordinary allowance, membership and token rights before returning 413. After checking rights and fields, count inline content against the workspace user too, before decoding. Neither an oversized request nor issuing an address costs an upload.
+For `file.upload`, `file.delete` and `message.delete`, `Command::Call.initial` distinguishes admission from storage rechecks. `Server` counts the JSON call against the session, or `Workspace` against the token. If the body exceeds 256 KiB, discard it and send only an overflow flag in its place. Check the ordinary allowance, membership and token rights before returning 413. After checking rights and fields, count inline content against the workspace user too, before decoding. Neither an oversized request nor issuing an address costs an upload.
 
 Direct and keyed raw POSTs count against the user at `Stream::Start`, before token rights and header checks. If a direct session has no user in the workspace, including at a missing address, count the session instead. Only the membership lookup can say this, not a 404 from the handler. `Inspect` and `Publish` never charge again or update last use.
 
@@ -70,11 +70,15 @@ Before reading a stream, reserve the smaller of one 5 MiB part and the declared 
 
 Upload failures report `empty`, `too_large`, `interrupted` or `unavailable`, never a provider message. Try to abort only the pending multipart upload. An abort can fail or a completion reply can be lost. Never delete an object on that evidence. The owner must resolve uncertain outcomes and check references before cleanup ([ADR 0012](../adr/0012-remote-uploads.md)).
 
-### Deleting a file
+### Deleting a file or message
 
-`file.delete` uses the [same preview and removal](../../crates/moot-server/src/ops/attachments.rs) as native. Check visibility, the uploader or admin right, pictures and `only_unsent` before asking for `sure`. A preview costs an ordinary call but no destructive allowance. With `sure`, the workspace charges a token itself. It returns a private `Checked` value to `Server`, which checks the same workspace and any session again, charges the session once and sends `Commit` for either credential.
+`file.delete` uses the [same preview and removal](../../crates/moot-server/src/ops/attachments.rs) as native. Check visibility, the uploader or admin right, pictures and `only_unsent` before asking for `sure`.
 
-Arm the cleanup alarm before the write in `Commit`, never on an unauthenticated call. In the write, recheck access, the membership and the exact preview. Remove the file, update or delete its message, rewrite earlier events and record any action together. If this was the last reference, retire its object name in that same transaction. The alarm removes bytes outside both turns, even if the reply was lost. Deleting a loose file sends no event.
+`message.delete` also uses the [native checks and write](../../crates/moot-server/src/ops/removal.rs). The author or an admin must still be able to read the channel, even in an archive. A message that has already been deleted is gone, even if its replies still show. Compare the original time, author, place, full text digest and attachment ids, not the short quote or the date as displayed. The year can change between turns.
+
+A preview costs an ordinary call but no destructive allowance. With `sure`, the workspace charges a token itself. It returns a private `Checked` value to `Server`, which checks the same workspace and any session again, charges the session once and sends `Commit` for either credential.
+
+Arm the cleanup alarm before the write in `Commit`, never on an unauthenticated call. In the write, recheck access, the membership and the exact preview. Remove the file or all the files of the deleted message. Update the message, thread, reactions, mentions, search and earlier events and record any action together. Retire each object name that lost its last reference in that same transaction. The alarm removes bytes outside both turns, even if the reply was lost. Deleting a loose file sends no event.
 
 ### Upload cleanup
 

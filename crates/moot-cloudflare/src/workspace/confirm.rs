@@ -1,16 +1,16 @@
 //! Workspace alone can preview a change. Only Server can charge a session across workspaces.
-use moot_api::{ApiError, DeleteFile, Done, ErrorCode, Limit, Scope, Time};
+use moot_api::{ApiError, DeleteFile, DeleteMessage, Done, ErrorCode, Limit, Scope, Time};
 use moot_server::identity::{self, Asks};
 use moot_server::store::{
     self, Transaction,
     lifecycle::{self, Key, Membership},
     upload_cleanup,
 };
-use moot_server::{access, attachments, input, preview, row::Row};
+use moot_server::{access, attachments, input, preview, removal, row::Row};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use super::{CallResult, Database, Principal, file_id};
+use super::{CallResult, Database, Principal, exact_id};
 use crate::server::unavailable;
 
 /// Private confirmation of an authorized target, never read from the public request.
@@ -24,12 +24,26 @@ pub struct Checked {
 }
 
 impl Checked {
-    fn look(tx: &Transaction, asks: &Asks, row: &Row, fields: Value) -> store::Result<Self> {
+    pub(crate) fn handles(op: &str) -> bool {
+        matches!(op, "file.delete" | "message.delete")
+    }
+
+    fn look(tx: &Transaction, asks: &Asks, row: &Row, fields: Value, now: Time) -> store::Result<Self> {
         let caller = asks.caller()?;
-        let input: DeleteFile = input::read(fields)?;
-        file_id(input.file_id)?;
-        let sure = input.sure;
-        let found = attachments::ask_delete(tx, caller, input)?;
+        let sure = fields.get("sure").and_then(Value::as_bool) == Some(true);
+        let found = match row.id {
+            "file.delete" => {
+                let input: DeleteFile = input::read(fields)?;
+                exact_id(input.file_id, attachments::gone)?;
+                attachments::ask_delete(tx, caller, input)?
+            }
+            "message.delete" => {
+                let input: DeleteMessage = input::read(fields)?;
+                exact_id(input.message_id, removal::gone)?;
+                removal::ask_delete(tx, caller, input, now)?
+            }
+            _ => return Err(unavailable().into()),
+        };
         if !sure {
             let workspace = Some(store::workspace(tx)?.name);
             let lines = found.lines.ok_or_else(unavailable)?;
@@ -51,7 +65,7 @@ impl Checked {
         fields: Value,
         now: Time,
     ) -> Result<CallResult, ApiError> {
-        let checked = db.0.read(|tx| Self::look(tx, asks, row, fields))?;
+        let checked = db.0.read(|tx| Self::look(tx, asks, row, fields, now))?;
         if checked.token.is_some() {
             db.0.charge_destroys(asks, now)?;
         }
@@ -70,7 +84,7 @@ impl Checked {
         row: &Row,
         now: Time,
     ) -> Result<Value, ApiError> {
-        if row.id != "file.delete"
+        if !Self::handles(row.id)
             || row.scope != Scope::Workspace
             || row.on_top != Some(Limit::Destroys)
             || row.needs_a_person()
@@ -88,12 +102,17 @@ impl Checked {
                 access::admit(&asks, row.who)?;
                 access::key_opens(&asks, row, Some(&self.input))?;
                 let fields = Value::Object(input::fields(row, self.input.clone())?);
-                if Self::look(tx, &asks, row, fields)? != self {
+                if Self::look(tx, &asks, row, fields, now)? != self {
                     return Err(ApiError::new(ErrorCode::Conflict, "This changed since you looked. Look again.").into());
                 }
                 let actor = asks.actor(row.id, row.noting().ok_or_else(unavailable)?, None)?;
-                let digest = attachments::delete(tx, out, &input::read(self.input)?, asks.caller()?, actor, now)?;
-                upload_cleanup::retire(tx, &[digest], now)?;
+                let caller = asks.caller()?;
+                let removed = match row.id {
+                    "file.delete" => vec![attachments::delete(tx, out, &input::read(self.input)?, caller, actor, now)?],
+                    "message.delete" => removal::delete(tx, out, &input::read(self.input)?, caller, actor, now)?,
+                    _ => return Err(unavailable().into()),
+                };
+                upload_cleanup::retire(tx, &removed, now)?;
                 Ok(serde_json::to_value(Done {})?)
             },
             |_| {},

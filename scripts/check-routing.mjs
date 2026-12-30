@@ -1403,7 +1403,7 @@ export async function fileDelete(run) {
     }, who)).file;
     const remove = (file_id, who = admin, status = 200, flags = {}) =>
       call('harbour/file.delete', { file_id, sure: true, ...flags }, who, status);
-    const history = async () => JSON.parse(await ws.fileHistory());
+    const history = async () => JSON.parse(await ws.deletionHistory('file'));
     const state = async () => JSON.parse(await ws.cleanup());
     return { call, create, team, ws, server, freeze, upload, remove, history, state };
   };
@@ -1655,5 +1655,217 @@ export async function fileDelete(run) {
     await freeze(start + 10_000);
     for (const [who, ids] of ready) await remove(ids[30], who);
     console.log('PASS: 300 ordinary file.delete calls, 30 confirmed changes per credential, session shared across workspaces, exact refill and no double charge');
+  });
+}
+
+export async function messageDelete(run) {
+  const writer = { authorization: 'Bearer moot_not-a-real-writer' };
+  const now = Date.now() + 3_600_000; // Manual sweeps run ahead of real alarms.
+  const open = async mf => {
+    const { call, create, team, server } = await fixture(mf);
+    const ws = team(1);
+    const freeze = async at => { await server.at(at); await ws.freezeAdmission(at); };
+    await freeze(now);
+    const upload = async (text, who = member, status = 200) => (await call('harbour/file.upload', {
+      name: 'private.txt', content: Buffer.from(text).toString('base64'),
+    }, who, status)).file;
+    const remove = (message_id, who = admin, status = 200, sure = true) =>
+      call('harbour/message.delete', { message_id, sure }, who, status);
+    const preview = async (id, who) => (await remove(id, who, 400, false)).error.about.lines;
+    const history = async () => JSON.parse(await ws.deletionHistory('message'));
+    const state = async () => JSON.parse(await ws.cleanup());
+    return { call, create, ws, server, freeze, upload, remove, preview, history, state };
+  };
+  const december = Date.UTC(2024, 11, 31, 23, 59, 59, 999);
+  let root, older, newer, keep, guard;
+  await run(async (_, mf) => {
+    const { call, create, ws, server, upload, remove, preview, history, state } = await open(mf);
+    await server.seed();
+    await create('harbour');
+    await ws.seed();
+    await ws.seedWriter();
+    await call('invite.join', link, member);
+    const gone = await remove(999, admin, 404);
+    assert.deepEqual([gone.error.message, gone.error.about], ['That message is gone.', null]);
+    for (const id of ['-1', '0', '9007199254740991', '9007199254740993', '9223372036854775807', '-9223372036854775808']) {
+      assert.deepEqual(await post(mf, site + '/harbour/api/v1/message.delete', `{"message_id":${id},"sure":true}`,
+        { ...member, 'content-type': 'application/json' }, 404), gone);
+    }
+    for (const [input, field] of [[{}, 'message_id'], [{ message_id: '1' }, 'message_id'], [{ message_id: 1, sure: 1 }, 'sure'],
+      [{ message_id: 1, checked: {} }, 'checked']]) {
+      const { error } = await call('harbour/message.delete', input, member, 400);
+      assert.deepEqual([error.field, error.about], [field, null]);
+    }
+    await ws.faultAt('alarm');
+    for (const [who, status] of [[{}, 401], [serverToken, 401], [workspaceToken, 403], [session('cal'), 404],
+      [{ cookie: member.cookie }, 403]]) assert.equal((await remove(999, who, status)).error.about, null);
+    const overflow = { message_id: 1, extra: 'x'.repeat(256 * 1024) };
+    await call('harbour/message.delete', overflow, workspaceToken, 403);
+    await call('harbour/message.delete', overflow, writer, 413);
+    assert.equal(await ws.alarmAttempts(), 0);
+    await ws.faultAt(null);
+
+    await ws.freezeAdmission(december);
+    await ws.at(now);
+    const note = await ws.attachFiles(2, [], 'Line”\n\u202e"two', null, await ws.notesToSelf());
+    assert.deepEqual(await remove(note, admin, 404, false), gone);
+    const { error } = await call('harbour/message.delete', { message_id: note }, member, 400);
+    assert.equal(error.field, 'sure');
+    assert.equal(error.message, 'Delete a message for everyone? Nothing happened yet. Send sure when you mean it.');
+    assert.deepEqual(error.about, { action: 'Delete a message for everyone', workspace: 'Team harbour',
+      input: { message_id: note }, lines: ["@ben in a direct message, 31 December: “Line' 'two”"] });
+    await ws.faultAt('new year');
+    assert.deepEqual(await remove(note, member), {});
+    await ws.faultAt(null);
+    assert.equal(JSON.parse(await ws.messageState(note, 'Line')).deleted_at, december + 1);
+    await ws.freezeAdmission(now);
+    const byBen = await ws.attachFiles(2, [], 'ordinary member');
+    assert.equal((await remove(byBen, writer, 403)).error.open_url, site + '/harbour/settings/tokens');
+    const secret = await ws.attachFiles(1, [], 'private', null, 2);
+    assert.deepEqual(await remove(secret, member, 404), gone);
+    await ws.faultAt('lose access');
+    await remove(secret, admin, 404);
+    await ws.faultAt(null);
+    assert.deepEqual(await remove(secret, admin, 404, false), gone);
+    await ws.privateMember(true);
+    await ws.faultAt('downgrade');
+    assert.equal((await remove(secret, writer, 403)).error.open_url, site + '/harbour/settings/tokens');
+    await ws.faultAt(null);
+    await ws.manageWriter();
+    const edited = await ws.attachFiles(2, [], 'x'.repeat(100));
+    const quoted = await preview(edited, member);
+    await ws.faultAt('edit');
+    assert.equal((await remove(edited, member, 409)).error.message, 'This changed since you looked. Look again.');
+    await ws.faultAt(null);
+    assert.deepEqual(await preview(edited, member), quoted); // the edit fell beyond the abbreviated quote
+    await ws.faultAt('return');
+    await remove(edited, member, 409);
+    await ws.faultAt(null);
+    await server.temporarySession();
+    await server.faultAt('renew session');
+    await remove(edited, session('temporary'), 401);
+    await server.faultAt('change route');
+    await remove(edited, admin, 404);
+    await server.changeGeneration('harbour', -1);
+    await server.faultAt(null);
+    assert.deepEqual(await preview(edited, member), quoted);
+    console.log('PASS: message.delete exact ids, hidden DM and private messages, year boundary, edits beyond the quote and commit-time identity and access');
+
+    const files = [];
+    for (const text of ['shared', 'gone', 'gone', 'shared']) files.push(await upload(text));
+    keep = await upload('shared', admin);
+    const text = 'Irreplaceable @ana';
+    await ws.freezeAdmission(december);
+    root = await ws.attachFiles(2, files.map(file => file.id), text);
+    await ws.reactTo(root);
+    await ws.freezeAdmission(december + 1);
+    older = await ws.attachFiles(1, [keep.id], '', root);
+    await ws.freezeAdmission(december + 2);
+    newer = await ws.attachFiles(2, [], 'last reply', root);
+    await ws.freezeAdmission(now);
+    await ws.archiveGeneral(true);
+    await call('harbour/file.delete', { file_id: files[3].id, sure: true }, member);
+    const day = new Date(now).getUTCFullYear() === 2024 ? '31 December' : '31 December 2024';
+    assert.deepEqual(await preview(root), [`@ben in #general, ${day}: “${text}”`, 'and 3 files']);
+    assert.match((await preview(older))[0], /: 1 file$/);
+    assert.equal((await remove(older, member, 403)).error.message, 'Only an admin can do this, or the person who wrote it.');
+    assert.equal(await ws.wake(), null);
+    const details = async () => JSON.parse(await ws.messageState(root, 'Irreplaceable'));
+    const before = await details(), original = await history(), stored = await state();
+    assert.deepEqual(before, { text, deleted_at: null, reply_count: 2, last_reply_at: december + 2, mentions: 1, reactions: 1, matches: 1 });
+    assert.deepEqual(stored, { files: 4, loose: 0, live: 2, staged: 0, pending: 0 });
+    assert.equal(original.actions.length, 0);
+    await ws.faultAt('rollback action');
+    await remove(root, admin, 500);
+    await ws.faultAt(null);
+    assert.deepEqual(await details(), before);
+    assert.deepEqual(await state(), stored);
+    assert.deepEqual(await history(), original);
+    assert.equal(await ws.wake(), null);
+    await ws.faultAt('alarm');
+    await remove(root, admin, 503);
+    await ws.faultAt(null);
+    assert.deepEqual(await details(), before);
+    await ws.fillAllowance(); // an unrelated unsent file still counts after the sent ones are deleted
+    await upload('not yet', member, 413);
+    await ws.interruptPlan('Commit');
+    await remove(root, admin, 503);
+    guard = await ws.wake();
+    assert.equal(guard, now + 60_000);
+    assert.deepEqual(await remove(root, admin, 404), gone); // even with replies
+    await upload('still full', member, 413);
+    await ws.removeAllowanceFixture();
+    assert.deepEqual(await details(), { ...before, text: '', deleted_at: now, mentions: 0, reactions: 0, matches: 0 });
+    assert.deepEqual(await state(), { files: 1, loose: 0, live: 1, staged: 0, pending: 1 });
+    const { frames, actions } = await history();
+    assert.deepEqual(actions, [{ by_id: 1, key: 'session', token_id: null, target_id: root, owner_id: 2, channel_id: 1 }]);
+    const roots = frames.filter(e => e.data.message.id === root);
+    assert.deepEqual(roots.map(e => e.type), ['message.created', 'message.updated', 'message.deleted']);
+    const left = roots.at(-1).data.message;
+    for (const event of roots) assert.deepEqual(event.data.message, left);
+    assert.deepEqual([left.text, left.deleted_at, left.reply_count, left.files, left.reactions, left.named_user_ids, left.for_user_ids],
+      ['', now, 2, [], [], [], []]);
+    assert.equal((await mf.dispatchFetch(site + files[0].url, { headers: admin })).status, 404);
+    console.log('PASS: archived message deletion rolls back files, mentions, reactions, search, events and audit together; lost reply leaves one retirement and preserves loose quota');
+  });
+  await run(async (_, mf) => {
+    const { ws, server, call, remove, upload, history, state } = await open(mf);
+    const bucket = await mf.getR2Bucket('FILES');
+    assert.equal(await ws.wake(), guard);
+    assert.equal((await bucket.list()).objects.length, 2);
+    await ws.faultAt('lost delete');
+    await ws.sweep(guard);
+    assert.equal((await state()).pending, 1);
+    const read = async file => (await mf.dispatchFetch(site + file.url, { headers: member })).text();
+    assert.equal(await read(keep), 'shared');
+    let fresh;
+    await held(ws, 'hold delete', () => ws.sweep(guard + 60_000), async () => {
+      fresh = await upload('gone');
+      await call('harbour/channel.show', general);
+    });
+    assert.equal(await read(fresh), 'gone');
+    assert.equal((await state()).pending, 0);
+    assert.equal((await bucket.list()).objects.length, 2);
+    const token = await ws.manageWriter();
+    await server.faultAt('after Commit');
+    await remove(newer, writer, 503);
+    await server.faultAt(null);
+    await remove(newer, writer, 404);
+    const after = await history();
+    assert.deepEqual(after.actions[1], { by_id: 1, key: 'token', token_id: token, target_id: newer, owner_id: 2, channel_id: 1 });
+    assert.deepEqual(after.frames.at(-1).data.thread, { id: root, reply_count: 1, last_reply_at: december + 1, reply_user_ids: [1] });
+    assert.deepEqual(await remove(older, writer), {});
+    const end = await history();
+    assert.equal(end.actions.length, 2);
+    assert.deepEqual(end.frames.at(-1).data.thread, { id: root, reply_count: 0, last_reply_at: null, reply_user_ids: [] });
+    assert.equal((await state()).pending, 1);
+    await ws.sweep(now + 1000);
+    assert.equal((await state()).pending, 0);
+    assert.equal((await bucket.list()).objects.length, 1);
+    console.log('PASS: restart and lost R2 reply preserve shared files, same-digest reupload, token audit and thread counts until the last reply');
+  });
+  await run(async (_, mf) => {
+    const { call, ws, freeze, upload, remove } = await open(mf);
+    await call('harbour/channel.show', general);
+    await ws.archiveGeneral(false);
+    for (const [index, who] of [admin, writer].entries()) {
+      const start = now + (index + 1) * 600_000;
+      const file = await upload('one', who);
+      await freeze(start);
+      const target = await ws.attachFiles(1, [], 'still here');
+      await remove(target, who, 400, false);
+      await remove(9999, who, 404);
+      for (let n = 0; n < 30; n++) await remove(await ws.attachFiles(1, [], 'another'), who);
+      assert.equal((await remove(target, who, 429)).error.retry_after, 10);
+      assert.equal((await call('harbour/file.delete', { file_id: file.id, sure: true }, who, 429)).error.retry_after, 10);
+      // 34 ordinary attempts above. Neither a preview nor a missing target took a destructive slot.
+      for (let n = 34; n < 300; n++) await remove(9999, who, 404);
+      assert.equal((await remove(target, who, 429)).error.retry_after, 1);
+      await freeze(start + 9999);
+      assert.equal((await remove(target, who, 429)).error.retry_after, 1);
+      await freeze(start + 10_000);
+      await remove(target, who);
+    }
+    console.log('PASS: message.delete counts once per session or token and shares the destructive allowance with file.delete');
   });
 }
