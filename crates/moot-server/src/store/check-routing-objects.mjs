@@ -293,6 +293,38 @@ export class CheckServer extends Server {
 }
 
 export class CheckWorkspace extends Workspace {
+  // Inject faults at the actual alarm write, including the fallback after a failed deadline write.
+  alarmWrites = 0;
+  watchAlarms(fail, jump = 0) { this.watch = { fail, jump }; }
+  async receive(message) {
+    if (!this.watch) return super.receive(message);
+    const storage = this.ctx.storage;
+    const original = Date.now, setAlarm = storage.setAlarm;
+    storage.setAlarm = async at => {
+      this.alarmWrites++;
+      if (this.watch.fail) throw Error('not-a-real-secret');
+      await setAlarm.call(storage, at);
+      if (this.watch.jump) {
+        const finish = original() + this.watch.jump;
+        Date.now = () => finish;
+      }
+    };
+    try { return await super.receive(message); }
+    finally {
+      storage.setAlarm = setAlarm;
+      Date.now = original;
+    }
+  }
+  writes() { return this.alarmWrites; }
+  debt(kind, owner) {
+    return this.ctx.storage.sql.exec('SELECT full_at - charged_at AS debt FROM rate_buckets WHERE kind = ? AND owner = ?',
+      kind, owner).toArray()[0]?.debt;
+  }
+  actionDue(ms) {
+    const at = Date.now() + ms;
+    this.ctx.storage.sql.exec('UPDATE actions SET time = ?', at - 365 * day - 1);
+    return at;
+  }
   async specialLimits(resumed) {
     // The Rust refill test stops its clock at 120,000 ms and reopens at zero. Don't let a
     // real wall-clock alarm collect its 1970 rows between the two halves of that test.
@@ -365,7 +397,12 @@ export class CheckWorkspace extends Workspace {
     this.db?.free();
     this.db = db;
   }
-  bucket(owner, debt, kind = 'token') { return bucket(this.ctx.storage.sql, kind, owner, debt); }
+  bucket(owner, debt, kind = 'token') {
+    // A real alarm can reclaim an already full bucket between the call and this synthetic clock jump.
+    const sql = this.ctx.storage.sql;
+    sql.exec('INSERT OR IGNORE INTO rate_buckets (kind, owner, full_at) VALUES (?, ?, 0)', kind, owner);
+    return bucket(sql, kind, owner, debt);
+  }
   async seed() {
     const sql = this.ctx.storage.sql;
     const now = Date.now();

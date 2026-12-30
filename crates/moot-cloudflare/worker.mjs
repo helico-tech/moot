@@ -1,7 +1,7 @@
 // Only this module receives public requests. The two object classes have no fetch method.
 import { DurableObject } from 'cloudflare:workers';
 import { empty as isEmpty, open } from './storage.mjs';
-import { initSync, RequestLog, worker_settings, workspace_charges, wrong_method } from './moot_cloudflare.js';
+import { initSync, RequestLog, worker_settings, wrong_method } from './moot_cloudflare.js';
 import wasm from './moot_cloudflare_bg.wasm';
 initSync({ module: wasm });
 
@@ -163,23 +163,30 @@ async function workspaceWake(storage, db, pending, cleanup) {
     const expiry = db.workspace_expiry(cleanup) ?? Infinity;
     const armed = await storage.getAlarm() ?? Infinity;
     const next = Math.min(pending ?? armed, expiry);
-    if (next === armed) return;
+    // Keep a prearmed minute rather than rewriting it a few milliseconds later.
+    if (next === armed || (armed < next && next <= Date.now() + minute)) return true;
     if (next === Infinity) await storage.deleteAlarm();
     else await storage.setAlarm(next);
   } catch {
-    // Never turn a committed call into a retry. Only a cold read lacks a prearmed fallback.
-    if (pending == null) await arm(storage);
+    // Never turn a committed call into a retry. A cold read has no prearmed fallback.
+    if (pending == null) {
+      try { await arm(storage); }
+      catch { return false; } // Discover the deadline again on the next authorized turn.
+    }
   }
+  return true;
 }
 
 export class Workspace extends DurableObject {
+  expiryKnown = false;
+
   alarm() {
     return turn(this.ctx, async () => {
       const storage = this.ctx.storage;
       if (!this.db && isEmpty(storage)) return; // A late alarm after Forget must not recreate the database.
       const pending = await arm(storage);
       this.db ??= open(storage, 'workspace');
-      await workspaceWake(storage, this.db, pending, true);
+      this.expiryKnown = await workspaceWake(storage, this.db, pending, true);
     });
   }
 
@@ -199,17 +206,19 @@ export class Workspace extends DurableObject {
         if (command === 'Probe') return JSON.stringify({ Ok: false });
         throw new Error('Missing workspace');
       }
-      const cold = !this.db && key.id !== 0 && !forgetting;
       this.db ??= open(storage, 'workspace');
-      const call = command.Call;
-      const writes = key.id !== 0 && (call ? workspace_charges(call.op, Object.hasOwn(call.principal, 'Bearer'))
-        : creating || command.Join || command.Advance || command.Reconcile);
-      // A pre-upgrade workspace may have expiring rows but no alarm yet.
-      if (cold && !writes) await workspaceWake(storage, this.db, undefined, false);
-      const pending = writes ? await arm(storage) : undefined;
-      const reply = this.db.receive(message, creating ? await pushKey() : undefined);
-      if (writes) await workspaceWake(storage, this.db, pending, false);
-      if (!Object.hasOwn(JSON.parse(reply), 'Ok')) return reply;
+      let pending;
+      const reply = await this.db.receive(message, creating ? await pushKey() : undefined, async () => {
+        pending = await arm(storage);
+      });
+      const result = JSON.parse(reply);
+      const ok = Object.hasOwn(result, 'Ok');
+      // Even a refused call can commit debt. Otherwise discover pre-upgrade rows only after
+      // a successful lookup. Recheck on restoration even if this object stayed in memory.
+      const discover = ok && key.id !== 0 && !forgetting && !(command.Mine && !result.Ok)
+        && (!this.expiryKnown || command.Advance || command.Reconcile);
+      if (pending != null || discover) this.expiryKnown = await workspaceWake(storage, this.db, pending, false);
+      if (!ok) return reply;
       if (command === 'VerifyPurge') {
         // Retry from the start after a lost reply. Each turn deletes at most one R2 page.
         const prefix = `workspaces/${key.id}/${key.stamp}/`;
@@ -222,6 +231,7 @@ export class Workspace extends DurableObject {
         await storage.deleteAll();
         this.db?.free();
         this.db = undefined;
+        this.expiryKnown = false;
       }
       return reply;
     });

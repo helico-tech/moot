@@ -25,6 +25,14 @@ Serialize the handoff with [blockConcurrencyWhile](https://developers.cloudflare
 
 Deletion and restoration advance the generation on both sides. Closing copies the last active members, including joins whose replies never arrived. A stale call cannot reopen a closed workspace. Keep a reopening workspace out of routing and the switcher until it acknowledges the new generation. Before removal, mark the directory entry and seal the matching workspace against restoration. Only then remove [private R2 objects](https://developers.cloudflare.com/r2/api/workers/workers-api-reference/) under `workspaces/<id>/<stamp>/`, one page per turn. Record the confirmed removal of the last file page in the directory. Only then ask the workspace to forget its alarm and database, and free the address after confirmation. A lost reply can repeat that work safely. An empty database before file removal is not permission to remove anything. These are local checks, not measurements of hosted durability or limits.
 
+## Workspace alarm
+
+Keep one alarm per workspace. `workspaceWake` selects the earliest pending deadline. `Database.workspace_expiry` contributes an absolute UTC millisecond or no work. Combine other jobs there, not in separate alarm handlers. A closed workspace keeps its cleanup until final removal. An alarm after removal must not create another database.
+
+For a call that can leave a bucket or action, check the generation and caller before arming a retry. End the read transaction first. After the wait, recheck the caller and any time limits before charging once. Opening the database is not proof that cleanup was scheduled. Discover old rows on the first successful lookup and retry discovery if both alarm writes failed.
+
+Bucket refill uses the exact stored time. Only collection of a bucket that is not full yet may wait up to one extra minute. Keep any earlier alarm, including the exact action deadline. Drain at most 64 rows from each index per wake. Check again in one second for an overdue batch and stop when no work remains.
+
 ## Private logging checks
 
 `server.set_log` is not ready for public use. Two gaps with the [contract](../design/contract.md) need investigation before activation:

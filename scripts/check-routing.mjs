@@ -565,6 +565,77 @@ async function workspaceAlarm(team) {
   assert.fail('Workspace alarm did not finish');
 }
 
+async function beforeAdmission(call, harbour, nowhere) {
+  await harbour.watchAlarms(true);
+  await nowhere.watchAlarms(true);
+  const wrong = { authorization: 'Bearer moot_not-a-real-invalid' };
+  for (const [op, who, status] of [['channel.show', wrong, 401], ['message.send', member, 404], ['channel.show', member, 404]]) {
+    const errors = [];
+    for (const address of ['missing', 'harbour']) {
+      const { error: { code, message, open_url } } = await call(`${address}/${op}`, {}, who, status);
+      if (status === 401) assert.equal(open_url, `${site}/${address}/settings/tokens`);
+      errors.push({ code, message });
+    }
+    assert.deepEqual(errors[0], errors[1]);
+  }
+  assert.deepEqual([await harbour.writes(), await nowhere.writes()], [0, 0]);
+  await call('harbour/channel.show', general, workspaceToken, 503);
+  await call('harbour/message.send', {}, admin, 503);
+  assert.equal(await harbour.writes(), 2);
+  assert.equal(await harbour.debt('token', 1), undefined);
+  assert.equal(await harbour.debt('messages', 1), undefined);
+}
+
+async function coldRetry(call, harbour, first) {
+  await harbour.watchAlarms(true);
+  const writes = await harbour.writes();
+  await call('harbour/channel.show', general);
+  assert.equal(await harbour.writes(), writes + 2);
+  assert.equal(await harbour.wake(), null);
+  await harbour.watchAlarms(false);
+  await call('harbour/channel.show', general);
+  assert.equal(await harbour.wake(), first + 600_000);
+  assert.equal(await harbour.writes(), writes + 3);
+}
+
+async function syntheticDebt(call, harbour) {
+  await harbour.watchAlarms(false);
+  const before = Date.now();
+  await call('harbour/channel.show', general, workspaceToken);
+  const wake = await harbour.wake();
+  assert.ok(wake >= before + 60_000 && wake <= Date.now() + 60_000);
+  for (let i = 0; i < 3; i++) {
+    await wait(60); // The token has refilled, but garbage collection can wait.
+    await call('harbour/channel.show', general, workspaceToken);
+    assert.equal(await harbour.debt('token', 1), 50);
+    assert.equal(await harbour.wake(), wake);
+  }
+  assert.equal(await harbour.writes(), 1);
+  await wait(60);
+  await workspaceAlarm(harbour);
+  assert.equal(await harbour.debt('token', 1), undefined);
+  assert.ok(await harbour.bucket(1, 15_000));
+  await call('harbour/channel.show', general, workspaceToken, 429);
+  assert.equal(await harbour.debt('token', 1), 15_000);
+  await harbour.refill();
+  assert.equal((await workspaceAlarm(harbour)).wake, null);
+}
+
+async function duringPrearm(call, harbour) {
+  const day = 86_400_000;
+  await harbour.watchAlarms(false, 91 * day);
+  await call('harbour/channel.show', general, workspaceToken, 401);
+  await call('harbour/message.send', {}, admin, 401);
+  assert.equal(await harbour.wake(), null);
+  await harbour.seedActions();
+  await harbour.watchAlarms(false, 2 * day);
+  await call('harbour/channel.show', general, workspaceManager, 403);
+  await harbour.watchAlarms(false);
+  assert.equal((await expiryState(harbour)).buckets, 0, 'no charge after a credential or grant expires');
+  await harbour.afterYear();
+  assert.equal((await workspaceAlarm(harbour)).wake, null);
+}
+
 export async function workspaceExpiry(run) {
   let first, other;
   await run(async mf => {
@@ -578,6 +649,7 @@ export async function workspaceExpiry(run) {
     assert.equal(await harbour.wake(), null); // Ordinary sessions count on Server only.
     await call('missing/channel.show', general, workspaceToken, 401);
     assert.equal(await team(0).wake(), null);
+    await syntheticDebt(call, harbour);
     // An installation from before the Workspace alarm. The first call after eviction is only a read.
     first = await harbour.seedExpiry(false);
     other = await team(2).seedExpiry(false);
@@ -586,14 +658,18 @@ export async function workspaceExpiry(run) {
   await run(async mf => {
     const { server, call, team } = await fixture(mf);
     const harbour = team(1);
-    await call('harbour/channel.show', general);
-    assert.equal(await harbour.wake(), first + 600_000);
+    await beforeAdmission(call, harbour, team(0));
+    await coldRetry(call, harbour, first);
+    console.log('PASS: no alarm writes for failed lookups, prearm before admission, cold scheduling retry and coalesced token refill');
     await call('harbour/message.send', { unknown: true }, admin, 400);
     const charged = await expiryState(harbour);
-    assert.equal(charged.wake, charged.full);
-    assert.ok(charged.full <= Date.now() + 1000);
+    assert.equal(await harbour.debt('messages', 1), 1000, 'one charge even on an input error');
+    assert.ok(charged.full < charged.wake && charged.wake <= Date.now() + 60_000);
     await call('harbour/message.send', { unknown: true }, admin, 400);
     assert.equal(await harbour.wake(), charged.wake, 'a later charge cannot postpone a pending wake');
+    const action = await harbour.actionDue(30_000);
+    await call('harbour/channel.show', general, workspaceToken);
+    assert.equal(await harbour.wake(), action, 'coalescing does not delay an action deadline');
     assert.equal((await server.remove('harbour'))[0], 200);
     first = await harbour.seedExpiry(true);
     const backlog = await workspaceAlarm(harbour); // A closed workspace still needs cleanup.
@@ -618,6 +694,7 @@ export async function workspaceExpiry(run) {
     const idle = await workspaceAlarm(harbour);
     assert.deepEqual([idle.actions, idle.buckets, idle.wake], [0, 0, null]);
     assert.equal((await workspaceAlarm(harbour)).wake, null);
+    await duringPrearm(call, harbour);
     await harbour.expiryFault('deadline');
     const before = Date.now();
     await call('harbour/channel.show', general, workspaceToken);

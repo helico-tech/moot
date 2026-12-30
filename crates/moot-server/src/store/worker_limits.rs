@@ -175,7 +175,10 @@ impl Store {
         }
         let next = |tx: &Transaction| -> Result<Option<Time>> {
             let full = tx.query_row("SELECT min(full_at) FROM rate_buckets", [], |r| r.get::<_, Option<i64>>(0))?;
-            let deadlines = [full.map(Time), super::actions::next_expiry(tx)?];
+            // Only garbage collection waits. Admission still uses the exact refill time. The
+            // selector keeps any earlier alarm, so traffic cannot keep pushing the batch out.
+            let buckets = full.map(|at| Time(if at > now.0 { at.max(now.0 + 60_000) } else { at }));
+            let deadlines = [buckets, super::actions::next_expiry(tx)?];
             // A backlog must make progress without spinning or postponing the other index's wake.
             Ok(deadlines.into_iter().flatten().map(|at| if at <= now { Time(now.0 + 1000) } else { at }).min())
         };

@@ -299,6 +299,15 @@ pub fn seal(tx: &Transaction, key: &Key) -> Result<()> {
     Ok(())
 }
 
+/// Server holds its turn during handoff, so its session cannot be revoked but the clock can advance.
+pub fn session_active(used_at: Option<Time>, now: Time) -> Result<()> {
+    if used_at.is_some_and(|at| at.0 > now.0 - super::accounts::SESSION) {
+        Ok(())
+    } else {
+        Err(identity::sign_in_first().into())
+    }
+}
+
 pub fn gate(tx: &Transaction, key: &Key, closed: bool) -> Result<()> {
     let sql = "SELECT 1 FROM workspace WHERE server_id = ?1 AND address = ?2 AND incarnation = ?3 AND generation = ?4 AND closed = ?5 AND NOT purging";
     if !tx.prepare_cached(sql)?.exists(params![key.id, key.address, key.stamp, key.generation, closed])? {

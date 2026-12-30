@@ -1,4 +1,8 @@
 //! Private messages from Server. A browser never gets to supply a principal, object id or command.
+use js_sys::{
+    Function, Promise,
+    futures::{JsFuture, future_to_promise},
+};
 use moot_api::{ApiError, Limit, May, OneChat, Scope, Time};
 use moot_server::identity::{self, Asks, Caller};
 use moot_server::membership::{self, Person};
@@ -53,13 +57,6 @@ pub enum Command {
     Forget,
 }
 
-/// Ordinary session reads are charged by Server. A bearer, a local allowance or an action can leave work here.
-#[wasm_bindgen]
-pub fn workspace_charges(op: &str, bearer: bool) -> bool {
-    bearer
-        || row::find(op).is_some_and(|row| row.limit != Limit::Others || row.on_top.is_some() || row.noting().is_some())
-}
-
 #[wasm_bindgen]
 impl Database {
     /// One contributor to the Workspace alarm. Return an absolute UTC deadline or no work.
@@ -71,16 +68,27 @@ impl Database {
     }
 
     /// A typed reply or a redacted error. Never let a driver exception cross the binding.
-    pub fn receive(&self, message: &str, push: Option<Vec<u8>>) -> Result<String, JsError> {
-        let result = serde_json::from_str(message)
-            .map_err(|_| unavailable())
-            .and_then(|(key, command)| self.apply(key, command, push));
-        serde_json::to_string(&result).map_err(|_| JsError::new("Invalid workspace response"))
+    pub fn receive(&self, message: &str, push: Option<Vec<u8>>, prearm: Function) -> Promise {
+        let db = Database(self.0.clone());
+        let message = serde_json::from_str(message);
+        future_to_promise(async move {
+            let result = match message {
+                Ok((key, command)) => db.apply(key, command, push, prearm).await,
+                Err(_) => Err(unavailable()),
+            };
+            serde_json::to_string(&result).map(JsValue::from).map_err(|_| JsValue::UNDEFINED)
+        })
     }
 }
 
 impl Database {
-    fn apply(&self, key: Key, command: Command, push: Option<Vec<u8>>) -> Result<Value, ApiError> {
+    async fn apply(
+        &self,
+        key: Key,
+        command: Command,
+        push: Option<Vec<u8>>,
+        prearm: Function,
+    ) -> Result<Value, ApiError> {
         let db = &self.0;
         if db.kind() != Kind::Workspace {
             return Err(unavailable());
@@ -151,20 +159,53 @@ impl Database {
                 if row.scope != Scope::Workspace {
                     return Err(row::elsewhere(&row));
                 }
-                let caller = db.read(|tx| {
-                    lifecycle::gate(tx, &key, false)?;
-                    match principal {
-                        Principal::Session { uid, id, used_at } => {
-                            let (user, role) = store::user_of_account(tx, &uid)?.ok_or_else(identity::no_workspace)?;
-                            Ok(Caller::new(user, key.id, role, identity::Key::Session(id), May::Manage, used_at))
+                let identify = |at| {
+                    db.read(|tx| {
+                        lifecycle::gate(tx, &key, false)?;
+                        match principal {
+                            Principal::Session { uid, id, used_at } => {
+                                let (user, role) =
+                                    store::user_of_account(tx, &uid)?.ok_or_else(identity::no_workspace)?;
+                                lifecycle::session_active(used_at, at)?;
+                                Ok(Caller::new(user, key.id, role, identity::Key::Session(id), May::Manage, used_at))
+                            }
+                            Principal::Bearer(hash) => {
+                                let page = format!("{site}/{}/settings/tokens", key.address);
+                                Ok(store::token_caller(tx, key.id, Some(&page), &hash, at)?
+                                    .ok_or_else(identity::sign_in_first)?)
+                            }
                         }
-                        Principal::Bearer(hash) => {
-                            let page = format!("{site}/{}/settings/tokens", key.address);
-                            Ok(store::token_caller(tx, key.id, Some(&page), &hash, now)?
-                                .ok_or_else(identity::sign_in_first)?)
-                        }
+                    })
+                };
+                let caller = identify(now)?;
+                // Only an authenticated caller may cause an alarm write. The serialized turn spans
+                // this await, but the lookup transaction does not. A credential can still expire.
+                let (caller, now) = if caller.token().is_some()
+                    || row.limit != Limit::Others
+                    || row.on_top.is_some()
+                    || row.noting().is_some()
+                {
+                    let armed = prearm
+                        .call0(&JsValue::UNDEFINED)
+                        .and_then(JsCast::dyn_into::<Promise>)
+                        .map_err(|_| unavailable())?;
+                    JsFuture::from(armed).await.map_err(|_| unavailable())?;
+                    let now = Clock.now();
+                    let current = identify(now)?;
+                    if current.key != caller.key
+                        || current.id != caller.id
+                        || current.person != caller.person
+                        || current.is_bot != caller.is_bot
+                    {
+                        return Err(identity::sign_in_first());
                     }
-                })?;
+                    if current.may != caller.may {
+                        return Err(caller.token_may_not());
+                    }
+                    (current, now)
+                } else {
+                    (caller, now)
+                };
                 let asks = Asks { account: None, caller: Some(caller) };
                 // Workspace owns user and token buckets. Server counted ordinary sessions.
                 db.charge(&asks, row.limit, now)?;
