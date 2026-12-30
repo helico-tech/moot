@@ -439,6 +439,7 @@ export async function routing(run) {
   });
   await run(async (_, mf) => {
     const { server, call, create, team } = await fixture(mf);
+    await server.expireRequests(); // A fresh creation allowance for the interrupted repairs.
     await server.faultAt('before Probe');
     assert.equal(await server.runRepair(), false);
     await create('repair', 409);
@@ -469,6 +470,7 @@ export async function routing(run) {
   });
   await run(async (_, mf) => {
     const { server, call, create, team } = await fixture(mf);
+    await server.expireRequests();
     const bucket = await mf.getR2Bucket('FILES');
     const before = await server.info('harbour');
     const prefix = `workspaces/1/${before.incarnation}/`;

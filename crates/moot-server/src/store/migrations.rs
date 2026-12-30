@@ -21,6 +21,12 @@ impl Kind {
                 include_str!("../../migrations/server/0005_uploads.sql"),
                 #[cfg(target_arch = "wasm32")]
                 include_str!("../../migrations/worker/server/0001_directory.sql"),
+                #[cfg(target_arch = "wasm32")]
+                include_str!("../../migrations/worker/server/0003_limits.sql"),
+                #[cfg(target_arch = "wasm32")]
+                include_str!("../../migrations/worker/server/0004_bucket_clock.sql"),
+                #[cfg(target_arch = "wasm32")]
+                include_str!("../../migrations/worker/server/0005_special_limits.sql"),
             ],
             Self::Workspace => &[
                 include_str!("../../migrations/workspace/0001_start.sql"),
@@ -37,6 +43,12 @@ impl Kind {
                 include_str!("../../migrations/workspace/0012_uploads.sql"),
                 #[cfg(target_arch = "wasm32")]
                 include_str!("../../migrations/worker/workspace/0001_identity.sql"),
+                #[cfg(target_arch = "wasm32")]
+                include_str!("../../migrations/worker/workspace/0002_limits.sql"),
+                #[cfg(target_arch = "wasm32")]
+                include_str!("../../migrations/worker/workspace/0003_bucket_clock.sql"),
+                #[cfg(target_arch = "wasm32")]
+                include_str!("../../migrations/worker/workspace/0005_special_limits.sql"),
             ],
         }
     }

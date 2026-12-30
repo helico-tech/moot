@@ -188,6 +188,7 @@ export class CheckServer extends Server {
       try { await this.db.repair(this.send); return true; } catch { return false; }
     });
   }
+  expireRequests() { this.ctx.storage.sql.exec('UPDATE rate_buckets SET full_at = 1, charged_at = 0'); }
   async armNow() {
     await this.ctx.storage.put('repairAt', 0);
     await this.ctx.storage.setAlarm(Date.now());

@@ -5,7 +5,7 @@ use js_sys::{
     futures::{JsFuture, future_to_promise},
 };
 use moot_api::{
-    AccountShown, ApiError, CreateWorkspace, DID_NOT_WORK, ErrorBody, ErrorCode, InviteLink, MyWorkspace,
+    AccountShown, ApiError, CreateWorkspace, DID_NOT_WORK, ErrorBody, ErrorCode, InviteLink, Limit, MyWorkspace,
     RestoreWorkspace, Scope, Time,
 };
 use moot_server::identity::{self, Asks, SignedIn, With};
@@ -292,6 +292,8 @@ impl Server {
         }
         let now = Clock.now();
         let asks = self.identify(&request, now)?;
+        // One session across all workspaces, including a missing address or a non-member.
+        self.db.charge(&asks, op.limit, now)?;
         if let Some(address) = &request.workspace {
             let principal = if let Some(token) = request.bearer() {
                 Principal::Bearer(secrets::hash(token))
@@ -307,7 +309,15 @@ impl Server {
                 content_type: request.content_type,
                 body: request.body,
             };
-            let answer = self.call::<Result<Value>>(&key, command).await?;
+            let answer = self.call::<Result<Value>>(&key, command).await;
+            // A missing workspace or membership has no user bucket. Only a lookup refusal
+            // falls back to the session, never a handler's own not_found response.
+            if matches!(op.limit, Limit::Messages | Limit::Searches)
+                && matches!(&answer, Err(e) if e.code == ErrorCode::NotFound)
+            {
+                self.db.charge(&asks, Limit::Others, Clock.now())?;
+            }
+            let answer = answer?;
             self.touch(&asks);
             // Presence lives on Server. Only collect it after Workspace admits this reader.
             let mut answer = answer?;
