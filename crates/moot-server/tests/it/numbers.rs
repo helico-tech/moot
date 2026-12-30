@@ -1,7 +1,7 @@
 //! The number of a request, from the answer to the line in the log: docs/design/log.md, section 1.
 
 use std::io::{self, Write};
-use std::sync::{Arc, LazyLock, Mutex};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
 
 use axum::http::Method;
@@ -30,15 +30,19 @@ impl Write for Page {
     }
 }
 
-static PAGE: LazyLock<Page> = LazyLock::new(|| {
-    let page = Page::default();
-    let levels = Levels::read("info,http=debug,hook=debug,push=debug,stream=debug").unwrap();
-    log::start_in_a_test(Settings { levels, json: true, ..Settings::default() }, Box::new(page.clone())).unwrap();
-    page
-});
+static PAGE: OnceLock<Page> = OnceLock::new();
 
 pub(crate) fn listen() {
-    LazyLock::force(&PAGE);
+    listen_with(Settings::default().slow);
+}
+
+fn listen_with(slow: Option<Duration>) {
+    PAGE.get_or_init(|| {
+        let page = Page::default();
+        let levels = Levels::read("info,http=debug,hook=debug,push=debug,stream=debug").unwrap();
+        log::start_in_a_test(Settings { levels, json: true, slow }, Box::new(page.clone())).unwrap();
+        page
+    });
 }
 
 /// The lines that are in the log by now and fit.
@@ -52,7 +56,7 @@ pub(crate) async fn lines(fits: impl Fn(&Value) -> bool) -> Vec<Value> {
         {
             let mut read = READ.lock().unwrap();
             let bytes = {
-                let mut page = PAGE.0.lock().unwrap();
+                let mut page = PAGE.get().unwrap().0.lock().unwrap();
                 let end = page.iter().rposition(|&b| b == b'\n').map_or(0, |i| i + 1);
                 page.drain(..end).collect::<Vec<_>>()
             };
@@ -195,16 +199,31 @@ async fn an_answer_is_one_line_and_names_nobody() {
 }
 
 /// Also one that somebody sends does not count: it could be a text.
+#[test]
+fn each_request_has_its_own_number() {
+    let run = std::process::Command::new(std::env::current_exe().unwrap())
+        .args(["--exact", "numbers::concurrent_sends", "--ignored", "--nocapture"])
+        .output()
+        .unwrap();
+    let output = String::from_utf8_lossy(&run.stdout);
+    assert!(run.status.success() && output.contains("1 passed"), "{output}{}", String::from_utf8_lossy(&run.stderr));
+}
+
 #[tokio::test]
-async fn each_request_has_its_own_number() {
-    let s = server().await;
+#[ignore = "each_request_has_its_own_number runs this with its own log"]
+async fn concurrent_sends() {
+    // Repeated http.slow warnings are counted together, without individual request numbers.
+    listen_with(None);
+    let s = TestServer::start().await;
     let ada = s.member("ada").await.with("x-request-id", "7k2m9xqd");
     let one = async |i: usize| {
         let input = json!({"channel": "general", "text": format!("{i}")});
         let (_, number, _) = ask(&ada, Method::POST, "/test/api/v1/message.send", input).await;
         (i, number)
     };
-    let mut all = join_all((0..10).map(one)).await;
+    // Queue the sends behind a write long enough to cross the default slow threshold.
+    let (held, mut all) = tokio::join!(s.app.store.write(sleeps(1200)), join_all((0..10).map(one)));
+    held.unwrap();
     // Each line has the event of its own message.
     let sent = s
         .ask("SELECT json_group_array(json_object('seq', seq, 'text', payload ->> '$.message.text')) FROM events")
@@ -213,9 +232,8 @@ async fn each_request_has_its_own_number() {
         let lines = lines_of(number).await;
         let event = sent.as_array().unwrap().iter().find(|one| one["text"].as_str() == Some(&i.to_string())).unwrap();
         assert_eq!(lines.len(), 1, "{lines:?}");
-        // On a machine that is busy it can be `http.slow`, which has none.
-        let seq = if lines[0]["event"] == "http.request" { &lines[0]["seq"] } else { &event["seq"] };
-        assert_eq!(seq, &event["seq"], "{lines:?}, {event}");
+        assert_eq!(lines[0]["event"], "http.request", "{lines:?}");
+        assert_eq!(lines[0]["seq"], event["seq"], "{lines:?}, {event}");
     }
     all.sort_by(|a, b| a.1.cmp(&b.1));
     all.dedup_by(|a, b| a.1 == b.1);
@@ -274,7 +292,7 @@ async fn a_slow_upload_is_not_slow() {
 /// Nor has a download that waits for its place, also when whoever asked does not wait for it: 20 that nobody reads on hold all of them.
 #[tokio::test]
 async fn a_wait_that_is_given_up_is_not_slow() {
-    LazyLock::force(&PAGE);
+    listen();
     let s = TestServer::with(Options { limits: true, ..Default::default() }).await;
     let ada = s.member("ada").await;
     // More than what the connections hold by themselves.
@@ -322,7 +340,7 @@ async fn whoever_does_not_wait_has_a_line_too() {
 /// Wrong keys have a bucket of their own for each address: a script with an old one does not shut out who sits beside it, signed in or not.
 #[tokio::test]
 async fn whoever_tries_keys_is_told_to_wait_and_nobody_else() {
-    LazyLock::force(&PAGE);
+    listen();
     for (from, is_mcp) in [("192.0.2.77", true), ("192.0.2.78", false)] {
         let s =
             TestServer::with(Options { limits: true, from: Some(from.parse().unwrap()), ..Default::default() }).await;
@@ -399,7 +417,7 @@ async fn whoever_tries_keys_is_told_to_wait_and_nobody_else() {
 /// The same for a page of another site, which has no key to guess.
 #[tokio::test]
 async fn another_site_is_told_to_wait_too() {
-    LazyLock::force(&PAGE);
+    listen();
     let from = "192.0.2.79";
     let s = TestServer::with(Options { limits: true, from: Some(from.parse().unwrap()), ..Default::default() }).await;
     let ada = s.member("ada").await;
