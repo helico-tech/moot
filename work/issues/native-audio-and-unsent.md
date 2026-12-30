@@ -14,4 +14,6 @@ From `crates/moot-web/ui`, after building the UI and `cargo build --locked -p mo
 
 Both failed on four of five repeats each on `c9a7107e`. On `34932f2f`, audio failed five times and unsent four. With one Playwright worker on that same baseline they failed once and three times respectively in three runs. The original failures used the normal 30-second test timeout. The shorter timeout above is for reproduction only.
 
-Check the read mark and viewport transitions on both hosts. Keep the assertions about navigation, playback, unread state and recovery. Do not paper over these failures with retries or a broader label match.
+## Resolution
+
+Integrated `29adc578` on `lane/M5.9-all`. The tests acted before the page caught up. Setting `scrollTop` does not mean the list has observed the scroll. Seeing a message does not mean the server has received its read mark. Wait for the scroll event and the first message in the viewport before playing audio. Wait for `channel.show` to report the read mark before sending and leaving. Neither test retries or accepts a broader label. Both passed ten consecutive runs each in native Chromium. Keep the Worker and WebKit checks in M5.9-10.
