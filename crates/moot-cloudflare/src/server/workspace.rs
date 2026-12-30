@@ -138,6 +138,7 @@ impl Server {
             workspace: Some(Workspace { key, role, role_target }),
             about: preview::about(Some(workspace), &op, found.lines.unwrap_or_default(), &found.input),
             input: found.input,
+            target_id: found.target_id,
             typed,
         };
         Err(self.access.questions.ask(&site.address(), new, Clock.now())?)

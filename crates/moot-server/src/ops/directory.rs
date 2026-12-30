@@ -92,11 +92,15 @@ pub fn set_admin(
     out: &mut Out,
     me: &SignedIn,
     input: SetServerAdmin,
+    target_id: Option<i64>,
     actor: Actor,
     now: Time,
 ) -> store::Result<Account> {
     let server_admin = input.server_admin;
     let before = who_becomes_admin(tx, me, &input, now)?;
+    if target_id.is_some_and(|id| id != before.id) {
+        return Err(crate::preview::replaced().into());
+    }
     if before.server_admin == server_admin {
         return Ok(before);
     }
@@ -116,7 +120,8 @@ pub fn ask_set_admin(tx: &Transaction, me: &SignedIn, input: SetServerAdmin, now
     let of = who_becomes_admin(tx, me, &input, now)?;
     let input = SetServerAdmin { account: of.handle.clone(), ..input };
     if of.server_admin == input.server_admin {
-        return Asked::already(input, of);
+        let id = of.id;
+        return Ok(Asked::already(input, of)?.target(id));
     }
     let what = if input.server_admin { "a server admin from now on" } else { "no server admin any more" };
     let line = format!("@{}, {}: {what}", of.handle, text::quoted(&of.name));
@@ -127,8 +132,7 @@ pub fn ask_set_admin(tx: &Transaction, me: &SignedIn, input: SetServerAdmin, now
     } else {
         "Every sign-in link that nobody has used yet stops working. Make new ones."
     };
-    // The account too: a handle can be somebody else's tomorrow, who is called the same.
-    Ok(Asked::new(input, Some(vec![line.clone(), means.into()]))?.fixed(vec![line, of.id.to_string()]))
+    Ok(Asked::new(input, Some(vec![line, means.into()]))?.target(of.id))
 }
 
 /// Whether there can be one more.
@@ -152,12 +156,15 @@ pub fn delete(
     out: &mut Out,
     me: &SignedIn,
     actor: Actor,
-    address: &str,
+    (address, target_id): (&str, Option<i64>),
     now: Time,
     soonest: Time,
 ) -> store::Result<(ServerWorkspace, bool)> {
     let by = still_admin(tx, me, now)?;
     let one = there(tx, address, soonest)?;
+    if target_id.is_some_and(|id| id != one.id) {
+        return Err(crate::questions::over().into());
+    }
     if one.deleted_at.is_some() {
         return Ok((one, false));
     }
@@ -210,7 +217,8 @@ pub fn ask_delete(
     let one = there(tx, &input.address, soonest)?;
     let input = DeleteWorkspace { address: one.address.clone(), ..input };
     if one.deleted_at.is_some() {
-        return Asked::already(input, one);
+        let id = one.id;
+        return Ok(Asked::already(input, one)?.target(id));
     }
     let people = match one.people_count {
         1 => "1 person".into(),
@@ -218,5 +226,5 @@ pub fn ask_delete(
     };
     let what = format!("/{}, {}", one.address, text::quoted(&one.name));
     // Another one can have the address by then. Somebody more in it changes nothing.
-    Ok(Asked::new(input, Some(vec![format!("{what}, {people}"), BACK.into()]))?.fixed(vec![what, one.id.to_string()]))
+    Ok(Asked::new(input, Some(vec![format!("{what}, {people}"), BACK.into()]))?.fixed(vec![what]).target(one.id))
 }

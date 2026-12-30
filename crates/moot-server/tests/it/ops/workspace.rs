@@ -373,6 +373,29 @@ mod delete {
         assert_eq!(s.server.workspaces().len(), 1);
     }
 
+    /// The caller can wait for the writer after the final preview. The address alone is not enough.
+    #[tokio::test]
+    async fn delete_checks_the_approved_id_in_the_transaction() {
+        let s = TestServer::start().await;
+        let id = s.workspace("old").await.app.id;
+        drop(s.workspace("dock").await);
+        let hash = moot_server::secrets::hash(&s.owner().secret());
+        let now = s.clock().now();
+        let result = s
+            .server
+            .accounts
+            .write(move |tx, out| {
+                let asks = moot_server::identity::Asks { account: store::session(tx, &hash, now)?, caller: None };
+                let actor = asks.actor("workspace.delete", moot_api::Noting::Always, Some(1))?;
+                moot_server::directory::delete(tx, out, asks.account()?, actor, ("dock", Some(id)), now, now)
+            })
+            .await;
+        let error = moot_api::ApiError::from(result.unwrap_err());
+        assert_eq!((error.code, error.field.as_deref()), (moot_api::ErrorCode::Gone, Some("question")));
+        assert_eq!(s.ask_server("SELECT json(count(*)) FROM workspaces WHERE deleted_at IS NOT NULL").await, 0);
+        assert_eq!(s.ask_server("SELECT json(count(*)) FROM actions WHERE op = 'workspace.delete'").await, 0);
+    }
+
     /// An agent asks, and a person sees what it is and says yes.
     #[tokio::test]
     async fn a_person_says_yes() {
@@ -415,6 +438,19 @@ mod delete {
             .unwrap();
         let e = olga.fails("allow.answer", pressed).await;
         assert_eq!((e.status, e.code.as_str()), (409, "conflict"), "{e:?}");
+        assert!(!e.message.contains("Look again"));
+        let poll = json!({"address": "zoo", "question": asked["question"]});
+        let gone = agent.fails("workspace.delete", poll).await;
+        assert_eq!((gone.status, gone.code.as_str(), gone.field.as_deref()), (410, "gone", Some("question")));
+        assert_eq!(
+            gone.message,
+            "This question is over. It may have been done: look first, and then ask again without question."
+        );
+        let page = json!({"secret": crate::signing_in::secret_of(&asked)});
+        let shown = olga.with_session().await.call("allow.show", page).await;
+        assert_eq!(shown["outcome"], "refused");
+        assert!(shown["start"].is_null());
+        assert_eq!(s.ask_server("SELECT json(count(*)) FROM actions WHERE op = 'workspace.delete'").await, 1);
         assert_eq!(
             s.ask_server("SELECT json(count(*)) FROM workspaces WHERE deleted_at IS NULL").await,
             Value::from(3)

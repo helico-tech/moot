@@ -80,6 +80,7 @@ pub async fn meant(place: &Place, cx: &Cx, op: &Row, fields: Map<String, Value>)
         workspace: app.map(|app| questions::Workspace { key: app.id, address: app.address.clone() }),
         about: about(app, op, found.lines.unwrap_or_default(), &found.input).await?,
         input: found.input,
+        target_id: found.target_id,
         typed,
     };
     // Where people open moot and can sign in, wherever the program asked. A browser stays where it is signed in.
@@ -157,7 +158,7 @@ async fn at_the_page(server: &Server, cx: &Cx, me: &SignedIn, question: &Questio
         }
     };
     let asks = Asks { account: Some(me.clone()), caller };
-    let browser = cx.browser.saying_yes_for(question.asked_by());
+    let browser = cx.browser.saying_yes_for(question);
     Ok((place, Cx { asks, address: cx.address, browser }))
 }
 

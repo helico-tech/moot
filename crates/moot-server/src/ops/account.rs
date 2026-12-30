@@ -101,7 +101,8 @@ pub async fn set_admin(
     actor: store::Actor,
 ) -> Result<Account, ApiError> {
     let (me, now) = (cx.account()?.clone(), server.clock.now());
-    Ok(server.accounts.write(move |tx, out| directory::set_admin(tx, out, &me, input, actor, now)).await?)
+    let target_id = cx.browser.target_id;
+    Ok(server.accounts.write(move |tx, out| directory::set_admin(tx, out, &me, input, target_id, actor, now)).await?)
 }
 
 pub async fn create_token(server: &Server, cx: &Cx, input: CreateAccountToken) -> Result<NewAccountToken, ApiError> {

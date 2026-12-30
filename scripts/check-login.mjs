@@ -306,6 +306,26 @@ async function approvals({ call, check, post, session, sign, create, server, dep
   assert.equal((await promoted.poll()).server_admin, true);
   assert.equal((await check(200, 'account.set_admin', { account: 'benny', server_admin: true }, program.headers)).id, 12);
   const spare = await call('workspace.create', { address: 'spare', name: 'Spare' });
+  const demoteCal = await ask('account.set_admin', { account: 'cal', server_admin: false });
+  const closeFirst = await ask('workspace.delete', { address: 'first' });
+  const clicked = await press(demoteCal);
+  await server.swapApprovalTargets();
+  const changedAccount = await call(answer, clicked, 409);
+  assert.ok(!changedAccount.error.message.includes('Look again'));
+  for (const [changed, status] of [[demoteCal, 409], [closeFirst, 410]]) {
+    const shown = await call(show, changed.page);
+    assert.equal(shown.outcome, 'refused');
+    assert.ok(!shown.start && !shown.prove);
+    samePrivate(shown.lines, changed.error.about.lines);
+    const { error } = await changed.poll(status);
+    assert.equal(error.message, shown.message);
+    if (status === 410) assert.deepEqual([error.code, error.field], ['gone', 'question']);
+  }
+  await server.swapApprovalTargets();
+  assert.equal((await server.info('first')).deletions, 0);
+  assert.equal((await server.info('spare')).deletions, 0);
+  const same = await ask('workspace.delete', { address: 'first' });
+  const different = await ask('workspace.delete', { address: 'spare' });
   for (const [address, fault] of [['first', 'before Advance'], ['spare', 'after Advance']]) {
     const deletion = await ask('workspace.delete', { address });
     assert.ok((await call(show, deletion.page)).lines[0].includes('/' + address));
@@ -329,6 +349,15 @@ async function approvals({ call, check, post, session, sign, create, server, dep
     assert.deepEqual([repaired.dirty, repaired.deletions, repaired.generation], [0, 1, pending.generation]);
     samePrivate(await deletion.poll(), committed);
     assert.equal((await call(show, deletion.page)).outcome, 'done');
+    if (address === 'first') {
+      assert.equal((await call(show, same.page)).outcome, 'done');
+      assert.equal((await same.poll()).id, committed.id);
+      await server.swapApprovalTargets(); // The replacement is already deleted: never give out its details.
+      assert.equal((await call(show, different.page)).outcome, 'refused');
+      const { error } = await different.poll(410);
+      assert.equal(error.message, 'This question is over. It may have been done: look first, and then ask again without question.');
+      await server.swapApprovalTargets();
+    }
   }
   assert.deepEqual(JSON.parse(await server.approvalActions()), [
     [link, 1, 'session', null, program.id, 11], ['account.set_admin', 1, 'session', null, program.id, 12],
@@ -1129,6 +1158,25 @@ async function workspaceRoles({ call, check, session, sign, server, mf }) {
   await call(answer, { ...no.page, allow: false });
   assert.equal((await no.poll(403)).error.code, 'forbidden');
   const prior = await state();
+  const retryPreview = async question => {
+    const proof = await press(question), old = await here();
+    const step = await fault('lost final preview', () => call(answer, proof, 503));
+    assert.equal(step.error.code, 'unavailable');
+    await check(401, show, question.page, old); // Accepted proof still rotates the cookie.
+    await call(answer, proof, 400);
+    samePrivate((await question.poll(403)).error, question.error);
+  };
+  await retryPreview(q);
+  assert.deepEqual(await state(), prior);
+  const siblingState = [await team.invites(), await team.tokenState()];
+  for (const sibling of [await ask(manager, {}, 'invite.create'), await pending(manager)]) {
+    await retryPreview(sibling);
+    assert.equal((await call(show, sibling.page)).expires_at, sibling.error.expires_at);
+    await call(answer, { ...sibling.page, allow: false });
+    assert.equal((await sibling.poll(403)).error.code, 'forbidden');
+  }
+  samePrivate([await team.invites(), await team.tokenState()], siblingState);
+  const fulfilled = await ask(manager, promote), replaced = await ask(manager, promote);
   await approve(q, 'rename role target', 409);
   assert.deepEqual(await state(), prior);
   samePrivate((await q.poll(403)).error, q.error);
@@ -1147,7 +1195,21 @@ async function workspaceRoles({ call, check, session, sign, server, mf }) {
   await channel(bot, 401); // Neither a promotion nor a new token brings the bot's old secret back.
   console.log('PASS: role approval pins the user through handle reuse, reopens drift without extending the deadline and commits once after a new review');
 
-  const initial = await state(), change = await ask(manager, owner);
+  const initial = await state();
+  const done = await call(show, fulfilled.page);
+  assert.equal(done.outcome, 'done');
+  assert.ok(done.start === null && done.prove === null && !done.needs_passkey);
+  assert.equal(done.expires_at, fulfilled.error.expires_at);
+  samePrivate(await call(show, fulfilled.page), done);
+  await call(answer, { ...fulfilled.page, allow: false }, 410);
+  samePrivate(await fulfilled.poll(), made);
+  await team.changeRoleFixture('replace role target'); // Same visible user, role and id, different private account.
+  assert.equal((await call(show, replaced.page)).outcome, 'refused');
+  await replaced.poll(409);
+  await team.changeRoleFixture('restore role target');
+  assert.deepEqual(await state(), initial);
+  console.log('PASS: a role already granted finishes on review without proof, mutation or private identity substitution');
+  const change = await ask(manager, owner);
   await team.changeRoleFixture('replace role target');
   assert.equal((await call(show, change.page)).outcome, 'refused');
   await change.poll(409);
@@ -1169,6 +1231,12 @@ async function workspaceRoles({ call, check, session, sign, server, mf }) {
   await call('auth.finish', await sign());
   const fresh = await press(timed);
   await fault('late role', () => call(answer, fresh, 410), timed.error.expires_at);
+  const ends = await ask(manager, owner), lastProof = await press(ends);
+  await wait(10); // The Running claim can still be live when the Open window closes.
+  await fault('lost final preview', () => call(answer, lastProof, 410), ends.error.expires_at);
+  await call(show, ends.page, 410);
+  await ends.poll(410);
+  console.log('PASS: losing a final Workspace preview leaves the original question retryable only until its original deadline');
   assert.deepEqual((await state()).events, initial.events);
   await direct(owner);
   const last = await ask(manager, to(1, 'admin'));

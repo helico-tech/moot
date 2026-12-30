@@ -209,6 +209,7 @@ impl Server {
             workspace: None,
             about: preview::about(None, &op, found.lines.unwrap_or_default(), &found.input),
             input: found.input,
+            target_id: found.target_id,
             typed,
         };
         Err(self.access.questions.ask(&site.address(), new, Clock.now())?)
@@ -356,7 +357,7 @@ impl Server {
                         Err(error) => Err(error),
                     }
                 } else {
-                    self.run(&asks, question.op, input, request, question.asked_by()).await
+                    self.run(&asks, question.op, input, request, Some(question)).await
                 };
                 Ok(questions.finish(question, answer, Clock.now()))
             }

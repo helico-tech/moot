@@ -48,6 +48,11 @@ export class CheckServer extends Server {
       if (this.fault === 'unknown role' && op === 'CheckRoleLoss') throw Error('Readback failed');
       if (this.fault === `before ${op}`) throw new Error('Interrupted');
       const reply = await send(id, message);
+      // The first check in allow.answer is authority only. Lose the second, after proof and claim.
+      if (this.fault === 'lost final preview' && command.CheckApproval?.input) {
+        if (this.at) Date.now = () => this.at;
+        throw Error('Lost preview');
+      }
       if (this.fault === 'unknown role' && op === 'CreateRole') throw Error('Lost reply');
       if (this.fault === 'late role' && op === 'CheckApproval') Date.now = () => this.at;
       if (op === 'CheckApproval' && this.fault === 'expire approver') {
@@ -201,6 +206,15 @@ export class CheckServer extends Server {
   }
   faultAt(fault, at) { this.fault = fault; this.at = at; }
   lastLookup() { return this.lookup; }
+  swapApprovalTargets() {
+    const sql = this.ctx.storage.sql;
+    // Swap only the public names; keep both original identities intact.
+    for (const [table, column, a, b] of [['accounts', 'handle', 'ana', 'cal'], ['workspaces', 'address', 'first', 'spare']]) {
+      for (const [from, to] of [[a, 'temporary'], [b, a], ['temporary', b]]) {
+        sql.exec(`UPDATE ${table} SET ${column} = ? WHERE ${column} = ?`, to, from);
+      }
+    }
+  }
   info(address) {
     const sql = this.ctx.storage.sql;
     const [row] = sql.exec(`SELECT id, ready, dirty, purging, incarnation, generation,

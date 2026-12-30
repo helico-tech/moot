@@ -109,6 +109,7 @@ pub struct Question {
     typed: Value,
     /// The same with ids in the place of names.
     pub input: Value,
+    pub target_id: Option<i64>,
     pub about: About,
     pub asked_at: Time,
     pub expires_at: Time,
@@ -133,6 +134,7 @@ pub struct New {
     pub workspace: Option<Workspace>,
     pub typed: Value,
     pub input: Value,
+    pub target_id: Option<i64>,
     pub about: About,
 }
 
@@ -218,7 +220,7 @@ impl Questions {
     pub fn ask(&self, address: &str, new: New, now: Time) -> Result<ApiError, ApiError> {
         let (link, secret) = (secrets::secret()?, secrets::secret()?);
         let ends = Time(now.0 + OPEN);
-        let New { uid, by, bearer, asked_with, how, from, op, workspace, typed, input, about } = new;
+        let New { uid, by, bearer, asked_with, how, from, op, workspace, typed, input, target_id, about } = new;
         let question = Question {
             link: secrets::hash(&link),
             secret: secrets::hash(&secret),
@@ -233,6 +235,7 @@ impl Questions {
             workspace,
             typed,
             input,
+            target_id,
             about,
             asked_at: now,
             expires_at: ends,
@@ -305,20 +308,23 @@ impl Questions {
         .ok_or_else(page_over)?
     }
 
-    /// A changed preview or a step left to the browser must not extend the original deadline.
+    /// Reopening after a failed lookup or changed preview must not extend the original deadline.
     pub(crate) fn resume(&self, link: &[u8; 32], next: State, now: Time) -> Result<(), ApiError> {
-        self.change(link, now, |one| {
-            if !matches!(one.state, State::Running) {
+        self.with(now, |all| {
+            let (at, one) = all
+                .iter_mut()
+                .enumerate()
+                .find(|(_, one)| one.link == *link && matches!(one.state, State::Running))
+                .ok_or_else(page_over)?;
+            if now.0 >= one.expires_at.0 {
+                // The Running claim outlived the question. Drop it now, even if the clock moves back.
+                all.remove(at);
                 return Err(page_over());
             }
             one.ends = one.expires_at;
-            if now.0 >= one.ends.0 {
-                return Err(page_over());
-            }
             one.state = next;
             Ok(())
         })
-        .ok_or_else(page_over)?
     }
 
     /// The answer, for another 10 minutes from now.

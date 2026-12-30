@@ -133,7 +133,7 @@ pub fn shown(question: &Question, me: &SignedIn) -> Result<AllowShown, ApiError>
 }
 
 impl Questions {
-    /// A target that can no longer be acted on refuses the operation for both callers.
+    /// A definitive refusal or an authorized no-op ends the question without asking for proof.
     pub fn review(
         &self,
         question: &Question,
@@ -141,24 +141,24 @@ impl Questions {
         found: Result<Asked, ApiError>,
         now: Time,
     ) -> Result<Option<Seen>, ApiError> {
-        let found = match found {
-            Ok(found) => found,
-            Err(e) if e.code.status() >= 500 => return Err(e),
-            Err(e) => {
-                let answer = Err(e);
-                let AllowDone { outcome, message } = told(&answer);
-                self.claim(question, now)?;
-                self.done(&question.link, State::Done(answer), now);
-                shown.outcome = Some(outcome);
-                shown.message = message;
-                return Ok(None);
+        let answer = match found {
+            Ok(found) if found.target_id != question.target_id => Err(question.replaced()),
+            Ok(Asked { already: Some(answer), .. }) => Ok(answer),
+            Ok(found) => {
+                let seen = found.seen();
+                if let Some(lines) = found.lines {
+                    shown.lines = lines;
+                }
+                return Ok(shown.outcome.is_none().then_some(seen));
             }
+            Err(e) if e.code.is_for_now() || e.code.status() >= 500 => return Err(e),
+            Err(e) => Err(e),
         };
-        let seen = found.seen();
-        if let Some(lines) = found.lines {
-            shown.lines = lines;
-        }
-        Ok(shown.outcome.is_none().then_some(seen))
+        self.claim(question, now)?;
+        let AllowDone { outcome, message } = self.finish(question, answer, now);
+        shown.outcome = Some(outcome);
+        shown.message = message;
+        Ok(None)
     }
 
     /// When no passkey challenge carries the preview, bind it to the browser session here.
@@ -212,6 +212,10 @@ impl Questions {
         now: Time,
     ) -> Result<Decision, ApiError> {
         match found {
+            Ok(found) if found.target_id != question.target_id => {
+                self.finish(question, Err(question.replaced()), now);
+                Err(crate::preview::replaced())
+            }
             Ok(Asked { already: Some(already), .. }) => Ok(Decision::Return(self.finish(question, Ok(already), now))),
             Ok(found) if found.seen() != seen => Err(self.preview_changed(question, now)),
             Ok(_) if question.op.right == Some(Right::Browser) => {
@@ -219,6 +223,11 @@ impl Questions {
                 Ok(Decision::Return(AllowDone { outcome: AllowOutcome::Go, message: None }))
             }
             Ok(found) => Ok(Decision::Run(found.input)),
+            // Only the final lookup failed. No operation has been dispatched yet.
+            Err(e) if e.code.is_for_now() => {
+                self.resume(&question.link, State::Open, now)?;
+                Err(e)
+            }
             Err(e) => Ok(Decision::Return(self.finish(question, Err(e), now))),
         }
     }
@@ -334,6 +343,12 @@ pub fn how(bearer: bool, agent: Option<&str>) -> moot_api::AskedHow {
 }
 
 impl Question {
+    /// A workspace at a reused address is not the program's to learn about. Deletion
+    /// has no operation conflict: the original question is over, even on first review.
+    fn replaced(&self) -> ApiError {
+        if self.op.id == "workspace.delete" { questions::over() } else { crate::preview::replaced() }
+    }
+
     pub fn seen_by(&self, me: &SignedIn) -> Result<Seen, ApiError> {
         let session = me.session()?.id;
         self.seen.iter().find(|(id, _)| *id == session).map(|(_, seen)| seen.clone()).ok_or_else(changed)

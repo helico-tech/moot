@@ -41,6 +41,8 @@ pub struct Browser {
     pub how: AskedHow,
     /// A person says yes here to what a program asked for, with this token: then the answer goes to that.
     pub for_token: Option<i64>,
+    /// The account or workspace at the name when the program asked, for the write under the lock.
+    pub target_id: Option<i64>,
     /// With the session cookie.
     sent: OnceLock<HeaderMap>,
     tie: OnceLock<HeaderValue>,
@@ -48,8 +50,8 @@ pub struct Browser {
 
 impl Browser {
     /// The same one, while its person says yes to what somebody else asked for.
-    pub fn saying_yes_for(&self, for_token: Option<i64>) -> Self {
-        Self { for_token, ..self.clone() }
+    pub fn saying_yes_for(&self, question: &crate::questions::Question) -> Self {
+        Self { for_token: question.asked_by(), target_id: question.target_id, ..self.clone() }
     }
 
     pub fn of(server: &Shared, headers: &HeaderMap) -> Self {
@@ -70,6 +72,7 @@ impl Browser {
             bearer,
             how,
             for_token: None,
+            target_id: None,
             sent: OnceLock::new(),
             tie: OnceLock::new(),
         }

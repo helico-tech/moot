@@ -65,11 +65,13 @@ pub async fn delete(
 ) -> Result<ServerWorkspace, ApiError> {
     let (server, now) = (server.clone(), server.clock.now());
     let me = cx.account()?.clone();
+    let target_id = cx.browser.target_id;
     auth::to_the_end(async move {
         let _turn = server.turn.clone().lock_owned().await;
         let soonest = server.soonest();
-        let deleted =
-            server.accounts.write(move |tx, out| directory::delete(tx, out, &me, actor, &input.address, now, soonest));
+        let deleted = server
+            .accounts
+            .write(move |tx, out| directory::delete(tx, out, &me, actor, (&input.address, target_id), now, soonest));
         let (one, is_new) = deleted.await?;
         if !is_new {
             return Ok(one);

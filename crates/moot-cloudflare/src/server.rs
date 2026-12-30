@@ -354,12 +354,12 @@ impl Server {
         Ok(joined)
     }
 
-    async fn delete(&self, address: &str, me: &SignedIn, actor: store::Actor) -> Result<Value> {
+    async fn delete(&self, address: &str, target_id: Option<i64>, me: &SignedIn, actor: store::Actor) -> Result<Value> {
         let now = Clock.now();
         let (one, _) = self.write_credentials(
             |tx, out| {
                 let floor = lifecycle::heartbeat(tx, now)?;
-                let (one, changed) = directory::delete(tx, out, me, actor, address, now, floor)?;
+                let (one, changed) = directory::delete(tx, out, me, actor, (address, target_id), now, floor)?;
                 let closed = changed.then(|| lifecycle::transition(tx, one.id)).transpose()?;
                 Ok((one, closed))
             },
@@ -500,8 +500,10 @@ impl Server {
         op: row::Row,
         input: Value,
         request: &Request,
-        asked_by: Option<i64>,
+        question: Option<&moot_server::questions::Question>,
     ) -> Result<Value> {
+        let asked_by = question.and_then(|one| one.asked_by());
+        let target_id = question.and_then(|one| one.target_id);
         let site = &request.site;
         let now = Clock.now();
         let actor = || asks.actor(op.id, op.noting().ok_or_else(unavailable)?, asked_by);
@@ -526,7 +528,7 @@ impl Server {
             }
             "workspace.delete" => {
                 let which: moot_api::DeleteWorkspace = input::read(input)?;
-                self.delete(&which.address, asks.account()?, actor()?).await
+                self.delete(&which.address, target_id, asks.account()?, actor()?).await
             }
             "workspace.restore" => {
                 let RestoreWorkspace { address } = input::read(input)?;
@@ -569,7 +571,7 @@ impl Server {
                 let (me, input, actor) = (asks.account()?, input::read(input)?, actor()?);
                 // Both direct and approved no-ops returned the preview's `already` before run.
                 json(self.write_credentials(
-                    |tx, out| directory::set_admin(tx, out, me, input, actor, now),
+                    |tx, out| directory::set_admin(tx, out, me, input, target_id, actor, now),
                     |changed| Some(Revoked::Management { account: changed.id, admin: changed.server_admin }),
                 )?)
             }

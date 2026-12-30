@@ -872,6 +872,61 @@ mod questions {
     }
 
     #[tokio::test]
+    async fn a_role_already_granted_is_done_at_review() {
+        let s = TestServer::start().await;
+        let (_, mia, program) = mia(&s).await;
+        let ben = s.member("ben").await;
+        let input = json!({"user": "@ben", "role": "admin"});
+        let asked = program.needs_a_yes("user.set_role", input.clone()).await;
+        let page = json!({"secret": secret_of(&asked)});
+        let made = s.owner().call("user.set_role", input.clone()).await;
+        assert_eq!(made["id"], ben.id);
+        s.clock().advance(9 * MINUTE);
+        let shown = mia.call("allow.show", page.clone()).await;
+        assert_eq!(shown["outcome"], "done");
+        assert_eq!(shown["expires_at"], asked["expires_at"]);
+        assert!(shown["start"].is_null() && shown["prove"].is_null() && shown["needs_passkey"] == false);
+        assert_eq!(mia.call("allow.show", page.clone()).await, shown);
+        is(mia.fails("allow.answer", json!({"secret": secret_of(&asked), "allow": false})).await, 410, PAGE_OVER);
+        let poll = again(&input, &asked);
+        assert_eq!(program.call("user.set_role", poll.clone()).await, made);
+        assert_eq!(s.ask("SELECT json(count(*)) FROM actions WHERE op = 'user.set_role'").await, 1);
+        s.clock().advance(9 * MINUTE);
+        assert_eq!(program.call("user.set_role", poll.clone()).await, made);
+        s.clock().advance(MINUTE);
+        is_at(program.fails("user.set_role", poll).await, 410, "gone", OVER);
+    }
+
+    #[tokio::test]
+    async fn a_reused_handle_is_never_the_account_that_was_asked_about() {
+        for already in [false, true] {
+            let s = TestServer::start().await;
+            let (_, _, olga) = another(&s.owner(), "Mine").await;
+            let program = olga.with_server_token(May::Manage).await;
+            s.outside("ben", false).await;
+            s.outside("eve", already).await;
+            let input = json!({"account": "ben", "server_admin": true});
+            let asked = program.needs_a_yes("account.set_admin", input.clone()).await;
+            s.server
+                .accounts
+                .write(|tx, _| {
+                    tx.execute("UPDATE accounts SET handle = 'benny' WHERE handle = 'ben'", [])?;
+                    tx.execute("UPDATE accounts SET handle = 'ben', name = 'ben' WHERE handle = 'eve'", [])?;
+                    Ok(())
+                })
+                .await
+                .unwrap();
+            let shown = olga.call("allow.show", json!({"secret": secret_of(&asked)})).await;
+            assert_eq!(shown["outcome"], "refused");
+            assert!(shown["start"].is_null() && shown["prove"].is_null());
+            let error = program.fails("account.set_admin", again(&input, &asked)).await;
+            assert_eq!(error.status, 409);
+            assert_eq!(shown["message"], error.message);
+            assert_eq!(count(&s, "SELECT json(count(*)) FROM actions WHERE op = 'account.set_admin'").await, 0);
+        }
+    }
+
+    #[tokio::test]
     async fn a_question_belongs_to_one_input() {
         let s = TestServer::start().await;
         let (key, mia, program) = mia(&s).await;
