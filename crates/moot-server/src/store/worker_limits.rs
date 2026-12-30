@@ -170,6 +170,14 @@ const DROP_BUCKETS: &str = "DELETE FROM rate_buckets WHERE rowid IN
 /// The alarm shares admission's clocks and never needs to scan all keys after a clock change.
 pub(super) fn remove_expired(tx: &Transaction, now: Time, batch: i64) -> Result<()> {
     tx.execute(DROP_ADDRESSES, [now.0, batch])?;
+    // Only on wake can we notice a backwards jump. Keep the debt at the last charge,
+    // without taking another token. The rebased deadlines also wake us for the next batch.
+    let capacity = (Limit::Others.every() * Limit::Others.size()).as_millis() as i64;
+    tx.execute(
+        "UPDATE address_buckets SET full_at = ?1 + min(?3, max(0, full_at - charged_at)), charged_at = ?1
+         WHERE rowid IN (SELECT rowid FROM address_buckets WHERE charged_at > ?1 ORDER BY charged_at LIMIT ?2)",
+        [now.0, batch, capacity],
+    )?;
     tx.execute(DROP_BUCKETS, [now.0, batch])?;
     if tx.prepare_cached("SELECT 1 FROM report_windows LIMIT 1")?.exists([])? {
         let elapsed = report_time(tx, now)?;

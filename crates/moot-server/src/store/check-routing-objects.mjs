@@ -84,29 +84,43 @@ export class CheckServer extends Server {
     const storage = this.ctx.storage;
     const state = storage.sql.exec(`SELECT
       (SELECT count(*) FROM address_buckets) AS addresses,
+      (SELECT count(*) FROM address_buckets INDEXED BY address_buckets_charged WHERE charged_at > ?) AS future,
+      (SELECT min(charged_at) FROM address_buckets) AS firstCharge,
+      (SELECT min(full_at - charged_at) FROM address_buckets) AS leastDebt,
+      (SELECT max(full_at - charged_at) FROM address_buckets) AS mostDebt,
       (SELECT count(*) FROM rate_buckets) AS requests,
       (SELECT count(*) FROM report_windows) AS reports,
       (SELECT count(*) FROM actions) AS actions,
-      (SELECT seen - elapsed FROM report_clock) AS baseline`).one();
+      (SELECT seen - elapsed FROM report_clock) AS baseline`, Date.now()).one();
     return JSON.stringify({ ...state, wake: await storage.getAlarm() });
   }
   seedCleanup() {
     const sql = this.ctx.storage.sql, now = Date.now();
-    // One more expired row than fits in a pass, plus a live one in each index.
+    // One more expired row than fits in a pass, plus live debt in each index.
     const rows = 'WITH RECURSIVE n(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM n WHERE i < 65) ';
     sql.exec(rows + `INSERT INTO address_buckets SELECT 'site', CAST(printf('%032d', i) AS BLOB), 1, 0 FROM n`);
     sql.exec(rows + `INSERT INTO rate_buckets SELECT 'token', i, 1, NULL FROM n`);
     sql.exec(rows + `INSERT INTO report_windows SELECT i, '[1000]', 1000 FROM n`);
     sql.exec(rows + `INSERT INTO actions (time, key, op, "on") SELECT 0, 'command', 'setup-link', 'server' FROM n`);
-    // The last charge and the report clock were recorded before a backwards jump.
-    sql.exec(`INSERT INTO address_buckets VALUES ('site', zeroblob(32), ?, ?)`, now + 30_000, now + 29_950);
+    // More than one correction batch, all with ten seconds of debt before a day-long jump.
+    sql.exec(rows + `INSERT INTO address_buckets SELECT 'token', CAST(printf('%032d', i) AS BLOB), ?, ? FROM n`,
+      now + day + 10_000, now + day);
     sql.exec(`INSERT INTO rate_buckets VALUES ('creator', 66, ?, ?)`, now + 600_000, now);
     sql.exec('INSERT INTO report_clock VALUES (1, ?, 1000)', now + day);
     sql.exec(`INSERT INTO report_windows VALUES (66, '[3601000]', 3601000)`);
     sql.exec(`INSERT INTO actions (time, key, op, "on") VALUES (?, 'command', 'setup-link', 'server')`, now);
     return now;
   }
-  expireAddresses() { this.ctx.storage.sql.exec('UPDATE address_buckets SET full_at = 1, charged_at = 0'); }
+  shortAddressDebt() {
+    const charged = Date.now() + day;
+    this.ctx.storage.sql.exec('UPDATE address_buckets SET charged_at = ?, full_at = ?', charged, charged + 50);
+  }
+  seedExpiredAddress() {
+    this.ctx.storage.sql.exec(`INSERT INTO address_buckets VALUES ('site', zeroblob(32), 1, 0)`);
+  }
+  hasExpiredAddress() {
+    return this.ctx.storage.sql.exec(`SELECT 1 FROM address_buckets WHERE kind = 'site' AND address = zeroblob(32)`).toArray().length === 1;
+  }
   expireRequests() { this.ctx.storage.sql.exec('UPDATE rate_buckets SET full_at = 1, charged_at = 0'); }
   expireReports() { this.ctx.storage.sql.exec('UPDATE report_clock SET seen = seen - ?', day); }
   expireActions() { this.ctx.storage.sql.exec('UPDATE actions SET time = 0'); }

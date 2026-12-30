@@ -162,12 +162,16 @@ async function cleanup(server, wake) {
   await wait(100);
   assert.equal((await cleanupAlarm(server, empty)).wake, null);
   const start = await server.seedCleanup();
-  const backlog = await cleanupAlarm(server, [2, 2, 2, 2]);
+  const backlog = await cleanupAlarm(server, [66, 2, 2, 2]);
+  assert.equal(backlog.future, 1);
   assert.ok(backlog.wake > start && backlog.wake <= Date.now() + 60_000);
-  const live = await cleanupAlarm(server, [1, 1, 1, 1]);
-  assert.equal(live.wake, start + 30_000);
+  const live = await cleanupAlarm(server, [65, 1, 1, 1]);
+  assert.deepEqual([live.future, live.leastDebt, live.mostDebt], [0, 10_000, 10_000]);
+  assert.ok(live.firstCharge >= start && live.firstCharge <= Date.now());
+  assert.equal(live.wake, live.firstCharge + 10_000);
   assert.ok(live.baseline >= start - 1000 && live.baseline <= Date.now() - 1000);
-  await server.expireAddresses();
+  // Force only the first wake. Its corrected deadlines must drive the remaining passes.
+  await server.shortAddressDebt();
   assert.equal((await cleanupAlarm(server, [0, 1, 1, 1])).wake, start + 600_000);
   await server.expireRequests();
   const reports = await cleanupAlarm(server, [0, 0, 1, 1]);
@@ -178,7 +182,19 @@ async function cleanup(server, wake) {
   assert.equal(action.wake, start + 365 * 86_400_000 + 1);
   await server.expireActions();
   assert.equal((await cleanupAlarm(server, empty)).wake, null);
-  console.log('PASS: idle address expiry across eviction, bounded Server alarms, report clock regression, earliest wake and stop');
+  console.log('PASS: idle address expiry across eviction, bounded Server alarms, address and report clock corrections, earliest wake and stop');
+}
+
+async function repairAlarm(server) {
+  // A new expired row witnesses each real delivery, including a failed probe or a duplicate alarm.
+  await server.seedExpiredAddress();
+  assert.equal(await server.hasExpiredAddress(), true);
+  await server.armNow();
+  const stop = Date.now() + 5000;
+  while (await server.hasExpiredAddress() && Date.now() < stop) await wait(25);
+  assert.equal(await server.hasExpiredAddress(), false);
+  const { id, ready, memberships, actions } = await server.info('alarm');
+  return { id, ready, memberships, actions };
 }
 
 export async function routing(run) {
@@ -378,12 +394,18 @@ export async function routing(run) {
     }
     await server.faultAt('after Initialize');
     await create('alarm', 503);
+    await server.faultAt('before Probe');
+    const attempt = Date.now();
+    const failed = await repairAlarm(server);
+    assert.equal(await server.lastLookup(), `${failed.id}:Probe`);
+    assert.deepEqual([failed.ready, failed.memberships, failed.actions], [0, 0, 0]);
+    const retry = (await cleanupState(server)).wake;
+    assert.ok(retry >= attempt + 60_000 && retry <= Date.now() + 60_000, `retry: ${retry - attempt} ms`);
     await server.faultAt(null);
-    await server.armNow();
-    const stop = Date.now() + 5000;
-    while (!(await server.info('alarm')).ready && Date.now() < stop) await wait(25);
-    assert.equal((await server.info('alarm')).actions, 1);
-    console.log('PASS: persistent reservations, failed probe, lost replies, concurrent repair, exactly one membership and action, actual alarm delivery');
+    const repaired = await repairAlarm(server);
+    assert.deepEqual([repaired.id, repaired.ready, repaired.memberships, repaired.actions], [failed.id, 1, 1, 1]);
+    assert.deepEqual(await repairAlarm(server), repaired);
+    console.log('PASS: persistent reservations, lost replies, concurrent repair, committed expiry on failed alarm and retry without duplicate membership or action');
 
     const bucket = await mf.getR2Bucket('FILES');
     const before = await server.info('harbour');
