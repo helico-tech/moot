@@ -33,6 +33,12 @@ async function fixture(mf) {
   return { server, call, create, team };
 }
 
+async function until(check, reason) {
+  const stop = Date.now() + 5000;
+  while (!await check() && Date.now() < stop) await wait(10);
+  assert.ok(await check(), reason);
+}
+
 // Fail rather than wait for a storage deadline if either object still holds its turn.
 async function held(server, fault, start, during) {
   await server.faultAt(fault);
@@ -857,12 +863,18 @@ export async function routing(run) {
     await server.age('harbour', 15, true);
     assert.equal(await server.runRepair(), true);
     assert.equal((await server.info('harbour')).purging, 0);
-    await server.age('harbour', 15, false);
+    // Install each refusal before making the next purge step possible.
     await team(1).replaceStamp('not-this-object');
+    await server.age('harbour', 15, false);
     assert.equal(await server.runRepair(), false);
     assert.ok(await bucket.head(prefix + 'file'));
-    await team(1).replaceStamp(before.incarnation);
     await server.faultAt('after Forget');
+    await team(1).replaceStamp(before.incarnation);
+    await server.armNow();
+    // The alarm dispatches the drain in waitUntil. Wait for both durable writes, not just the seal.
+    await until(async () => (await server.info('harbour'))?.files_gone && await team(1).state() === null,
+      'lost Forget did not leave the purging directory entry and an empty workspace');
+    assert.equal(await server.lastLookup(), '1:Forget');
     assert.equal(await server.runRepair(), false);
     assert.equal((await server.info('harbour')).purging, 1);
     await call('workspace.restore', { address: 'harbour' }, admin, 503);
@@ -1122,18 +1134,12 @@ export async function uploadCleanup(run) {
 }
 
 export async function workspacePurge(run) {
-  const until = async (check, reason) => {
-    const stop = Date.now() + 5000;
-    while (!await check() && Date.now() < stop) await wait(10);
-    assert.ok(await check(), reason);
-  };
   await run(async (_, mf) => {
     const { call, create, team, server } = await fixture(mf);
     const bucket = await mf.getR2Bucket('FILES');
     const close = async address => {
       const { id } = await create(address);
       assert.equal((await server.remove(address))[0], 200);
-      await server.age(address, 15, false);
       return { ws: team(id), prefix: `workspaces/${id}/${(await server.info(address)).incarnation}/` };
     };
     await server.seed();
@@ -1141,6 +1147,7 @@ export async function workspacePurge(run) {
     const first = await close('first');
     await bucket.put(first.prefix + 'old', 'private');
     await server.faultAt('hold list');
+    await server.age('first', 15, false);
     await server.armNow();
     await until(() => server.isHeld(), 'real alarm did not start a listing');
     const earlier = Date.now() + 30_000;
@@ -1160,7 +1167,7 @@ export async function workspacePurge(run) {
       await until(async () => (await server.info('pending')).ready, 'a stalled list blocked the next alarm');
       assert.equal(await server.isHeld(), 1);
       assert.ok(await bucket.head(first.prefix + 'old'));
-      await server.armNow(earlier);
+      await server.armAt(earlier);
     } finally { await server.release(); }
     await until(async () => !await server.info('first'), 'purge did not finish');
     assert.equal(await first.ws.state(), null);
@@ -1172,7 +1179,11 @@ export async function workspacePurge(run) {
     const third = await close('third');
     await bucket.put(second.prefix + 'held', 'private');
     await bucket.put(third.prefix + 'old', 'private');
-    const stale = await held(server, 'hold delete', () => server.runRepair(), async () => {
+    const stale = await held(server, 'hold delete', async () => {
+      await server.age('second', 15, false);
+      await server.age('third', 15, false);
+      return server.runRepair();
+    }, async () => {
       assert.equal(await second.ws.sealed(), true);
       await call('open/channel.show', general);
       await until(async () => !await server.info('third'), 'a held delete blocked another prefix');
@@ -1196,12 +1207,17 @@ export async function workspacePurge(run) {
     const left = async () => (await bucket.list({ prefix: pages.prefix })).objects.length;
     for (const fault of ['before VerifyPurge', 'after VerifyPurge', 'before list', 'after list', 'before delete']) {
       await server.faultAt(fault);
+      if (fault === 'before VerifyPurge') await server.age('pages', 15, false);
       assert.equal(await server.runRepair(), false, fault);
       assert.equal(await left(), 501);
       assert.equal((await server.info('pages')).files_gone, 0);
       assert.equal(await server.armed(), true);
     }
     await server.faultAt(null);
+    // Force a scheduled retry between fault switches. It must not consume the first page.
+    await server.armAt(Date.now());
+    await until(async () => !await server.armed(), 'manual repair fixture did not isolate the scheduled retry');
+    assert.equal(await left(), 501);
     assert.equal(await server.runRepair(), false);
     assert.equal(await left(), 1);
     assert.equal(await pages.ws.sealed(), true);
@@ -1224,6 +1240,7 @@ export async function workspacePurge(run) {
   });
   await run(async (_, mf) => {
     const { create, server, team } = await fixture(mf);
+    assert.equal((await server.info('pages')).files_gone, 1);
     await server.faultAt('before list'); // no new authorization or listing after a lost Forget
     assert.equal(await server.runRepair(), true);
     assert.equal(await server.info('pages'), undefined);
@@ -1233,9 +1250,9 @@ export async function workspacePurge(run) {
     const bucket = await mf.getR2Bucket('FILES');
     await bucket.put(prefix + 'old', 'old');
     assert.equal((await server.remove('pages'))[0], 200);
-    await server.age('pages', 15, false);
     await server.faultAt('before Probe');
     await create('unavailable', 503);
+    await server.age('pages', 15, false);
     assert.equal(await server.runRepair(), false);
     assert.equal((await server.info('unavailable')).ready, 0);
     assert.equal(await server.info('pages'), undefined);

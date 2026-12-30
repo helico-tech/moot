@@ -185,7 +185,18 @@ export class CheckServer extends Server {
   changeGeneration(address, step) {
     this.ctx.storage.sql.exec('UPDATE workspaces SET generation = generation + ? WHERE address = ?', step, address);
   }
-  async armNow(at = Date.now()) { await this.ctx.storage.setAlarm(at); }
+  // Manual repair steps keep the production planner and durable alarms, but only the
+  // dedicated alarm checks deliver a turn. Default back to manual even across a restart.
+  async alarm() {
+    if (!this.ctx.storage.kv.get('deliver-repair')) return;
+    this.ctx.storage.kv.delete('deliver-repair');
+    await super.alarm();
+  }
+  async armNow() {
+    this.ctx.storage.kv.put('deliver-repair', true);
+    await this.ctx.storage.setAlarm(Date.now());
+  }
+  async armAt(at) { await this.ctx.storage.setAlarm(at); }
   async alarmTime() { return this.ctx.storage.getAlarm(); }
   async armed() { return await this.ctx.storage.getAlarm() !== null; }
   forget(id) { this.ctx.storage.sql.exec('DELETE FROM sessions WHERE account_id = ?', id); }
