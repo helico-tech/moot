@@ -1,6 +1,6 @@
 {
   "project": "moot",
-  "updated": "2026-12-30T01:32:33.190Z",
+  "updated": "2026-12-30T01:38:40.049Z",
   "phase": "build",
   "now": "M5.9-05–09: local Worker checks and reviews on the five implementation branches. M5.9-04 is the latest integrated story.",
   "milestones": [
@@ -958,14 +958,14 @@
           "id": "M5.9-07",
           "title": "Private R2 uploads and shared upload protection",
           "status": "doing",
-          "note": "lane/M5.9-07 through 07404a5b: reviewed raw and keyed R2 uploads, retry before publication, uncertain replies and memory-only file links across idle intervals. Local Worker and isolated R2 checks passed. Cleanup, deletion, avatar changes and refill integration remain.",
+          "note": "lane/M5.9-07 through da999b52: reviewed staging intents, bounded cleanup, last-reference removal and correct link expiry during multipart uploads. 30 Worker groups and seven isolated R2 groups passed. Prefix removal outside gates, file deletion, avatars and admission integration remain.",
           "ui": false
         },
         {
           "id": "M5.9-08",
           "title": "Alarms, push notifications, webhooks and MCP",
           "status": "doing",
-          "note": "lane/M5.9-08 through e8965e9d: reviewed shared MCP catalogue and results at both scopes. Wire checks at 81a2f4d6 need negotiation and malformed-input fixes. Real dispatch, incoming hooks and registration remain. Production senders off pending transport guarantees.",
+          "note": "lane/M5.9-08 through bb1c2e9f: reviewed private stateless MCP transport and six fixes. 510 native HTTP samples matched in workerd. One older-protocol error status needs a probe. Admission, live operation dispatch, incoming hooks and registration remain. Production senders off pending transport guarantees.",
           "ui": false
         },
         {
@@ -1081,6 +1081,14 @@
   ],
   "log": [
     {
+      "at": "2026-12-30T01:38:40.049Z",
+      "text": "M5.9-08 doing: lane/M5.9-08 through bb1c2e9f: reviewed private stateless MCP transport and six fixes. 510 native HTTP samples matched in workerd. One older-protocol error status needs a probe. Admission, live operation dispatch, incoming hooks and registration remain. Production senders off pending transport guarantees."
+    },
+    {
+      "at": "2026-12-30T01:38:40.022Z",
+      "text": "M5.9-07 doing: lane/M5.9-07 through da999b52: reviewed staging intents, bounded cleanup, last-reference removal and correct link expiry during multipart uploads. 30 Worker groups and seven isolated R2 groups passed. Prefix removal outside gates, file deletion, avatars and admission integration remain."
+    },
+    {
       "at": "2026-12-30T01:32:33.190Z",
       "text": "M5.9-09 doing: lane/M5.9-09 through fded01aa: reviewed private browser reports using the same public UI paths as native. 19 workerd groups and four PostgreSQL report tests passed. Retained expired-session fixture, durable problems, temporary levels, diagnostics and public activation pending."
     },
@@ -1191,14 +1199,6 @@
     {
       "at": "2026-12-29T20:40:14.365Z",
       "text": "M5.9-03 done: Reviewed and integrated from 22068c92 at c1c20d29 on lane/M5.9-all. Native CI, eight browser proof checks and 17 focused PostgreSQL 17 tests passed. Local workerd verified migrations, rollback, typed bindings, shared search, publication order and replay across restart."
-    },
-    {
-      "at": "2026-12-29T20:14:15.623Z",
-      "text": "M5.9-03 doing: Implement Durable Object SQLite transactions, migrations and workerd tests on lane/M5.9-03 from 22068c92e8cd10a1c51afc471fb8fcb10fe0a667. Local checks only."
-    },
-    {
-      "at": "2026-12-29T20:14:15.293Z",
-      "text": "M5.9-02 done: Reviewed and integrated from 93b30763 at 4ac6dcce on lane/M5.9-all. Native CI passed; local workerd matched OpenAPI and 97 scopes, eight browser checks passed. Same native dependencies, binary 16 bytes smaller, message.send p95 4.9 ms. Existing browser latency miss tracked for M5.9-12."
     }
   ]
 }
