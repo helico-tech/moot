@@ -95,7 +95,7 @@ test("new messages, a failure and the connection are said to who hears the page"
   await mia.api("message.send", { channel: 1, text: "can you check the numbers" });
   await expect(voice(page, "polite")).toHaveText("Mia Larsen: can you check the numbers");
   await page.clock.runFor(5_000);
-  await expect(voice(page, "polite")).toHaveText(""); // it goes again, or one would come upon it later
+  expect(await voice(page, "polite").textContent()).toBe(""); // it goes again, or one would come upon it later
   await send(page, "my own");
   for (let n = 1; n <= 4; n++) await mia.api("message.send", { channel: 1, text: `number ${n}` });
   await expect(voice(page, "polite")).toHaveText("4 new messages");
@@ -105,7 +105,7 @@ test("new messages, a failure and the connection are said to who hears the page"
   await send(page, "lost");
   await expect(voice(page, "assertive")).toHaveText("Message not sent");
   await page.clock.runFor(5_000);
-  await expect(voice(page, "assertive")).toHaveText("");
+  expect(await voice(page, "assertive").textContent()).toBe("");
   await page.waitForLoadState("networkidle");
   await server.stop();
   await expect(voice(page, "assertive")).toHaveText("Connection lost", { timeout: 10_000 });
