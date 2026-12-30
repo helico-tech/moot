@@ -1947,7 +1947,16 @@ pub(super) fn deployment(env: &JsValue) -> Option<[u8; 32]> {
     .then(|| secrets::hash(&id))
 }
 
-static ASSETS: &[&str] = include!(concat!(env!("OUT_DIR"), "/assets.rs"));
+const CATALOGUE: (&[&str], &[&str]) = include!(concat!(env!("OUT_DIR"), "/assets.rs"));
+static ASSETS: &[&str] = CATALOGUE.0;
+
+/// The asset binding may serve only this build's public names, with the same types as native.
+#[wasm_bindgen]
+pub fn web_asset(path: &str) -> Option<js_sys::Array> {
+    let index = ASSETS.iter().position(|&name| name == path)?;
+    let kind = *CATALOGUE.1.get(index)?;
+    Some(js_sys::Array::of2(&kind.into(), &crate::page::POLICY.into()))
+}
 
 fn asset(path: &str) -> Option<&'static str> {
     ASSETS.iter().copied().find(|&file| file == path)

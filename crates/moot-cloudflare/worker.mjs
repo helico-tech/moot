@@ -9,7 +9,7 @@ import {
 import { empty as isEmpty, open } from './storage.mjs';
 import { Streams } from './streams.mjs';
 import { incoming_hash, mcp_broken_body, mcp_origin, transport_unavailable } from './moot_cloudflare.js';
-import { RequestLog, ServerSettings, worker_settings, wrong_method, download_refusal, initSync, missing_download, nothing_here, page_policy, upload_refusal } from './moot_cloudflare.js';
+import { RequestLog, ServerSettings, worker_settings, wrong_method, download_refusal, initSync, missing_download, nothing_here, openapi, page_policy, upload_refusal, web_asset } from './moot_cloudflare.js';
 import wasm from './moot_cloudflare_bg.wasm';
 initSync({ module: wasm });
 
@@ -99,27 +99,54 @@ async function timedBody(source, raw = false) {
   }
 }
 
-// The assets binding sees only the configured root, never the file URL or credentials.
-async function appShell(env, site) {
-  const root = site + '/';
-  const asset = await env.ASSETS.fetch(new Request(root, { redirect: 'manual' }));
-  if (asset.status === 200 && !asset.redirected && (!asset.url || asset.url === root) &&
-      !asset.headers.has('location') && !asset.headers.has('content-range') &&
-      /^text\/html(?:\s*;|$)/i.test(asset.headers.get('content-type'))) return asset;
+// Only a catalogue name at the trusted origin. Never forward a deep link, file key or credentials.
+async function builtAsset(env, url, html) {
+  const asset = await env.ASSETS.fetch(new Request(url, { redirect: 'manual' }));
+  if (asset.status === 200 && !asset.redirected && (!asset.url || asset.url === url) &&
+      !asset.headers.has('location') && !asset.headers.has('content-range') && !asset.headers.has('content-encoding') &&
+      html === /^text\/html(?:\s*;|$)/i.test(asset.headers.get('content-type'))) return asset;
   asset.body?.cancel().catch(() => {});
 }
 
 const pageHeaders = { 'x-content-type-options': 'nosniff', 'referrer-policy': 'same-origin' };
-async function filePage(env, site, policy, status, head) {
+async function appPage(env, site, policy, status, head) {
   try {
     if (!env.ASSETS) return;
-    const html = await withUploadBuffers(limit, () => timedBody(() => appShell(env, site)));
+    const html = await withUploadBuffers(limit, () => timedBody(() => builtAsset(env, site + '/index.html', true)));
     if (!html?.trim() || html.includes('\0')) return;
     return new Response(head ? null : html, { status, headers: {
       'content-type': 'text/html; charset=utf-8', 'content-security-policy': policy,
-      'cache-control': 'no-store', ...pageHeaders,
+      'cache-control': status === 200 ? 'no-cache' : 'no-store', ...pageHeaders,
     } });
   } catch { /* A missing or broken asset must not change the original denial. */ }
+}
+
+// Keep API and credential paths out of the page fallback, including encoded spellings.
+function pagePath(path) {
+  return !/^\/(?:api|files|oidc|healthz|hooks|[^/]+\/(?:api|hooks|mcp))(?:\/|$)/.test(path) &&
+    !/\.(?:mjs|wasm|gz)$/.test(path) && !path.includes('%');
+}
+
+async function web(env, site, path, head) {
+  const hashed = path.startsWith('/assets/');
+  const file = web_asset(path);
+  if (!file && hashed) return new Response(null, { status: 404, headers: { 'cache-control': 'no-cache', ...pageHeaders } });
+  if (!file || path === '/index.html') {
+    const policy = web_asset('/index.html')?.[1];
+    const page = policy && await appPage(env, site, policy, 200, head);
+    if (!page) throw Error('App unavailable');
+    return page;
+  }
+  const [kind, policy] = file;
+  const gzip = path.endsWith('.js') || path.endsWith('.css');
+  const asset = await builtAsset(env, site + path + (gzip ? '.gz' : ''), false);
+  if (!asset?.body) throw Error('Asset unavailable');
+  if (head) asset.body.cancel().catch(() => {});
+  return new Response(head ? null : asset.body, { encodeBody: 'manual', headers: {
+    ...pageHeaders, 'content-type': kind, 'content-security-policy': policy,
+    'cache-control': hashed ? 'public, max-age=31536000, immutable' : 'no-cache',
+    ...(gzip ? { 'content-encoding': 'gzip' } : {}),
+  } });
 }
 
 // A client disconnect must not strand reservations or end an admitted transfer early.
@@ -318,12 +345,19 @@ async function respond(request, env, url, match, ctx, mcp, hook) {
       response = answer(null, 500, { error });
     } else if (url.protocol !== 'https:' || url.origin !== log.site || ['api', 'files'].includes((mcp || hook)?.[1])) {
       response = answer(number, 404);
+    } else if (url.pathname === '/api/v1/openapi.json' && ['GET', 'HEAD'].includes(request.method)) {
+      response = new Response(request.method === 'HEAD' ? null : openapi(), { headers: {
+        'content-type': 'application/json', 'cache-control': 'no-store', 'x-request-id': number, ...pageHeaders,
+      } });
     } else if (mcp) {
       const result = JSON.parse(await mcpRequest(request, env, log, mcp[1], number));
       if (result.op) log.tool(result.op);
       response = transportResponse(number, result);
       refusal = result.refusal;
       if (result.diagnostics) [temporary, context] = diagnostics(result.diagnostics);
+    } else if (env.ASSETS && !match && ['GET', 'HEAD'].includes(request.method) && pagePath(url.pathname)) {
+      response = await finish(ctx, web(env, log.site, url.pathname, request.method === 'HEAD'));
+      response.headers.set('x-request-id', number);
     } else {
       const [status, body, session, deployment, tie, extra, trusted] = hook
         ? await incomingRequest(request, env, log, hook) : await route(request, env, log, match, number, cli);
@@ -420,7 +454,7 @@ async function transfer(request, env, ctx, url, match) {
       if (policy && file[1] === 'assets') {
         return new Response(null, { status: 404, headers: { 'cache-control': 'no-cache', ...pageHeaders } });
       }
-      const page = policy && await finish(ctx, filePage(env, site, policy, response.status, head));
+      const page = policy && await finish(ctx, appPage(env, site, policy, response.status, head));
       if (page) return page;
     }
     return head ? new Response(null, response) : response;

@@ -10,7 +10,9 @@ cargo test --locked -p moot-server --test it -- --ignored --exact mcp::worker::t
 CARGO_PROFILE_RELEASE_STRIP=none cargo build --locked --release --target-dir "$out/build" \
   --target "$target" -p moot-cloudflare
 wasm-bindgen --target web --no-typescript --out-dir "$out/default" "$out/build/$target/release/moot_cloudflare.wasm"
-cp scripts/check-authenticator.mjs scripts/check-worker-delivery.mjs scripts/check-mcp-wire.mjs "$out/"
+cp scripts/check-authenticator.mjs scripts/check-worker-delivery.mjs scripts/check-mcp-wire.mjs \
+  scripts/check-worker-assets.mjs scripts/check-outbound.mjs "$out/"
 cd "$out"
 unset MINIFLARE_WORKERD_PATH
+node check-worker-assets.mjs
 node check-worker-delivery.mjs
