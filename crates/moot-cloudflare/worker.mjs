@@ -208,7 +208,10 @@ export function serverAlarm(server, drain) {
     catch { local = retry; }
     // The remote turn can be interrupted. Don't strand an earlier local batch behind its retry.
     if (local < Math.min(pending, retry)) await storage.setAlarm(local);
-    const next = Math.min(pending, local, await server.db.repair(server.send) ?? Infinity);
+    const repaired = await server.db.repair(server.send, async correction => {
+      if (correction < Math.min(pending, local, retry)) await storage.setAlarm(correction);
+    });
+    const next = Math.min(pending, local, repaired ?? Infinity);
     if (next !== Infinity) await storage.setAlarm(next);
     else await storage.deleteAlarm();
   });

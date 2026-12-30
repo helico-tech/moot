@@ -214,7 +214,7 @@ impl Store {
 }
 
 /// The alarm shares admission's clocks and never needs to scan all keys after a clock change.
-pub(super) fn remove_expired(tx: &Transaction, now: Time, batch: i64) -> Result<()> {
+pub(super) fn remove_expired(tx: &Transaction, now: Time, batch: i64) -> Result<Option<Time>> {
     tx.execute(DROP_ADDRESSES, [now.0, batch])?;
     // A backwards jump cannot cost an address another token either.
     let capacity = (Limit::Others.every() * Limit::Others.size()).as_millis() as i64;
@@ -233,19 +233,23 @@ pub(super) fn remove_expired(tx: &Transaction, now: Time, batch: i64) -> Result<
         )?;
         tx.execute("DELETE FROM report_clock WHERE NOT EXISTS (SELECT 1 FROM report_windows)", [])?;
     }
-    Ok(())
+    // Return the correction deadline with the batch, before any remote directory work.
+    let pending = tx.query_row(
+        "SELECT EXISTS(SELECT 1 FROM rate_buckets WHERE charged_at > ?1) OR
+                EXISTS(SELECT 1 FROM address_buckets WHERE charged_at > ?1)",
+        [now.0],
+        |r| r.get::<_, bool>(0),
+    )?;
+    Ok(pending.then_some(Time(now.0 + 1000)))
 }
 
 /// Each minimum uses its own expiry index. Report deadlines are elapsed, not Unix time.
-pub(super) fn next_expiries(tx: &Transaction, now: Time) -> Result<[Option<Time>; 4]> {
+pub(super) fn next_expiries(tx: &Transaction) -> Result<[Option<Time>; 3]> {
     let sql = "SELECT (SELECT min(full_at) FROM address_buckets), (SELECT min(full_at) FROM rate_buckets),
-        (SELECT seen + ((SELECT min(last_end) FROM report_windows) - elapsed) FROM report_clock),
-        EXISTS(SELECT 1 FROM rate_buckets WHERE charged_at > ?1) OR
-        EXISTS(SELECT 1 FROM address_buckets WHERE charged_at > ?1)";
-    Ok(tx.query_row(sql, [now.0], |r| {
+        (SELECT seen + ((SELECT min(last_end) FROM report_windows) - elapsed) FROM report_clock)";
+    Ok(tx.query_row(sql, [], |r| {
         let at = |i| r.get::<_, Option<i64>>(i).map(|t| t.map(Time));
-        let correction = r.get::<_, bool>(3)?.then_some(Time(now.0 + 1000));
-        Ok([at(0)?, at(1)?, at(2)?, correction])
+        Ok([at(0)?, at(1)?, at(2)?])
     })?)
 }
 
@@ -364,10 +368,8 @@ impl Store {
         // Waiting one refill interval from that observation must be enough on the first call.
         match self.kind() {
             Kind::Server => self.write(|tx, _| super::lifecycle::cleanup(tx, Time(0)), |_| {})?,
-            Kind::Workspace => {
-                self.workspace_expiry(Time(0), true)?;
-            }
-        }
+            Kind::Workspace => self.workspace_expiry(Time(0), true)?,
+        };
         self.take(token(1), Time(50))?;
         if !refused(1, 50) || !refused(2, 49) {
             return Err(Error::Value);

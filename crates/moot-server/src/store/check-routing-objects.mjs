@@ -23,6 +23,7 @@ export class CheckServer extends Server {
       const op = typeof command === 'string' ? command : Object.keys(command)[0];
       this[field] = `${id}:${op}`;
       if (this.fault === `before ${op}`) throw new Error('Interrupted');
+      if (op === 'Probe' && this.fault === 'after Probe') this.probeWake = await this.ctx.storage.getAlarm();
       const reply = await send(id, message);
       if (op === 'Call') {
         this.calls++;
@@ -45,7 +46,7 @@ export class CheckServer extends Server {
   counts = [];
   deliveries = 0;
   async alarm() {
-    const db = { repair: send => this.withActions(view => view.repair(send)) };
+    const db = { repair: (send, prearm) => this.withActions(view => view.repair(send, prearm)) };
     const repair = { ctx: this.ctx, db, arm: () => this.arm(), send: this.repairSend };
     await serverAlarm(repair, () => this.db.check_due(this.logEnv(), line => {
       if (this.fault === 'count sink') throw Error('not-a-real-secret');
@@ -480,6 +481,17 @@ export class CheckServer extends Server {
   shortAddressDebt() {
     const charged = Date.now() + day;
     this.ctx.storage.sql.exec('UPDATE address_buckets SET charged_at = ?, full_at = ?', charged, charged + 50);
+  }
+  seedCorrections() {
+    const now = Date.now();
+    this.ctx.storage.sql.exec(`WITH RECURSIVE n(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM n WHERE i < 65)
+      INSERT INTO rate_buckets SELECT 'token_destroys', 1000+i, ?, ? FROM n`, now + day + 100_000, now + day);
+    return now;
+  }
+  async corrections() {
+    const future = this.ctx.storage.sql.exec(`SELECT count(*) AS n FROM rate_buckets
+      WHERE kind = 'token_destroys' AND owner > 1000 AND charged_at > ?`, Date.now()).one().n;
+    return [future, this.probeWake, await this.ctx.storage.getAlarm()];
   }
   seedExpiredAddress() {
     this.ctx.storage.sql.exec(`INSERT INTO address_buckets VALUES ('site', zeroblob(32), 1, 0)`);

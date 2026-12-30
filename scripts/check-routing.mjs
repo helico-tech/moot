@@ -463,6 +463,23 @@ export async function routing(run) {
     assert.deepEqual([failed.ready, failed.memberships, failed.actions], [0, 0, 0]);
     const retry = (await cleanupState(server)).wake;
     assert.ok(retry >= attempt + 60_000 && retry <= Date.now() + 60_000, `retry: ${retry - attempt} ms`);
+    // Lose the real probe reply with a second correction batch still due. The short wake
+    // must already be durable at handoff, not installed only after handling the failure.
+    await server.faultAt('after Probe');
+    const start = await server.seedCorrections();
+    assert.deepEqual(await repairAlarm(server), failed);
+    const [remaining, armed, saved] = await server.corrections();
+    assert.equal(remaining, 1);
+    assert.ok(armed >= start + 1000 && armed <= Date.now() + 1000, `correction retry: ${armed - start} ms`);
+    assert.equal(saved, armed);
+    // Let that alarm do the last correction without forcing another delivery. The probe
+    // still fails, so the minute fallback must take over again once the backlog is clear.
+    const until = Date.now() + 5000;
+    while ((await server.corrections())[0] && Date.now() < until) await wait(25);
+    const [left, fallback, wake] = await server.corrections();
+    assert.equal(left, 0);
+    assert.ok(fallback >= armed + 60_000 && fallback <= Date.now() + 60_000);
+    assert.equal(wake, fallback);
     await server.faultAt(null);
     const repaired = await repairAlarm(server);
     assert.deepEqual([repaired.id, repaired.ready, repaired.memberships, repaired.actions], [failed.id, 1, 1, 1]);

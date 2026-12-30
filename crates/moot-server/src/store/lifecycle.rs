@@ -105,10 +105,11 @@ pub fn check_current(tx: &Transaction, key: &Key, closed: bool) -> Result<()> {
 }
 
 /// Commit local cleanup before any remote call, even if a workspace never answers.
-pub fn cleanup(tx: &Transaction, now: Time) -> Result<()> {
+pub fn cleanup(tx: &Transaction, now: Time) -> Result<Option<Time>> {
     const BATCH: i64 = 64;
-    store::worker_limits::remove_expired(tx, now, BATCH)?;
-    store::actions::remove_old_actions(tx, now, BATCH)
+    let correction = store::worker_limits::remove_expired(tx, now, BATCH)?;
+    store::actions::remove_old_actions(tx, now, BATCH)?;
+    Ok(correction)
 }
 
 /// Start after the last attempted object and wrap around once.
@@ -138,7 +139,7 @@ pub fn next_wake(tx: &Transaction, now: Time, floor: Time) -> Result<Option<Time
         retained.then_some(Time(now.0 + identity::HOUR))
     };
     // Don't spin on an overdue batch or push a nearer deadline out to the next retry.
-    let limits = store::worker_limits::next_expiries(tx, now)?;
+    let limits = store::worker_limits::next_expiries(tx)?;
     let next = limits.into_iter().chain([directory, store::actions::next_expiry(tx)?]);
     Ok(next.flatten().map(|at| if at <= now { soon } else { at }).min())
 }

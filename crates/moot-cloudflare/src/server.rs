@@ -237,16 +237,26 @@ impl Server {
         Ok(())
     }
 
-    async fn repair(&self) -> Result<Option<Time>> {
+    async fn repair(&self, prearm: Option<Function>) -> Result<Option<Time>> {
         let now = Clock.now();
-        let (floor, pending) = self.db.write(
+        let (floor, pending, correction) = self.db.write(
             |tx, _| {
-                lifecycle::cleanup(tx, now)?;
+                let correction = lifecycle::cleanup(tx, now)?;
                 let floor = lifecycle::heartbeat(tx, now)?;
-                Ok((floor, lifecycle::repair_batch(tx, now, floor)?))
+                Ok((floor, lifecycle::repair_batch(tx, now, floor)?, correction))
             },
             |_| {},
         )?;
+        // The batch is committed. A failed or interrupted probe must not strand its next wake.
+        if !pending.is_empty()
+            && let (Some(at), Some(arm)) = (correction, prearm)
+        {
+            let armed = arm
+                .call1(&JsValue::UNDEFINED, &(at.0 as f64).into())
+                .and_then(JsCast::dyn_into::<Promise>)
+                .map_err(|_| unavailable())?;
+            JsFuture::from(armed).await.map_err(|_| unavailable())?;
+        }
         let mut failed = false;
         for one in pending {
             self.db.write(|tx, _| lifecycle::attempting(tx, one.key.id), |_| {})?;
@@ -258,7 +268,8 @@ impl Server {
         if failed {
             return Err(unavailable());
         }
-        Ok(self.db.read(|tx| lifecycle::next_wake(tx, now, floor))?)
+        let next = self.db.read(|tx| lifecycle::next_wake(tx, now, floor))?;
+        Ok(next.into_iter().chain(correction).min())
     }
 
     async fn repair_one(&self, one: Entry, now: Time, floor: Time) -> Result<()> {
@@ -768,13 +779,13 @@ impl Database {
         self.server(binding).dispatch(message, true)
     }
 
-    pub fn repair(&self, binding: Function) -> Promise {
+    pub fn repair(&self, binding: Function, prearm: Option<Function>) -> Promise {
         let server = self.server(binding);
         future_to_promise(async move {
             if server.db.kind() != Kind::Server {
                 return Err(JsValue::UNDEFINED);
             }
-            let next = server.repair().await.map_err(|_| JsValue::UNDEFINED)?;
+            let next = server.repair(prearm).await.map_err(|_| JsValue::UNDEFINED)?;
             Ok(next.map_or(JsValue::NULL, |at| JsValue::from_f64(at.0 as f64)))
         })
     }
