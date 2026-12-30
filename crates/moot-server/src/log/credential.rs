@@ -86,7 +86,13 @@ impl CredentialCall {
         now: Time,
         levels: Levels,
     ) -> Option<(Saved, &'static line::Row, String, Option<String>)> {
-        let saved = SavedCredential { credential, op: self.op.into(), workspace: self.member.map(|(id, _)| id) };
+        // A caller can present a valid workspace token and a bad invitation together.
+        // Only a failed use write belongs to that member, never a guessed key.
+        let workspace = match credential {
+            CredentialEvent::SessionNotNoted | CredentialEvent::TokenNotNoted => self.member.map(|(id, _)| id),
+            _ => None,
+        };
+        let saved = SavedCredential { credential, op: self.op.into(), workspace };
         let record = saved.record()?;
         let row = record.row;
         let key = row.key(&record.fields);

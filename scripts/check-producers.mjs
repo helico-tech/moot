@@ -197,7 +197,9 @@ export async function producers(run) {
     }
     await server.diagnosticFault(null);
     // Registration is the second token warning. It counts without repeating the individual line.
-    assert.ok(!registration.lines.some(line => line.event === 'db.not_noted'));
+    assert.deepEqual(registration.lines.map(line => [line.event, line.kind, line.via]), [['auth.bad_key', 'invite', 'api']]);
+    assert.doesNotMatch(JSON.stringify(registration.lines), /workspace|user|account|digest/);
+    assert.equal((await server.guesses('192.0.2.77')).tries, 1);
     const problems = (await list()).filter(p => p.event === 'db.not_noted');
     assert.deepEqual(problems.map(p => p.count).sort(), [1, 2]);
     assert.deepEqual(problems.flatMap(p => p.requests).sort(), [session.number, approval.number, registration.number].sort());
