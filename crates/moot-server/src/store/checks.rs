@@ -135,8 +135,12 @@ pub fn limits(store: &super::Store, resumed: bool) -> Result<bool> {
     if saved(2)? != (0, 100) || saved(1)? != (0, 15_000) || !refused(1, 49) {
         return Ok(false);
     }
-    take(1, 50)?;
-    if !refused(1, 50) {
+    // Keep the 49 ms of refill across another reversal, even though full_at did not change.
+    if !refused(1, 0) {
+        return Ok(false);
+    }
+    take(1, 1)?;
+    if !refused(1, 1) {
         return Ok(false);
     }
     // The second token is full. Reclaim it, but never evict a live bucket.
@@ -234,8 +238,9 @@ pub fn public_limits(store: &super::Store, resumed: bool) -> Result<()> {
         return Ok(());
     }
     refused(wrong(49), 1)?;
-    wrong(50)?;
-    refused(wrong(50), 1)?;
+    refused(wrong(0), 1)?;
+    wrong(1)?;
+    refused(wrong(1), 1)?;
     // The full account and a new one wait for their own earliest possible expiry.
     refused(store.charge_report(&browser(another)?, Time(0)), 3599)?;
     refused(store.charge_report(&cal, Time(3_598_999)), 1)?;
