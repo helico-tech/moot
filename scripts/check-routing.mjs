@@ -501,12 +501,16 @@ export async function routing(run) {
     await server.age('harbour', 15, true);
     assert.equal(await server.runRepair(), true);
     assert.equal((await server.info('harbour')).purging, 0);
-    await server.age('harbour', 15, false);
+    // Install each fault before a real alarm can advance the purge between fixture calls.
     await team(1).replaceStamp('not-this-object');
+    await server.age('harbour', 15, false);
     assert.equal(await server.runRepair(), false);
     assert.ok(await bucket.head(prefix + 'file'));
-    await team(1).replaceStamp(before.incarnation);
     await server.faultAt('after Forget');
+    await team(1).replaceStamp(before.incarnation);
+    await repairAlarm(server);
+    assert.equal(await server.lastLookup(), '1:Forget');
+    assert.equal(await team(1).state(), null);
     assert.equal(await server.runRepair(), false);
     assert.equal((await server.info('harbour')).purging, 1);
     await call('workspace.restore', { address: 'harbour' }, admin, 503);
