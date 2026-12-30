@@ -1,24 +1,9 @@
 use moot_api::{ApiError, EventPage, ListEvents};
 
 use super::Cx;
-use crate::App;
-use crate::store::{self, Page, events_after, newest_seq};
+use crate::{App, store};
 
 pub async fn list(app: &App, cx: &Cx, input: ListEvents) -> Result<EventPage, ApiError> {
-    let (me, limit) = (cx.caller()?.id, input.limit);
-    let page = app.store.read(move |tx| {
-        let found = match input.since {
-            Some(since) => events_after(tx, me, since, limit)?,
-            None => None,
-        };
-        let reset = found.is_none() && input.since.is_some();
-        let Page { frames, seq, more } = match found {
-            Some(page) => page,
-            None => Page { frames: Vec::new(), seq: newest_seq(tx)?, more: false },
-        };
-        let items = frames.iter().map(|(_, text)| serde_json::from_str(text)).collect::<Result<Vec<_>, _>>();
-        let items = items.map_err(store::Error::from)?;
-        Ok(EventPage { count: items.len() as u32, items, limit, truncated: more, seq, reset })
-    });
-    Ok(page.await?)
+    let me = cx.caller()?.id;
+    Ok(app.store.read(move |tx| store::list_events(tx, me, input)).await?)
 }

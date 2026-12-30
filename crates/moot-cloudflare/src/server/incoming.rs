@@ -2,10 +2,7 @@
 use std::net::IpAddr;
 
 use super::{Command, Database, Key, Result, Server, response, unavailable};
-use js_sys::{
-    Function, Promise,
-    futures::{JsFuture, future_to_promise},
-};
+use js_sys::{Function, Promise, futures::future_to_promise};
 use moot_api::{ApiError, ErrorCode, Time};
 use moot_server::{
     identity, input, secrets,
@@ -47,13 +44,6 @@ pub(crate) fn missing() -> ApiError {
     ApiError::new(ErrorCode::NotFound, "There is nothing here.")
 }
 
-async fn prepare(before: Function, key: &Key) -> Option<Vec<i64>> {
-    let promise = before.call1(&JsValue::UNDEFINED, &key.address.as_str().into()).ok()?.dyn_into::<Promise>().ok()?;
-    let reply = JsFuture::from(promise).await.ok()?.as_string()?;
-    let (marked, looking): (Key, Vec<i64>) = serde_json::from_str(&reply).ok()?;
-    (&marked == key).then_some(looking)
-}
-
 impl Server {
     async fn incoming(&self, head: Head, bytes: Option<Vec<u8>>, before: Function) -> Result<Value> {
         // A path that could not be decoded is not a credential lookup.
@@ -78,7 +68,7 @@ impl Server {
             Admission::Ready(id) => {
                 // The Server turn spans both calls. Report a failed prearm to the Workspace
                 // too, so it can note the refusal without ever committing a message.
-                let looking = prepare(before, &key).await;
+                let looking = self.prepare_push(&before, &key).await.ok();
                 self.call(&key, Command::Post { hash, id, body: body?, looking }).await
             }
         }
@@ -88,7 +78,7 @@ impl Server {
 #[wasm_bindgen]
 impl Database {
     pub fn incoming(&self, head: &str, bytes: Option<Vec<u8>>, binding: Function, before: Function) -> Promise {
-        let server = Server { db: self.0.clone(), binding };
+        let server = Server::new(self.0.clone(), binding);
         let head = serde_json::from_str(head);
         future_to_promise(async move {
             response(match head {

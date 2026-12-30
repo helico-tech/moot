@@ -67,6 +67,26 @@ test("it waits longer after each failure, and from the start again once a connec
   expect(Socket.all).toHaveLength(11);
 });
 
+test("even the shortest waits grow when each connection lasts just long enough for a ping", () => {
+  vi.mocked(Math.random).mockReturnValue(0);
+  const { stop } = connect(5, on);
+  expect(Socket.all).toHaveLength(1);
+  for (const delay of [500, 1000, 2000, 4000, 8000, 15_000, 15_000]) {
+    const opened = Socket.all.length, seq = 5 + opened;
+    last().onopen!();
+    last().says({ ...ping, seq });
+    expect(on.up).toHaveBeenCalledTimes(opened);
+    last().onclose!({ code: 1006, reason: "" });
+    expect(on.lost).toHaveBeenLastCalledWith(Date.now() + delay);
+    vi.advanceTimersByTime(delay - 1);
+    expect(Socket.all).toHaveLength(opened);
+    vi.advanceTimersByTime(1);
+    expect(Socket.all).toHaveLength(opened + 1);
+    expect(last().url).toBe(`/test/api/v1/events?since=${seq}`);
+  }
+  stop();
+});
+
 test("35 seconds of silence are a lost connection, and it goes on after the last event", () => {
   const { stop } = connect(5, on);
   last().says(ping);

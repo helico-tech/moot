@@ -29,7 +29,7 @@ async function checking(server) {
 
 async function directoryIdle(run) {
   const now = Date.now() + day;
-  const advance = (ws, id, generation = 0) => ws.receive(JSON.stringify([
+  const advance = (ws, id, generation = 0) => ws.hookCommand(JSON.stringify([
     { id, address: `team-${id}`, stamp: 'test', generation }, { Advance: { closed: false } },
   ]));
   await run(async (_, mf) => {
@@ -48,7 +48,7 @@ async function directoryIdle(run) {
       assert.equal(alarm, id === 109 ? now + 90_000 : null, 'definitive rejection must stop delivery polling');
       if (id === 109) {
         assert.equal(expiry, now + retention);
-        assert.equal((await ws.hookState()).hints.at, expiry);
+        assert.equal((await ws.hookState()).deadlines.events, expiry);
       }
     }
   });
@@ -239,7 +239,7 @@ async function futureCursor(run) {
     await planning.changeHook('reset');
     const key = { id: 105, address: 'team-105', generation: 0, stamp: 'test' };
     await planning.setNow(now);
-    await planning.receive(JSON.stringify([key, { Advance: { closed: false } }]));
+    await planning.hookCommand(JSON.stringify([key, { Advance: { closed: false } }]));
     const planned = await planning.hookState();
     assert.deepEqual([planned.hooks[0].cursor_seq, planned.hooks[0].missed, planned.posted], [0, 1, 0]);
     const cleanup = team(106);
@@ -428,7 +428,7 @@ export async function webhookAlarms(run) {
         for (const generation of [1, 2]) {
           const key = { id, address: `team-${id}`, stamp: 'test', generation };
           await server.hookDirectory(id, 'test', generation);
-          const reply = await workspace.receive(JSON.stringify([key, { Advance: { closed: generation === 1 } }]));
+          const reply = await workspace.hookCommand(JSON.stringify([key, { Advance: { closed: generation === 1 } }]));
           assert.ok('Ok' in JSON.parse(reply));
           if (generation === 1) {
             const closed = await workspace.hookState();
@@ -486,7 +486,7 @@ export async function webhookAlarms(run) {
     const advance = JSON.stringify([{ id: 65, address: 'team-65', stamp: 'test', generation: 1 }, { Advance: { closed: false } }]);
     for (const delay of [5000, 5001, 5101]) {
       await overdue.setNow(now + delay);
-      assert.ok('Ok' in JSON.parse(await overdue.receive(advance)));
+      assert.ok('Ok' in JSON.parse(await overdue.hookCommand(advance)));
       assert.equal((await overdue.hookState()).alarm, now + 5000);
     }
     const parallel = team(66);
@@ -503,7 +503,7 @@ export async function webhookAlarms(run) {
     // The normal Workspace handoff must arrange the first wake without an explicit alarm call.
     await server.hookDirectory(64, 'test', 1);
     const key = { id: 64, address: 'team-64', stamp: 'test', generation: 1 };
-    const reply = await live.receive(JSON.stringify([key, { Advance: { closed: false } }]));
+    const reply = await live.hookCommand(JSON.stringify([key, { Advance: { closed: false } }]));
     assert.ok('Ok' in JSON.parse(reply));
     const done = await until(live, s => s.hooks[0].cursor_seq === 6 && s.alarm === s.expiry);
     assert.equal(done.posted, 2);
@@ -513,7 +513,7 @@ export async function webhookAlarms(run) {
 
 async function eventExpiry(run) {
   const now = Date.now() + day, old = now - retention;
-  const advance = (object, id, generation, closed) => object.receive(JSON.stringify([
+  const advance = (object, id, generation, closed) => object.hookCommand(JSON.stringify([
     { id, address: `team-${id}`, stamp: 'test', generation }, { Advance: { closed } },
   ]));
   await run(async (_, mf) => {
@@ -750,7 +750,7 @@ async function eventExpiry(run) {
     await closed.expiryCase('interrupt', 0);
     const restored = { id: 88, address: 'team-88', generation: 2, stamp: 'test' };
     const append = { Push: { Message: { nonce: 'another', looking: [] } } };
-    assert.ok('Ok' in JSON.parse(await closed.receive(JSON.stringify([restored, append]))));
+    assert.ok('Ok' in JSON.parse(await closed.hookCommand(JSON.stringify([restored, append]))));
     const appended = await closed.eventState();
     assert.deepEqual([appended.first, appended.last, appended.alarm], [7, 8, now + 120_000]);
     assert.deepEqual(await closed.runHooks(now + 120_000), []);

@@ -95,19 +95,23 @@ pub fn workspace(db: &Store, key: &Key, command: Push) -> Result<Value, ApiError
         }
         #[cfg(feature = "worker-checks")]
         Push::Message { nonce, looking } => {
-            use moot_api::EventBody;
-            use moot_server::{Clock, mentions};
+            use moot_api::{ChannelRef, SendMessage};
+            let input = SendMessage {
+                channel: ChannelRef::Id(1),
+                text: "@channel synthetic message".into(),
+                nonce: Some(nonce),
+                thread_id: None,
+                file_ids: vec![],
+            };
+            let send = moot_server::history::send(1, input, moot_server::Clock.now(), |_, _| Err(store::Error::Value))?;
             json(db.write(
                 |tx, out| {
                     store::lifecycle::gate(tx, key, false)?;
-                    if store::message_with_nonce(tx, 1, &nonce)?.is_some() {
+                    let (message, created) = send(tx, out)?;
+                    if !created {
                         return Ok(None);
                     }
-                    let text = "@channel synthetic message";
-                    let id = store::add_message(tx, 1, 1, text, None, Some(&nonce), Clock.now())?;
-                    store::set_mentions(tx, id, None, &mentions::named(text))?;
-                    let body = EventBody::MessageCreated { message: store::message(tx, id)?, thread: None };
-                    out.events.push(store::Sent { channel_id: Some(1), user_id: None, body });
+                    let id = message.id;
                     Ok(Some(push_queue::enqueue(tx, key, id, &looking)?))
                 },
                 |_| {},

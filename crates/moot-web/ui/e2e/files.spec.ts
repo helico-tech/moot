@@ -377,9 +377,13 @@ test("a sound that plays goes on while one scrolls away from it", async ({ serve
   await mia.api("message.send", { channel: 1, text: "Listen", file_ids: files });
   for (let i = 1; i <= 25; i++) await mia.api("message.send", { channel: 1, text: `number ${i}` });
   const page = await mia.open("/c/1"), sound = page.getByLabel("bell.wav").and(page.locator("audio")), other = page.getByLabel("horn.wav").and(page.locator("audio")), log = page.getByRole("log");
-  const top = () => log.evaluate((el) => { el.scrollTop = 0; });
   await expect(message(page, "number 25")).toBeInViewport();
-  await top();
+  // Until the list hears the scroll it still follows new messages at the bottom.
+  await log.evaluate((el) => new Promise<void>((done) => {
+    el.addEventListener("scroll", () => done(), { once: true });
+    el.scrollTop = 0;
+  }));
+  await expect(message(page, "Listen")).toBeInViewport();
   for (const one of [sound, other]) await one.evaluate((el: HTMLAudioElement) => { el.muted = true; return el.play(); });
   await other.evaluate((el: HTMLAudioElement) => el.pause()); // the first one of the message plays all the same
   for (let i = 26; i <= 45; i++) await mia.api("message.send", { channel: 1, text: `number ${i}` });

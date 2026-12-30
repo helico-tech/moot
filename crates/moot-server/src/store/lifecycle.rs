@@ -254,6 +254,19 @@ pub fn finish_purge(tx: &Transaction, key: &Key) -> Result<()> {
 
 // Workspace database only below this line.
 
+/// A user may return with the same id and server session, but not the same membership.
+#[derive(Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Membership {
+    pub user: i64,
+    epoch: i64,
+}
+
+pub fn active_membership(tx: &Transaction, user: i64) -> Result<Membership> {
+    let sql = "SELECT membership_epoch FROM users WHERE id = ?1 AND deactivated_at IS NULL";
+    let epoch = tx.query_row(sql, [user], |r| r.get(0)).optional()?.ok_or_else(identity::no_workspace)?;
+    Ok(Membership { user, epoch })
+}
+
 /// Alarms have no request carrying a key. Never open a closed or uninitialized workspace for one.
 pub fn active_key(tx: &Transaction) -> Result<Option<Key>> {
     let sql = "SELECT server_id, address, incarnation, generation FROM workspace

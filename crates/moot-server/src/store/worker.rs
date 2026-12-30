@@ -16,13 +16,17 @@ mod people;
 mod push;
 pub mod push_expiry;
 pub mod push_queue;
+mod reactions;
 mod tokens;
+pub mod upload_cleanup;
+pub mod uploads;
 mod webhooks;
+mod worker_expiry;
 mod worker_limits;
 mod worker_row;
 mod workspaces;
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 
 use crate::Clock;
 pub use account_tokens::*;
@@ -31,13 +35,13 @@ pub use actions::{Actor, actions, links_made};
 use bind::{Bind, params};
 pub use channels::{
     Door, add_channel, add_dm, add_member, archive, can_read, channel, channel_for, channels, channels_of, dm, dm_key,
-    door, is_channel, mark_read, member, members, membership, name_workspace, notified, readable, remove_member,
-    rename_workspace, set_notify, set_place, update_channel, workspace, workspace_name,
+    door, is_channel, mark_read, member, members, membership, name_workspace, notified, posts_by_webhook, readable,
+    remove_member, rename_workspace, set_notify, set_place, update_channel, workspace, workspace_name,
 };
-pub use events::{Frame, Live, Out, Page, Sent, event_expiry, events_after, expire_events, newest_seq};
+pub use events::{Frame, Live, Out, Page, Sent, event_expiry, events_after, expire_events, list_events, newest_seq};
 pub use files::{
-    NewFile, add_file, all_named, attach, avatar_of, file_for, is_avatar, is_named, is_upload_of, loose_file,
-    remove_file, set_avatar,
+    NewFile, add_file, all_named, attach, avatar_of, check_upload_size, file_for, is_avatar, is_named, is_upload_of,
+    loose_file, remove_file, remove_loose_files, set_avatar,
 };
 pub use invites::{
     add_invite, count_use, find_invite, invite, invite_behind, open_invites, revoke_invite, revoke_open_invites,
@@ -56,13 +60,16 @@ pub use people::{
     is_last_owner, known_here, me, people, reactivate, set_handles, set_profile, set_role, uid_of, user,
     user_of_account, users,
 };
+pub(crate) use people::{bot_rename, find_user, forget_rename, no_user, remember_rename};
 pub use push::*;
+pub use reactions::{add_reaction, remove_reaction};
 pub use tokens::*;
 pub use webhooks::{
     Delivery, Due, Hook, PendingHook, Way, add_webhook, delivered, is_bot_of_webhook, leave_channels, next_for,
     outgoing, passed_over, pending_hooks, record_delivery, remove_webhook, waiting_for, webhook, webhook_behind,
     webhook_failed, webhook_heads, webhook_retry, webhooks,
 };
+pub use worker_expiry::{expire_membership, membership_expiry};
 pub use worker_limits::AddressLimit;
 pub use worker_row::Row;
 pub use workspaces::{
@@ -137,6 +144,7 @@ pub struct Store {
     kind: Kind,
     // Reject nested transactions, including a write between two frames of the same commit.
     turn: RefCell<()>,
+    changes: Cell<(u32, bool)>,
     run: Function,
     exec: Function,
 }
@@ -144,9 +152,14 @@ pub struct Store {
 impl Store {
     /// Both functions are bound to the same object's storage, never supplied by a request.
     pub fn open(kind: Kind, run: Function, exec: Function) -> Result<Self> {
-        let store = Self { kind, turn: RefCell::new(()), run, exec };
+        let store = Self { kind, turn: RefCell::new(()), changes: Cell::default(), run, exec };
         store.transaction(false, |tx| migrate(tx, kind))?;
         Ok(store)
+    }
+
+    /// Count live publications, not transactions. Credential changes also require an immediate check.
+    pub fn take_changes(&self) -> (u32, bool) {
+        self.changes.take()
     }
 
     pub fn kind(&self) -> Kind {
@@ -185,6 +198,8 @@ impl Store {
             other => other?,
         };
         for item in frames.into_iter().map(Live::Event).chain(out.check.into_iter().map(Live::Check)) {
+            let (count, check) = self.changes.get();
+            self.changes.set((count.saturating_add(1), check || matches!(item, Live::Check(_))));
             publish(item);
         }
         Ok(value)

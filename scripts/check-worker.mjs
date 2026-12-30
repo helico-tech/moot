@@ -5,7 +5,9 @@ import { pushRefresh } from './check-push-refresh.mjs';
 import { pushQueue } from './check-push-queue.mjs';
 import { incoming } from './check-incoming.mjs';
 import { admission } from './check-mcp.mjs';
-import { routing } from './check-routing.mjs';
+import { deliveryRouting, fileDelete, filePages, messageDelete, profileRetry, profileUpdate, routing, uploadCleanup, uploadLimits, workspacePurge } from './check-routing.mjs';
+import { streams } from './check-streams.mjs';
+import { reconnect } from './check-reconnect.mjs';
 import assert from 'node:assert/strict';
 import { createHmac } from 'node:crypto';
 import { mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
@@ -16,20 +18,31 @@ import { Miniflare } from 'miniflare';
 const migrations = '../../crates/moot-server/migrations';
 const version = kind => [kind, `worker/${kind}`].flatMap(dir => readdirSync(join(migrations, dir)))
   .filter(name => name.endsWith('.sql')).length;
-// These fixtures deliberately follow this lane's append order, not the filenames' numerical order.
+// A stamp counts files in the exact order already integrated, not the numbers on the files.
+const common = (kind, count) => readdirSync(join(migrations, kind)).filter(name => name.endsWith('.sql'))
+  .sort().slice(0, count).map(name => `${kind}/${name}`);
+const sql = path => readFileSync(join(migrations, path), 'utf8');
+const server = [...common('server', 5), 'worker/server/0001_directory.sql'];
+const workspace = [...common('workspace', 12), 'worker/workspace/0001_identity.sql'];
+const limits = (kind, prefix) => [...prefix, `worker/${kind}/000${kind === 'server' ? 3 : 2}_limits.sql`,
+  `worker/${kind}/000${kind === 'server' ? 4 : 3}_bucket_clock.sql`];
+const serverLimits = limits('server', server);
+const workspaceLimits = limits('workspace', [...workspace, 'workspace/0013_upload_quota.sql',
+  'worker/workspace/0007_membership_epoch.sql', 'worker/workspace/0008_upload_cleanup.sql']);
+const server09 = [...serverLimits, 'worker/server/0005_special_limits.sql'];
+const workspace21 = [...workspaceLimits, 'worker/workspace/0005_special_limits.sql', 'workspace/0014_invite_ids.sql',
+  'workspace/0015_bot_renames.sql'];
+const workspace23 = [...workspace21, 'worker/workspace/0010_invite_index.sql', 'worker/workspace/0009_membership_expiry.sql'];
 function beforeLimits(kind, addresses) {
-  const common = readdirSync(join(migrations, kind)).filter(name => name.endsWith('.sql')).sort();
-  const host = kind === 'server'
-    ? ['0001_directory', '0008_push', '0003_limits', '0004_bucket_clock']
-    : ['0001_identity', '0004_webhook_retry', '0006_push', '0002_limits', '0003_bucket_clock'];
-  if (addresses) host.push('0005_special_limits', '0006_public_limits', '0007_address_clock');
-  return [...common.map(name => readFileSync(join(migrations, kind, name), 'utf8')),
-    ...host.map(name => readFileSync(join(migrations, 'worker', kind, name + '.sql'), 'utf8'))];
+  if (kind === 'workspace') return workspaceLimits.map(sql);
+  return (addresses ? [...server09, 'worker/server/0008_push.sql', 'worker/server/0006_public_limits.sql',
+    'worker/server/0007_address_clock.sql'] : serverLimits).map(sql);
 }
 const worker = `
   export { Fixture } from './check-storage.mjs';
   export { CheckServer, CheckWorkspace } from './check-routing-objects.mjs';
   import worker from './worker.mjs';
+  import { withUploadBuffers } from './r2.mjs';
   import { incoming_begin, incoming_unavailable, mcp_begin, mcp_broken_body, mcp_file_case, mcp_tools, mcp_unavailable, mcp_wire, openapi, scope } from './moot_cloudflare.js';
   // One deadline for the entire body. Retain the extra byte for deferred oversize
   // errors and let Rust distinguish raw, malformed UTF-8 from an interrupted read.
@@ -80,6 +93,7 @@ const worker = `
       headers.set('content-type', 'text/plain');
       return new Response('ok', { headers });
     }
+    result = JSON.parse(result);
     result.error.request = number;
     if (result.error.retry_after) headers.set('retry-after', String(result.error.retry_after));
     return Response.json(result, { status, headers });
@@ -88,14 +102,14 @@ const worker = `
     fetch(request, env, ctx) {
       const url = new URL(request.url);
       const hook = /^[/]_incoming[/]([^/]+)[/]hooks[/]([^/]+)$/.exec(url.pathname);
-      if (!hook) return this.other(request, env, url.pathname);
+      if (!hook) return this.other(request, env, url.pathname, ctx);
       if (url.origin !== env.MOOT_URL || request.method !== 'POST') return new Response(null, { status: 404 });
       // One bounded read and admission, even when the client goes away before the reply.
       const response = post(request, env, hook);
       ctx.waitUntil(response);
       return response;
     },
-    async other(request, env, path) {
+    async other(request, env, path, ctx) {
       const match = /^[/]_admit[/](?:([^/]+)[/])?mcp$/.exec(path);
       if (match || path === '/_wire/server' || path === '/_wire/workspace') {
         const site = env.MOOT_URL;
@@ -124,7 +138,95 @@ const worker = `
           return send(JSON.parse(response));
         } catch { return send(JSON.parse(mcp_unavailable(number))); }
       }
-      if (path !== '/') return worker.fetch(request, env);
+      if (env.TEST_SHELL && request.method === 'GET' && request.url === env.MOOT_URL + '/harbour/c/1') {
+        return new Response(env.TEST_SHELL, { headers: { 'content-type': 'text/html' } });
+      }
+      if (new URL(request.url).pathname === '/socket-fixture') {
+        return new Response(await env.SERVER.getByName('server').socketFixture(await request.text()));
+      }
+      if (new URL(request.url).pathname !== '/') return worker.fetch(request, env, ctx);
+      if (request.headers.has('file-memory')) return Response.json(await env.SERVER.getByName('server').fileMemory());
+      if (request.headers.has('slow-raw')) {
+        const headers = { cookie: '__Host-moot_session=not-a-real-session-ana', origin: env.MOOT_URL };
+        const issued = await worker.fetch(new Request(env.MOOT_URL + '/harbour/api/v1/file.upload', {
+          method: 'POST', headers: { ...headers, 'content-type': 'application/json' }, body: JSON.stringify({ name: 'plan.pdf' }),
+        }), env, ctx);
+        const { upload_url: url } = await issued.json();
+        // Supply the header independently of the stream, as a client disconnect can.
+        const send = async (body, length) => {
+          const headers = new Headers();
+          if (length !== undefined) headers.set('content-length', length);
+          const response = await worker.fetch({ url, method: 'POST', headers, body }, env, ctx);
+          const value = await response.json();
+          return [response.status, value.error?.message ?? value.size];
+        };
+        const large = await send(null, '18446744073709551615');
+        let left = 50000001;
+        const counted = await send(new ReadableStream({
+          pull(controller) {
+            const length = Math.min(65536, left);
+            controller.enqueue(new Uint8Array(length));
+            left -= length;
+            if (!left) controller.close();
+          },
+        }));
+        const short = await send(new Response('one').body, '4');
+        const start = Date.now();
+        const stalled = await send(new ReadableStream({
+          start(controller) { controller.enqueue(Uint8Array.of(1)); },
+          pull() { return new Promise(() => {}); },
+        }, { highWaterMark: 0 }));
+        const elapsed = Date.now() - start;
+        const retry = await send(new Response('one').body);
+        return withUploadBuffers(50 * 1024 * 1024, () => Response.json({ elapsed, replies: [large, counted, short, stalled, retry] }));
+      }
+      if (request.headers.has('slow-assets')) {
+        const cancelled = [];
+        const stall = () => new Promise(() => {});
+        const late = Promise.withResolvers();
+        const asset = (name, status = 200) => new Response(new ReadableStream({
+          pull: stall, cancel() { cancelled.push(name); return stall(); },
+        }), { status, headers: { 'content-type': 'text/html' } });
+        const call = async fetch => {
+          const url = env.MOOT_URL + '/harbour/files/1/a';
+          const response = await worker.fetch(new Request(url, { headers: { accept: 'text/html' } }),
+            { MOOT_URL: env.MOOT_URL, SERVER: env.SERVER, ASSETS: { fetch } }, ctx);
+          return [response.status, (await response.json()).error.code];
+        };
+        const results = await Promise.all([
+          call(() => { throw new Error('unavailable'); }), call(() => asset('rejected', 503)),
+          call(() => late.promise), call(async () => {
+            // A second deadline after acquisition would overrun the test client's 40 seconds.
+            await new Promise(resolve => setTimeout(resolve, 15_000));
+            return asset('slow');
+          }),
+        ]);
+        late.resolve(asset('late'));
+        await new Promise(resolve => setTimeout(resolve, 0));
+        return withUploadBuffers(50 * 1024 * 1024, () => Response.json([results, cancelled.sort()]));
+      }
+      if (request.headers.has('slow-json')) {
+        const budget = 50 * 1024 * 1024;
+        let cancelled = 0;
+        const callers = [{}, { authorization: 'Bearer moot_not-a-real-token' },
+          { cookie: '__Host-moot_session=not-a-real-session-ana', origin: env.MOOT_URL }];
+        const ready = callers.map(() => Promise.withResolvers());
+        const call = (body, headers) => worker.fetch(new Request(env.MOOT_URL + '/harbour/api/v1/file.upload',
+          { method: 'POST', body, headers }), env, ctx);
+        const results = await withUploadBuffers(budget - callers.length * 256 * 1024, async () => {
+          const pending = callers.map((headers, i) => call(new ReadableStream({
+            start(controller) { controller.enqueue(Uint8Array.of(123)); },
+            pull() { ready[i].resolve(); return new Promise(() => {}); },
+            cancel() { cancelled++; },
+          }, { highWaterMark: 0 }), headers));
+          await Promise.all(ready.map(r => r.promise));
+          const extra = await call('{}');
+          const expired = await Promise.all(pending);
+          return [extra.status, ...expired.map(r => r.status), (await expired[2].json()).error.message, cancelled];
+        });
+        return withUploadBuffers(budget, () => Response.json(results));
+      }
+
       const { ids, workspace, calls } = await request.json();
       if (calls) return new Response(mcp_tools(workspace, JSON.stringify(calls)));
       // Miniflare drops an empty header on its HTTP hop. Check a present, empty Origin directly.
@@ -196,7 +298,11 @@ const config = {
     modules: {
       'check.mjs': { type: 'esm', contents: worker },
       'push.mjs': { type: 'esm', contents: readFileSync('push.mjs', 'utf8') },
+      'memory.mjs': { type: 'esm', contents: readFileSync('memory.mjs', 'utf8') },
+      'r2.mjs': { type: 'esm', contents: readFileSync('r2.mjs', 'utf8') },
       'worker.mjs': { type: 'esm', contents: readFileSync('worker.mjs', 'utf8') },
+      'streams.mjs': { type: 'esm', contents: readFileSync('streams.mjs', 'utf8') },
+      'presence.mjs': { type: 'esm', contents: readFileSync('presence.mjs', 'utf8') },
       'check-routing-objects.mjs': { type: 'esm', contents: readFileSync('check-routing-objects.mjs', 'utf8') },
       'storage.mjs': { type: 'esm', contents: readFileSync('storage.mjs', 'utf8') },
       'check-storage.mjs': { type: 'esm', contents: readFileSync('check-storage.mjs', 'utf8') },
@@ -221,6 +327,28 @@ const rows = Object.entries(paths)
   .filter(([path, item]) => item.post && path.endsWith('/api/v1/' + item.post.operationId));
 const ids = rows.map(([, item]) => item.post.operationId);
 assert.ok(ids.includes('auth.start') && ids.includes('message.send'));
+// Build each prior prefix independently of the current Rust list. The stamp
+// counts positions on each host, not the numbers on the files.
+async function upgrades(object) {
+  for (const [kind, prefix] of [['server', server], ['server', server09], ['workspace', workspace],
+    ['workspace', workspace21], ['workspace', workspace23]]) {
+    const db = object(`upgrade-${kind}-${prefix.length}`);
+    await db.prefix(kind, prefix.map(sql));
+    const before = await state(db);
+    assert.equal(before.version, prefix.length);
+    assert.equal(await db.migrate(kind, 'commit'), failed);
+    assert.deepEqual(await state(db), before);
+    assert.equal(await db.migrate(kind), version(kind));
+    assert.equal(await db.migrate(kind), version(kind));
+    if (kind === 'workspace') {
+      assert.deepEqual(await db.tokenKinds(), [0, 1]);
+      assert.deepEqual(await db.inviteUpgrade(), [17, 18]);
+      assert.deepEqual(JSON.parse(await db.index()), [1, 0, 0, 1, 0, 1]);
+    }
+  }
+  console.log('PASS: M5.9-04, uploads and integrated live event prefixes, transactional rollback, retained invites, token kinds and FTS');
+}
+
 async function bindings(mf) {
   const response = await mf.dispatchFetch('http://127.0.0.1/', {
     method: 'POST', body: JSON.stringify({ ids: [...ids, 'unknown.operation'] }),
@@ -281,9 +409,11 @@ async function wire(mf, real = false) {
 }
 
 const dir = mkdtempSync(join(tmpdir(), 'moot-sql-'));
-async function run(check, path = dir, fixture = { config }) {
+async function run(check, root = dir, assets) {
+  const env = { ...config.env, MANUAL_REPAIR: { type: 'text', value: 'yes' } };
+  if (typeof assets === 'function') env.ASSETS = { type: 'fetcher', handler: assets };
   const mf = new Miniflare({ host: '127.0.0.1', port: 0, cf: false, enableDevRegistry: false,
-    resourcePersistencePath: path, workers: [fixture] });
+    resourcePersistencePath: root, workers: [assets?.config ? assets : { config: { ...config, env } }] });
   try {
     const objects = await mf.getDurableObjectNamespace('OBJECTS');
     await check(name => objects.getByName(name), mf);
@@ -342,6 +472,7 @@ try {
   await run(async (object, mf) => {
     await bindings(mf);
     await wire(mf);
+    await upgrades(object);
     for (const kind of ['server', 'workspace']) {
       const db = object(kind);
       assert.equal(await db.migrate(kind), version(kind));
@@ -360,12 +491,25 @@ try {
       if (addresses) assert.equal(await db.addressRules(), true);
       assert.equal(await db.hookLimits(kind, false), true);
     }
+    const old = object('before-cleanup');
+    await old.seed('first');
+    assert.equal(await old.migrate('workspace', 'backfill'), version('workspace'));
+    assert.deepEqual(JSON.parse(await old.backfill()), [
+      [{ file_id: 3, created_at: 30 }], [{ sha256: 'shared', object_key: 'kept' }], ['old'],
+    ]);
     const team = object('writers');
     assert.equal(await team.values(), true);
     assert.equal(await team.nameOfTeam(), '');
     assert.ok(!(await state(team)).tables.includes('never_committed'));
     published = await writers(team, 0);
     assert.equal(await object('reentrant').ordered(), true);
+    const uploads = object('upload-metadata');
+    assert.equal(await uploads.uploadMetadata('seed'), 'ok');
+    const copies = await Promise.all([uploads.uploadMetadata('copy'), uploads.uploadMetadata('copy')]);
+    assert.deepEqual(copies.sort(), ['ok', 'too_large']);
+    for (const step of ['over-new', 'over-repair']) assert.equal(await uploads.uploadMetadata(step), 'too_large', step);
+    assert.equal(await uploads.uploadMetadata('rollback'), 'ok');
+    assert.equal(await uploads.uploadMetadata('repair', true), 'storage');
     assert.equal(await object('server').migrate('workspace'), 'This is not the expected moot database.');
     for (const fault of ['sql', 'commit']) {
       const db = object(fault);
@@ -387,6 +531,15 @@ try {
     for (const kind of ['workspace', 'server']) assert.equal(await object(`${kind}-debt`).hookLimits(kind, true), true);
     assert.equal(await object('address-debt').hookLimits('server', true), true);
     console.log('PASS: populated bucket upgrades and rollback, address constraints and indexes, isolated webhook limits and exact refill after eviction');
+    const uploads = object('upload-metadata');
+    for (const step of ['restart', 'attach', 'expire', 'delete', 'last', 'reupload']) {
+      assert.equal(await uploads.uploadMetadata(step), 'ok', step);
+    }
+    assert.equal(await uploads.uploadMetadata('rollback removal'), 'storage');
+    assert.equal(await uploads.uploadMetadata('last references'), 'ok');
+    const [seq, more, frames] = JSON.parse(await uploads.replay(0));
+    assert.deepEqual([seq, more, frames.map(text => JSON.parse(text).type)], [1, false, ['message.deleted']]);
+    console.log('PASS: shared upload quota, rollback, repair, stale generation, expiry, upgrade and transactional retirement of files, messages and avatars');
     const team = object('writers');
     published.push(...await writers(team, published.length));
     let cursor = 0;
@@ -406,6 +559,8 @@ try {
       assert.equal(await db.migrate('workspace'), version('workspace'));
       assert.equal((await state(db)).version, version('workspace'));
       assert.equal(await db.migrate('workspace'), version('workspace'));
+      assert.deepEqual(await db.tokenKinds(), [0, 1]);
+      assert.deepEqual(await db.inviteUpgrade(), [17, 18]);
       assert.deepEqual(JSON.parse(await db.index()), [1, 0, 0, 1, 0, 1]);
       assert.equal(await db.searchPages(), true);
     }
@@ -442,8 +597,21 @@ try {
   await run((_, mf) => admission(mf, exact, wire), join(dir, 'mcp'));
   await incoming(check => run(check, join(dir, 'incoming')));
   await webhookAlarms(check => run(check, join(dir, 'webhook-alarms')));
-  await routing(run);
+  await deliveryRouting(check => run(check, join(dir, 'delivery-routing')));
   await cliLogin(run, config, dir);
-  await pushRefresh((check, name = 'push-refresh') => run(check, join(dir, name)));
-  await pushQueue(check => run(check, join(dir, 'push-queue')));
+  await pushRefresh((check, name = 'push-refresh') => run(check, join(dir, name), { config }));
+  await pushQueue(check => run(check, join(dir, 'push-queue'), { config }));
+  await workspacePurge(check => run(check, join(dir, 'purge')));
+  await uploadCleanup(check => run(check, join(dir, 'cleanup')));
+  await uploadLimits(check => run(check, join(dir, 'upload-limits')));
+  await fileDelete(check => run(check, join(dir, 'file-delete')));
+  await messageDelete(check => run(check, join(dir, 'message-delete')));
+  await profileRetry(check => run(check, join(dir, 'profile-retry')));
+  await profileUpdate(check => run(check, join(dir, 'profile-update')));
+  // Same contract value that the native pages_have_the_policy test checks against the built shell.
+  const page = readFileSync('../../docs/design/contract.md', 'utf8').split('| `Content-Security-Policy` | `')[1].split('`')[0];
+  await filePages((check, assets) => run(check, join(dir, 'file-pages'), assets), page);
+  await routing((check, folder = '') => run(check, join(dir, folder)));
+  await streams(config, join(dir, 'sockets'));
+  await reconnect(config, join(dir, 'reconnect'));
 } finally { rmSync(dir, { recursive: true, force: true }); }

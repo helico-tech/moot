@@ -16,6 +16,18 @@ pub(super) fn exact_integer(value: i64) -> bool {
     !cfg!(target_arch = "wasm32") || value.unsigned_abs() < (1 << 53)
 }
 
+/// For a comparison with `CAST(?N AS BIGINT)` only. A requested id, cursor or date
+/// can exceed the exact integer range of a JS number. Never round it to a real id.
+#[cfg(target_arch = "wasm32")]
+pub fn comparison(value: i64) -> String {
+    value.to_string()
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+pub fn comparison(value: i64) -> i64 {
+    value
+}
+
 impl Bind for &[&dyn Value] {
     fn values(&self) -> impl ExactSizeIterator<Item = &dyn Value> {
         self.iter().copied()

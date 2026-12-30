@@ -4,6 +4,9 @@
 #[cfg(feature = "worker-checks")]
 mod mcp;
 mod push;
+// Compile just the page rules. The native router and embedded assets do not belong in Wasm.
+#[path = "../../moot-web/src/page.rs"]
+mod page;
 mod server;
 mod webhooks;
 mod workspace;
@@ -16,13 +19,23 @@ use wasm_bindgen::prelude::*;
 
 /// Held by one Durable Object, never returned over RPC.
 #[wasm_bindgen]
-pub struct Database(Rc<Store>);
+pub struct Database(Rc<Store>, Rc<moot_server::addresses::Addresses<server::Grant>>);
 
 #[wasm_bindgen]
 impl Database {
     #[wasm_bindgen(getter)]
     pub fn version(&self) -> usize {
         self.0.version()
+    }
+
+    pub fn take_changes(&self) -> js_sys::Array {
+        let (count, check) = self.0.take_changes();
+        js_sys::Array::of2(&count.into(), &check.into())
+    }
+
+    /// Only the last deadline crosses into JS, not the grants. The lease ignores past dates.
+    pub fn memory_until(&self) -> f64 {
+        self.1.memory_until() as f64
     }
 
     pub fn empty(exec: Function) -> Result<bool, JsError> {
@@ -36,7 +49,7 @@ impl Database {
             "workspace" => Kind::Workspace,
             _ => return Err(JsError::new("Unknown database kind")),
         };
-        Store::open(database, run, exec).map(Rc::new).map(Self).map_err(|e| {
+        Store::open(database, run, exec).map(|db| Self(Rc::new(db), Rc::default())).map_err(|e| {
             JsError::new(match e {
                 Error::Newer => "This database needs a newer moot.",
                 Error::WrongSchema => "This is not the expected moot database.",
@@ -49,6 +62,19 @@ impl Database {
 #[cfg(feature = "worker-checks")]
 #[wasm_bindgen]
 impl Database {
+    pub fn end_test_session(&self, id: i64, account: i64) -> bool {
+        self.0
+            .write(
+                |tx, out| {
+                    moot_server::store::end_session(tx, id)?;
+                    out.check.push(account);
+                    Ok(())
+                },
+                |_| {},
+            )
+            .is_ok()
+    }
+
     pub fn values(&self) -> bool {
         moot_server::store::checks::values(&self.0).is_ok()
     }
@@ -87,6 +113,17 @@ impl Database {
             .map_err(|_| JsError::new("Could not prepare the test post."))
     }
 
+    pub fn upload_metadata(&self, step: &str) -> String {
+        use moot_server::store::checks::upload_metadata;
+        match self.0.write(|tx, out| upload_metadata::step(tx, out, step), |_| {}) {
+            Ok(true) => "ok",
+            Err(Error::Api(e)) if e.code == moot_api::ErrorCode::TooLarge => "too_large",
+            Err(Error::Storage) => "storage",
+            _ => "failed",
+        }
+        .into()
+    }
+
     pub fn rename(&self, index: usize, publish: Function) -> bool {
         use moot_server::store::{Live, checks};
         let result = self.0.write(
@@ -100,15 +137,55 @@ impl Database {
         result.is_ok()
     }
 
-    pub fn replay(&self, since: u32) -> Result<js_sys::Array, JsError> {
+    /// Seed a real replayable message without adding a public send handler to this fixture.
+    pub fn attach_files(
+        &self,
+        channel: u32,
+        author: u32,
+        text: &str,
+        thread: Option<u32>,
+        files: Vec<u32>,
+    ) -> Result<u32, JsError> {
+        use moot_server::store::{self, Sent};
+        let (channel, author, thread) = (i64::from(channel), i64::from(author), thread.map(i64::from));
+        let files = files.into_iter().map(i64::from).collect::<Vec<_>>();
+        self.0
+            .write(
+                |tx, out| {
+                    let id = store::add_message(tx, channel, author, text, thread, None, moot_server::Clock.now())?;
+                    if !store::attach(tx, id, author, &files)? {
+                        return Err(Error::Value);
+                    }
+                    store::set_mentions(tx, id, thread, &moot_server::mentions::named(text))?;
+                    let message = store::message(tx, id)?;
+                    let thread = store::thread_of(tx, &message)?;
+                    out.events.push(Sent {
+                        channel_id: Some(channel),
+                        user_id: None,
+                        body: moot_api::EventBody::MessageCreated { message, thread },
+                    });
+                    u32::try_from(id).map_err(|_| Error::Value)
+                },
+                |_| {},
+            )
+            .map_err(|_| JsError::new("Could not attach the test files."))
+    }
+
+    pub fn replay(&self, since: u32, user: Option<u32>) -> Result<js_sys::Array, JsError> {
         let page = self
             .0
-            .read(|tx| moot_server::store::events_after(tx, 1, i64::from(since), 3))
+            .read(|tx| moot_server::store::events_after(tx, i64::from(user.unwrap_or(1)), i64::from(since), 3))
             .map_err(|_| JsError::new("Read failed"))?
             .ok_or_else(|| JsError::new("Reset"))?;
         let frames: js_sys::Array = page.frames.into_iter().map(|(_, text)| JsValue::from(text)).collect();
         Ok(js_sys::Array::of3(&(page.seq as f64).into(), &page.more.into(), &frames))
     }
+}
+
+/// A program or an embedded picture must get the original error, not the web app.
+#[wasm_bindgen]
+pub fn page_policy(mode: Option<String>, accept: Option<String>) -> Option<String> {
+    page::is_opened(mode.as_deref(), accept.as_deref()).then(|| page::POLICY.to_owned())
 }
 
 /// Which object owns this operation or browser step. Not an admission decision.

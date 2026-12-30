@@ -17,6 +17,7 @@ export class Fixture extends DurableObject {
           return ok;
         });
         this.committed = true;
+        if (this.loseReply) throw Error('lost commit reply');
         return result;
       },
     }, 'workspace');
@@ -32,6 +33,17 @@ export class Fixture extends DurableObject {
     try { return db.webhook_step(step); } finally { this.fault = false; }
   }
   signedPost(now) { return this.workspace().signed_post(BigInt(now)); }
+
+  uploadMetadata(step, loseReply = false) {
+    const db = this.workspace();
+    this.loseReply = loseReply;
+    this.committed = false;
+    try {
+      const status = db.upload_metadata(step);
+      if (loseReply && !this.committed) throw Error('did not commit');
+      return status;
+    } finally { this.loseReply = false; }
+  }
 
   rename(index, fault) {
     const db = this.workspace();
@@ -56,6 +68,11 @@ export class Fixture extends DurableObject {
     if (which === 'missing') return void sql.exec('DELETE FROM moot_schema');
     sql.exec(this.env.FIRST);
     sql.exec(`INSERT INTO users (id, kind, handle, name, role, created_at) VALUES (1, 'bot', 'ada', 'Ada', 'member', 0);
+      INSERT INTO users (id, account, kind, handle, name, role, created_at) VALUES (2, zeroblob(16), 'human', 'ben', 'Ben', 'owner', 0);
+      INSERT INTO tokens (user_id, name, hash, created_by, created_at) VALUES
+        (1, 'bot', x'01', 2, 0), (2, 'person', x'02', 2, 0);
+      INSERT INTO invites (id, hash, created_by, created_at, expires_at, max_uses, uses, revoked_at)
+        VALUES (17, x'03', 2, 1, 8, 5, 3, 6);
       INSERT INTO channels (id, kind, name, created_by, created_at) VALUES (1, 'public', 'general', 1, 0);
       INSERT INTO messages (id, channel_id, user_id, text, created_at) VALUES (1, 1, 1, 'The Café opens', 0)`);
   }
@@ -106,6 +123,16 @@ export class Fixture extends DurableObject {
   hookLimits(kind, resumed) {
     const db = open(this.ctx.storage, kind);
     try { return (resumed || db.upgraded_limits()) && db.webhook_limits(resumed); } finally { db.free(); }
+    }
+
+  prefix(kind, files) {
+    const { storage } = this.ctx;
+    storage.transactionSync(() => {
+      if (kind === 'workspace') this.seed('first');
+      else storage.sql.exec('CREATE TABLE moot_schema(singleton INTEGER PRIMARY KEY, kind TEXT, version INTEGER)');
+      for (const sql of files.slice(kind === 'workspace' ? 1 : 0)) storage.sql.exec(`${sql}\n;\nSELECT 1;`);
+      storage.sql.exec('INSERT OR REPLACE INTO moot_schema VALUES (1, ?, ?)', kind, files.length);
+    });
   }
 
   migrate(kind, fault) {
@@ -118,6 +145,13 @@ export class Fixture extends DurableObject {
           return result;
         }),
         sql: { exec(statement, ...values) {
+          if (fault === 'backfill' && statement.includes('CREATE TABLE loose_uploads')) {
+            storage.sql.exec(`INSERT INTO files(id, user_id, message_id, name, type, size, sha256, created_at) VALUES
+                (1, 1, 1, 'sent', 'text/plain', 1, 'shared', 10), (2, 1, NULL, 'avatar', 'image/png', 1, 'shared', 20),
+                (3, 1, NULL, 'loose', 'text/plain', 1, 'shared', 30);
+              UPDATE users SET avatar_file_id = 2 WHERE id = 1;
+              INSERT INTO upload_objects VALUES ('shared', 'kept'), ('unused', 'old')`);
+          }
           if (fault === 'sql' && statement.includes('CREATE TABLE push')) {
             return storage.sql.exec('CREATE TABLE partial(id INTEGER); invalid_private_sql');
           }
@@ -128,11 +162,30 @@ export class Fixture extends DurableObject {
     } catch (e) { return e.message; }
   }
 
+  backfill() {
+    const rows = table => this.ctx.storage.sql.exec(`SELECT * FROM ${table}`).toArray();
+    return JSON.stringify([rows('loose_uploads'), rows('upload_objects'), rows('upload_cleanup').map(r => r.object_key)]);
+  }
+
   state() {
     const sql = this.ctx.storage.sql;
     const tables = sql.exec("SELECT name FROM sqlite_schema WHERE type='table' ORDER BY name").toArray().map(r => r.name);
     const version = tables.includes('moot_schema') ? sql.exec('SELECT version FROM moot_schema').toArray()[0]?.version : null;
     return JSON.stringify({ tables, version });
+  }
+
+  inviteUpgrade() {
+    const { sql } = this.ctx.storage;
+    const old = sql.exec(`SELECT id FROM invites WHERE hash = x'03' AND created_by = 2 AND created_at = 1
+      AND expires_at = 8 AND max_uses = 5 AND uses = 3 AND revoked_at = 6`).one();
+    sql.exec('DELETE FROM invites');
+    const fresh = sql.exec(`INSERT INTO invites (hash, created_by, created_at, expires_at)
+      VALUES (x'04', 2, 9, 10) RETURNING id`).one();
+    return [old.id, fresh.id];
+  }
+
+  tokenKinds() {
+    return this.ctx.storage.sql.exec('SELECT human FROM tokens ORDER BY id').toArray().map(row => row.human);
   }
 
   index() {

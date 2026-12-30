@@ -9,9 +9,9 @@ pub use native::*;
 
 #[path = "ops/access.rs"]
 pub mod access;
-#[cfg(all(target_arch = "wasm32", feature = "worker-checks"))]
+pub mod addresses;
 #[path = "ops/attachments.rs"]
-mod attachments;
+pub mod attachments;
 #[cfg(target_arch = "wasm32")]
 mod bucket;
 #[path = "ops/chat.rs"]
@@ -21,7 +21,6 @@ pub mod counts;
 pub mod directory;
 #[path = "ops/download.rs"]
 pub mod download;
-#[cfg(all(target_arch = "wasm32", feature = "worker-checks"))]
 #[path = "ops/history.rs"]
 pub mod history;
 pub mod identity;
@@ -31,20 +30,32 @@ pub mod membership;
 pub use identity as auth;
 #[path = "ops/input.rs"]
 pub mod input;
+#[path = "ops/invitations.rs"]
+pub mod invitations;
 pub mod mcp_tools;
 pub mod mentions;
 #[path = "ops/preview.rs"]
 pub mod preview;
+#[path = "ops/profile.rs"]
+pub mod profile;
 pub mod push_protocol;
 pub mod push_turns;
+#[path = "ops/removal.rs"]
+pub mod removal;
 #[path = "ops/row.rs"]
 pub mod row;
 pub mod secrets;
 pub mod text;
 pub mod time;
+#[path = "ops/tokens.rs"]
+pub mod tokens;
+#[path = "ops/upload.rs"]
+pub mod upload;
 pub mod webhook_protocol;
 #[path = "ops/webhooks.rs"]
 pub mod webhooks;
+#[path = "ops/workspace_tokens.rs"]
+pub mod workspace_tokens;
 pub use text::{OURS, unseen};
 
 #[cfg(target_arch = "wasm32")]

@@ -6,20 +6,25 @@ mod mcp;
 #[cfg(feature = "worker-checks")]
 mod refresh;
 
+mod downloads;
+pub(crate) mod stream;
+mod uploads;
 use js_sys::{
     Function, Promise,
     futures::{JsFuture, future_to_promise},
 };
 use moot_api::{
-    AccountShown, ApiError, CreateWorkspace, DID_NOT_WORK, ErrorBody, ErrorCode, InviteLink, MyWorkspace,
+    AccountShown, ApiError, CreateWorkspace, DID_NOT_WORK, ErrorBody, ErrorCode, InviteLink, Limit, MyWorkspace,
     RestoreWorkspace, Scope, Time,
 };
 use moot_server::identity::{self, Asks, SignedIn, With};
 use moot_server::store::{
     self, Kind, Store,
-    lifecycle::{self, Entry, Key, Projection},
+    lifecycle::{self, Entry, Key, Membership, Projection},
 };
-use moot_server::{Clock, access, directory, input, membership::Person, row, secrets};
+use moot_server::{
+    Clock, access, attachments, directory, input, membership::Person, row, secrets, workspace_tokens::Target,
+};
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use serde_json::Value;
 use std::rc::Rc;
@@ -27,7 +32,7 @@ use wasm_bindgen::prelude::*;
 
 use crate::{
     Database,
-    workspace::{Command, Names, Principal},
+    workspace::{CallResult, Change, Checked, Command, Names, Pending, Principal, Staged, Stream},
 };
 
 type Result<T> = std::result::Result<T, ApiError>;
@@ -38,8 +43,21 @@ pub(super) fn json(value: impl Serialize) -> Result<Value> {
     serde_json::to_value(value).map_err(|_| unavailable())
 }
 
-/// Constructed by the entry point after reading a bounded body. No identity fields or object ids.
-#[derive(Deserialize)]
+#[derive(Clone)]
+pub(crate) struct Grant {
+    key: Key,
+    membership: Membership,
+    login: Login,
+}
+
+#[derive(Clone, Copy)]
+enum Login {
+    Session([u8; 32]),
+    Bearer([u8; 32]),
+}
+
+/// Constructed by the entry point. Raw bytes travel separately, never as part of this message.
+#[derive(Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Request {
     site: String,
@@ -50,7 +68,15 @@ struct Request {
     origin: Option<String>,
     fetch_site: Option<String>,
     content_type: Option<String>,
-    body: String,
+    body: Option<String>,
+    #[serde(default)]
+    oversized: bool,
+    bytes: Option<downloads::Bytes>,
+    raw: Option<uploads::Headers>,
+    #[serde(skip)]
+    stream: Option<Box<Stream>>,
+    #[serde(skip)]
+    checked_workspace: Option<Key>,
 }
 
 fn bearer(value: &str) -> Option<&str> {
@@ -59,10 +85,18 @@ fn bearer(value: &str) -> Option<&str> {
 }
 
 impl Request {
+    fn login(&self) -> Result<Option<Login>> {
+        if let Some(token) = self.bearer() {
+            return Ok(Some(Login::Bearer(secrets::hash(token))));
+        }
+        Ok(self.session()?.map(|value| Login::Session(secrets::hash(value))))
+    }
+
     fn bearer(&self) -> Option<&str> {
         self.authorization.as_deref().and_then(bearer)
     }
 
+    #[cfg(feature = "worker-checks")]
     fn principal(&self, asks: &Asks) -> Result<Principal> {
         if let Some(token) = self.bearer() {
             Ok(Principal::Bearer(secrets::hash(token)))
@@ -79,7 +113,8 @@ impl Request {
             .into_iter()
             .flat_map(|header| header.split(';'))
             .find_map(|pair| pair.trim().strip_prefix("__Host-moot_session="));
-        if cookie.is_some()
+        if self.bytes.is_none()
+            && cookie.is_some()
             && (self.origin.is_none() && self.fetch_site.is_none()
                 || self.origin.as_ref().is_some_and(|origin| origin != &self.site)
                 || self.fetch_site.as_deref().is_some_and(|site| site != "same-origin"))
@@ -90,15 +125,59 @@ impl Request {
     }
 }
 
+/// Only ids may cross the interruption boundary. Keep the existing membership marker readable.
+#[derive(Clone, Copy, Serialize, Deserialize)]
+#[serde(untagged)]
+enum Departure {
+    Member(lifecycle::Membership),
+    Token(Target),
+}
+
 struct Server {
     db: Rc<Store>,
     binding: Function,
+    before_send: Option<Function>,
+    active: Option<Function>,
+    withdraw: Option<Function>,
+    arm: Option<Function>,
 }
 
+/// Only a confirmed Workspace seal can authorize a prefix drain. Keep the prearmed retry
+/// when any repair failed or the batch still has R2 work outside the directory turn.
+#[derive(Default, Serialize)]
+struct Repairs {
+    failed: bool,
+    sealed: Vec<Key>,
+    delay: Option<u32>,
+}
+
+/// The flag belongs to this publication only, not to the earlier inspection RPC.
+type Publication<'a> = (Box<Staged>, &'a mut bool);
+
 impl Server {
+    fn new(db: Rc<Store>, binding: Function) -> Self {
+        Self { db, binding, before_send: None, active: None, withdraw: None, arm: None }
+    }
+
+    /// After admission, before the first durable repair marker. Recheck authority after this await.
+    async fn arm(&self) -> Result<()> {
+        let arm = self.arm.as_ref().ok_or_else(unavailable)?;
+        let wake = arm.call0(&JsValue::UNDEFINED).and_then(JsCast::dyn_into::<Promise>).map_err(|_| unavailable())?;
+        JsFuture::from(wake).await.map_err(|_| unavailable())?;
+        Ok(())
+    }
+
     /// A rejected RPC may still have committed. Never translate it into a negative probe.
     async fn call<T: DeserializeOwned>(&self, key: &Key, command: Command) -> Result<T> {
+        self.send(key, command, None).await
+    }
+
+    async fn send<T: DeserializeOwned>(&self, key: &Key, command: Command, dispatched: Option<&mut bool>) -> Result<T> {
         let body = serde_json::to_string(&(key, command)).map_err(|_| unavailable())?;
+        // Even a throw from the binding can hide a successful commit.
+        if let Some(dispatched) = dispatched {
+            *dispatched = true;
+        }
         let sent = self
             .binding
             .call2(&JsValue::UNDEFINED, &key.id.to_string().into(), &body.into())
@@ -108,19 +187,31 @@ impl Server {
         serde_json::from_str::<Result<T>>(&reply).map_err(|_| unavailable())?
     }
 
-    fn account_of_token(&self, site: &str, hash: &[u8; 32], now: Time) -> Result<Option<SignedIn>> {
+    fn account_of_token(db: &Store, site: &str, hash: &[u8; 32], now: Time) -> Result<Option<SignedIn>> {
         let page = format!("{site}{}", identity::ACCOUNT_TOKENS);
-        Ok(self.db.read(|tx| store::account_of_token(tx, Some(page.into()), hash, now))?)
+        Ok(db.read(|tx| store::account_of_token(tx, Some(page.into()), hash, now))?)
     }
 
-    fn identify(&self, request: &Request, now: Time) -> Result<Asks> {
+    /// A generation mismatch has the same answer whether the directory or the workspace
+    /// first notices it. A bearer must not learn whether the workspace still exists.
+    fn changed_workspace(asks: &Asks, keyed: bool) -> ApiError {
+        if keyed {
+            moot_server::addresses::ended()
+        } else if asks.account.is_some() {
+            identity::no_workspace()
+        } else {
+            identity::sign_in_first()
+        }
+    }
+
+    fn identify(db: &Store, request: &Request, now: Time) -> Result<Asks> {
         let account = if let Some(token) = request.bearer() {
             if request.workspace.is_some() {
                 return Ok(Asks::default());
             }
-            self.account_of_token(&request.site, &secrets::hash(token), now)?
+            Self::account_of_token(db, &request.site, &secrets::hash(token), now)?
         } else if let Some(value) = request.session()? {
-            self.db.read(|tx| store::session(tx, &secrets::hash(value), now))?
+            db.read(|tx| store::session(tx, &secrets::hash(value), now))?
         } else {
             None
         };
@@ -173,6 +264,19 @@ impl Server {
         Ok(())
     }
 
+    async fn prepare_push(&self, before: &Function, key: &Key) -> Result<Vec<i64>> {
+        let promise = before
+            .call1(&JsValue::UNDEFINED, &key.address.as_str().into())
+            .and_then(JsCast::dyn_into::<Promise>)
+            .map_err(|_| unavailable())?;
+        let reply = JsFuture::from(promise).await.map_err(|_| unavailable())?.as_string().ok_or_else(unavailable)?;
+        let (marked, looking): (Key, Vec<i64>) = serde_json::from_str(&reply).map_err(|_| unavailable())?;
+        if &marked != key {
+            return Err(unavailable());
+        }
+        Ok(looking)
+    }
+
     async fn expire_pushes(&self, now: Time) -> Result<()> {
         use moot_server::store::push_expiry;
         let visit = self.db.write(|tx, _| push_expiry::visit(tx, now), |_| {})?;
@@ -184,7 +288,7 @@ impl Server {
         Ok(())
     }
 
-    async fn repair(&self) -> Result<u32> {
+    async fn repair(&self, deadline: Time) -> Result<Repairs> {
         let now = Clock.now();
         let (floor, pending) = self.db.write(
             |tx, _| {
@@ -193,21 +297,42 @@ impl Server {
             },
             |_| {},
         )?;
-        let mut failed = false;
+        let in_time = || (now.0..deadline.0).contains(&Clock.now().0);
+        let rotate_after = |id| self.db.write(|tx, _| lifecycle::attempting(tx, id), |_| {});
+        let mut previous = None;
+        let mut repairs = Repairs::default();
         for one in pending {
-            self.db.write(|tx, _| lifecycle::attempting(tx, one.key.id), |_| {})?;
-            // One unavailable workspace must not prevent the others from recovering.
-            if self.repair_one(one, now, floor).await.is_err() {
-                failed = true;
+            if !in_time() {
+                repairs.failed = true;
+                break;
             }
+            let id = one.key.id;
+            rotate_after(id)?;
+            // One unavailable workspace must not prevent the others from recovering.
+            match self.repair_one(one, now, floor).await {
+                Ok(Some(key)) => repairs.sealed.push(key),
+                Ok(None) => {}
+                Err(_) => {
+                    repairs.failed = true;
+                    // Only the first workspace had the full budget. Give a later timeout first
+                    // place next turn. A crash or a full-budget timeout still rotates past it.
+                    if !in_time() {
+                        if let Some(prior) = previous {
+                            rotate_after(prior)?;
+                        }
+                        break;
+                    }
+                }
+            }
+            previous = Some(id);
         }
-        if failed {
-            return Err(unavailable());
+        if !repairs.failed && repairs.sealed.is_empty() {
+            repairs.delay = Some(self.db.read(|tx| lifecycle::next_wake(tx, now, floor))?);
         }
-        Ok(self.db.read(|tx| lifecycle::next_wake(tx, now, floor))?)
+        Ok(repairs)
     }
 
-    async fn repair_one(&self, one: Entry, now: Time, floor: Time) -> Result<()> {
+    async fn repair_one(&self, one: Entry, now: Time, floor: Time) -> Result<Option<Key>> {
         if !one.ready || one.dirty {
             self.sync(&one).await?;
         }
@@ -215,11 +340,17 @@ impl Server {
         if one.deleted.is_some() && self.db.write(|tx, _| lifecycle::begin_purge(tx, key, now, floor), |_| {})? {
             if !one.files_gone {
                 self.call::<()>(key, Command::VerifyPurge).await?;
-                self.db.write(|tx, _| lifecycle::files_removed(tx, key), |_| {})?;
+                return Ok(Some(one.key));
             }
-            self.call::<()>(key, Command::Forget).await?;
-            self.db.write(|tx, _| lifecycle::finish_purge(tx, key), |_| {})?;
+            // A retry after files_removed, including a lost Forget reply, needs no listing.
+            self.forget(key).await?;
         }
+        Ok(None)
+    }
+
+    async fn forget(&self, key: &Key) -> Result<()> {
+        self.call::<()>(key, Command::Forget).await?;
+        self.db.write(|tx, _| lifecycle::finish_purge(tx, key), |_| {})?;
         Ok(())
     }
 
@@ -261,6 +392,7 @@ impl Server {
             return self.call(&key, Command::Invite { hash, uid }).await;
         }
         let me = asks.account()?;
+        self.arm().await?;
         let person = self.db.write(
             |tx, _| {
                 identity::still_there(tx, me, Clock.now())?;
@@ -312,33 +444,298 @@ impl Server {
         json(one)
     }
 
-    async fn request(&self, request: Request, approved: bool) -> Result<Value> {
-        let (site, workspace) = (request.site.clone(), request.workspace.clone());
-        self.admit(request, approved).await.map_err(|e| identity::way_in(e, Some(site), workspace.as_deref()))
+    fn still_here(
+        tx: &store::Transaction,
+        key: &Key,
+        asks: &Asks,
+        principal: Principal,
+        now: Time,
+    ) -> store::Result<()> {
+        if let Principal::Session { uid, id, .. } = principal {
+            let me = asks.account()?;
+            let current = store::session(tx, &me.hash, now)?.ok_or_else(identity::sign_in_first)?;
+            if current.id != me.id || current.uid != uid || current.session_id() != Some(id) {
+                return Err(identity::sign_in_first().into());
+            }
+        }
+        if lifecycle::route(tx, &key.address)?.as_ref() != Some(key) {
+            return Err(Self::changed_workspace(asks, false).into());
+        }
+        Ok(())
     }
 
-    async fn admit(&self, request: Request, approved: bool) -> Result<Value> {
+    async fn directory_change(
+        &self,
+        key: &Key,
+        asks: &Asks,
+        principal: Principal,
+        op: row::Row,
+        pending: Pending,
+    ) -> Result<Value> {
+        if pending.operation() != op.id || op.needs_a_person() {
+            return Err(unavailable());
+        }
+        let now = Clock.now();
+        self.db.read(|tx| Self::still_here(tx, key, asks, principal, now))?;
+        let departure = pending.departure();
+        if departure.is_some() && matches!(principal, Principal::Session { .. }) {
+            self.db.charge_destroys(asks, now)?;
+        }
+        enum Copy {
+            Name(String),
+            Membership(store::Uid, bool),
+        }
+        let mut of_an_account = false;
+        let copy = match &pending.change {
+            Change::Profile(profile) => {
+                if let Some(handle) = &profile.update.handle {
+                    of_an_account = !self.db.read(|tx| store::handle_is_free(tx, handle, None, now))?;
+                }
+                let copy = profile.name_copy(pending.caller.user);
+                let command = Command::Directory { principal, pending, of_an_account };
+                let answer = self.commit_change(key, command, None).await?;
+                // The workspace is authoritative. Even a no-op retry repairs a missed copy.
+                if let Some((uid, name)) = copy {
+                    let _ = self.db.write(|tx, _| store::set_name(tx, &uid, &name), |_| {});
+                }
+                return Ok(answer);
+            }
+            Change::Rename(name) => Some(Copy::Name(name.clone())),
+            Change::Member(member) => {
+                if let Some(user) = member.returning_user() {
+                    self.departure(key, user, "inactive")?;
+                }
+                member.account.map(|uid| Copy::Membership(uid, member.returning))
+            }
+            Change::CreateBot(bot) => {
+                // Server holds its turn until the workspace write, so no account can take this handle.
+                of_an_account = !self.db.read(|tx| store::handle_is_free(tx, &bot.handle, None, now))?;
+                None
+            }
+        };
+        // Pre-mark even for a no-op: a previous write may have lost its reply.
+        let mut dirty = false;
+        if copy.is_some() {
+            self.arm().await?;
+            dirty = self.db.write(
+                |tx, _| {
+                    Self::still_here(tx, key, asks, principal, Clock.now())?;
+                    let dirty = lifecycle::current(tx, key)?.dirty;
+                    lifecycle::mark(tx, key, true)?;
+                    Ok(dirty)
+                },
+                |_| {},
+            )?;
+        }
+        // A bot cannot speak for presence. Its token sockets revalidate on every page.
+        let leaving = departure.filter(|_| copy.is_some()).map(Departure::Member);
+        let command = Command::Directory { principal, pending, of_an_account };
+        let answer = self.commit_change(key, command, leaving).await?;
+        if let Some(copy) = copy {
+            // Success is final. A partial copy cannot settle another pending change.
+            let _ = self.db.write(
+                |tx, _| {
+                    if !lifecycle::current(tx, key)?.active() {
+                        return Err(identity::no_workspace().into());
+                    }
+                    match copy {
+                        Copy::Name(name) => store::call_workspace(tx, key.id, &name)?,
+                        Copy::Membership(uid, active) => store::set_membership(tx, &uid, key.id, active)?,
+                    }
+                    if !dirty {
+                        lifecycle::mark(tx, key, false)?;
+                    }
+                    Ok(())
+                },
+                |_| {},
+            );
+        }
+        Ok(answer)
+    }
+
+    fn departure(&self, key: &Key, target: impl Serialize, phase: &str) -> Result<()> {
+        let source = serde_json::to_string(&(key, target)).map_err(|_| unavailable())?;
+        self.withdraw
+            .as_ref()
+            .ok_or_else(unavailable)?
+            .call2(&JsValue::UNDEFINED, &source.into(), &phase.into())
+            .map_err(|_| unavailable())?;
+        Ok(())
+    }
+
+    // An unanswered probe can cost the ephemeral word, but cannot end a working stream.
+    async fn probe_departure(&self, key: &Key, target: Departure) -> &'static str {
+        let probe = match target {
+            Departure::Member(member) => Command::SameMember(member),
+            Departure::Token(token) => Command::TokenWorks(token),
+        };
+        match self.call::<bool>(key, probe).await {
+            Ok(true) => "keep",
+            Ok(false) => "ended",
+            Err(_) => "forget",
+        }
+    }
+
+    async fn commit_change(&self, key: &Key, command: Command, leaving: Option<Departure>) -> Result<Value> {
+        if let Some(target) = leaving {
+            self.departure(key, target, "begin")?;
+        }
+        let reply = self.call::<Result<Value>>(key, command).await;
+        if let Some(target) = leaving {
+            let phase = match &reply {
+                Ok(Ok(_)) => "ended",
+                Ok(Err(_)) => "keep",
+                Err(_) => self.probe_departure(key, target).await,
+            };
+            self.departure(key, target, phase)?;
+        }
+        reply? // A lost reply is never success, regardless of the probe.
+    }
+
+    /// Workspace checked the target, role and confirmation. Re-resolve the exact session and
+    /// workspace before spending its shared allowance. Workspace already charged a bearer.
+    async fn commit(
+        &self,
+        key: &Key,
+        asks: &Asks,
+        principal: Principal,
+        op: row::Row,
+        checked: Checked,
+    ) -> Result<Value> {
+        if op.on_top != Some(Limit::Destroys) || op.needs_a_person() || op.id == "channel.add_member" {
+            return Err(unavailable());
+        }
+        let now = Clock.now();
+        if matches!(principal, Principal::Bearer(_)) && !checked.bearer_commit(op.id) {
+            return Err(unavailable());
+        }
+        self.db.read(|tx| Self::still_here(tx, key, asks, principal, now))?;
+        if matches!(principal, Principal::Session { .. }) {
+            self.db.charge_destroys(asks, now)?;
+        }
+        let leaving = checked.revoking.map(Departure::Token);
+        let command = Command::Commit { principal, op: op.id.into(), checked };
+        self.commit_change(key, command, leaving).await
+    }
+
+    async fn request(
+        &self,
+        request: Request,
+        approved: bool,
+        publication: Option<Publication<'_>>,
+        grant: Option<Grant>,
+    ) -> Result<Value> {
+        let (site, workspace) = (request.site.clone(), request.workspace.clone());
+        self.admit(request, approved, publication, grant)
+            .await
+            .map_err(|e| identity::way_in(e, Some(site), workspace.as_deref()))
+    }
+
+    async fn admit(
+        &self,
+        request: Request,
+        approved: bool,
+        publication: Option<Publication<'_>>,
+        grant: Option<Grant>,
+    ) -> Result<Value> {
         let op = row::find(&request.op).ok_or_else(|| row::no_operation(&request.op))?;
         if (op.scope == Scope::Workspace) != request.workspace.is_some() {
             return Err(row::elsewhere(&op));
         }
         let now = Clock.now();
-        let asks = self.identify(&request, now)?;
+        let asks = match grant.as_ref().map(|one| one.login) {
+            Some(Login::Session(hash)) => {
+                let me =
+                    self.db.read(|tx| store::session(tx, &hash, now))?.ok_or_else(moot_server::addresses::ended)?;
+                Asks { account: Some(me), caller: None }
+            }
+            Some(Login::Bearer(_)) => Asks::default(),
+            None => Self::identify(&self.db, &request, now)?,
+        };
         if let Some(address) = &request.workspace {
-            let principal = request.principal(&asks)?;
+            let initial = request.checked_workspace.is_none() && publication.is_none();
+            // A JSON call counts against the session even for a missing workspace.
+            if initial && request.stream.is_none() && request.bytes.is_none() {
+                self.db.charge(&asks, op.limit, now)?;
+            }
+            let principal = if let Some(me) = &asks.account {
+                Principal::Session { uid: me.uid, id: me.session()?.id, used_at: me.used_at }
+            } else if let Some(Login::Bearer(hash)) = grant.as_ref().map(|g| g.login) {
+                Principal::Bearer(hash)
+            } else {
+                Principal::Bearer(secrets::hash(request.bearer().ok_or_else(identity::sign_in_first)?))
+            };
             let key = self.db.read(|tx| lifecycle::route(tx, &address.to_lowercase()))?.unwrap_or_else(Key::nowhere);
+            // Never forward the original credentials or body to a replacement workspace.
+            let (staged, dispatched) = publication.unzip();
+            if grant.as_ref().is_some_and(|g| g.key != key)
+                || staged.as_ref().is_some_and(|file| file.plan.key != key)
+                || request.checked_workspace.as_ref().is_some_and(|checked| checked != &key)
+            {
+                return Err(Self::changed_workspace(&asks, grant.is_some()));
+            }
+            let touch = initial && request.bytes.is_none() && grant.is_none();
+            let direct = initial && grant.is_none() && matches!(request.stream.as_deref(), Some(Stream::Start { .. }));
             let command = Command::Call {
                 principal,
                 site: request.site,
                 op: request.op,
                 content_type: request.content_type,
                 body: request.body,
+                notify: self.before_send.is_some(),
+                oversized: request.oversized,
+                bytes: request.bytes.map(|bytes| crate::workspace::ByteAccess { id: bytes.id.parse().ok() }),
+                initial,
+                granted: grant.as_ref().map(|g| g.membership),
+                stream: request.stream,
+                staged,
             };
-            let answer = self.call::<Result<Value>>(&key, command).await?;
-            self.touch(&asks);
-            return answer;
+            let answer = match self.send::<Result<CallResult>>(&key, command, dispatched).await? {
+                Ok(CallResult::Answer(value)) => Ok(value),
+                Ok(CallResult::Notify(fields)) if op.id == "message.send" => {
+                    let before = self.before_send.as_ref().ok_or_else(unavailable)?;
+                    let looking = self.prepare_push(before, &key).await?;
+                    self.db.read(|tx| Self::still_here(tx, &key, &asks, principal, Clock.now()))?;
+                    self.call::<Result<Value>>(&key, Command::Send { principal, fields, looking }).await?
+                }
+                Ok(CallResult::Notify(_)) => Err(unavailable()),
+                Ok(CallResult::Directory(pending)) => self.directory_change(&key, &asks, principal, op, pending).await,
+                Ok(CallResult::Commit(checked)) => self.commit(&key, &asks, principal, op, checked).await,
+                Ok(CallResult::NoMembership) => {
+                    // A direct upload has no uploader bucket without a workspace user. Never
+                    // fall back on a gate refusal, a handler's own 404 or a transfer recheck.
+                    if direct || matches!(op.limit, Limit::Messages | Limit::Searches) {
+                        self.db.charge(&asks, Limit::Others, Clock.now())?;
+                    }
+                    return Err(identity::no_workspace());
+                }
+                Err(error) => Err(error),
+            };
+            if touch {
+                self.touch(&asks);
+            }
+            // Presence lives on Server. Only collect it after Workspace admits this reader.
+            let mut answer = answer?;
+            if op.id == "client.boot" {
+                let room = serde_json::to_string(&key).map_err(|_| unavailable())?;
+                let users = self
+                    .active
+                    .as_ref()
+                    .ok_or_else(unavailable)?
+                    .call1(&JsValue::UNDEFINED, &room.into())
+                    .map_err(|_| unavailable())?
+                    .as_string()
+                    .ok_or_else(unavailable)?;
+                *answer.get_mut("active_user_ids").ok_or_else(unavailable)? =
+                    serde_json::from_str(&users).map_err(|_| unavailable())?;
+            }
+            return Ok(answer);
         }
-        let body = input::json(request.content_type.as_deref(), request.body.as_bytes());
+        self.db.charge(&asks, op.limit, now)?;
+        let body = request
+            .body
+            .ok_or_else(input::broke_off)
+            .and_then(|b| input::json(request.content_type.as_deref(), b.as_bytes()));
         let fields = Self::server_input(&asks, op, body, &request.site)?;
         let answer = self.handle(&asks, op, fields, &request.site, approved).await;
         self.touch(&asks);
@@ -362,11 +759,14 @@ impl Server {
     }
 
     async fn handle(&self, asks: &Asks, op: row::Row, input: Value, site: &str, approved: bool) -> Result<Value> {
-        let now = Clock.now();
         // Never run an approval-only operation until its passkey step has succeeded.
         if op.needs_a_person() && !approved {
             return Err(ApiError::new(ErrorCode::NeedsPerson, "A person must approve this in the browser."));
         }
+        if matches!(op.id, "workspace.create" | "workspace.restore" | "workspace.delete") {
+            self.arm().await?;
+        }
+        let now = Clock.now();
         let actor = || asks.actor(op.id, op.noting().ok_or_else(unavailable)?, None);
         match op.id {
             #[cfg(feature = "worker-checks")]
@@ -448,14 +848,49 @@ impl Server {
 }
 
 impl Database {
-    fn dispatch(&self, message: &str, binding: Function, approved_delete: bool) -> Promise {
-        let server = Server { db: self.0.clone(), binding };
+    fn dispatch(
+        &self,
+        message: &str,
+        server: Server,
+        approved_delete: bool,
+        staged: Option<String>,
+        content: Option<js_sys::Uint8Array>,
+    ) -> Promise {
+        let addresses = self.1.clone();
         let request = serde_json::from_str::<Request>(message);
         future_to_promise(async move {
             match request {
-                Ok(request) if server.db.kind() == Kind::Server => {
+                Ok(mut request) if server.db.kind() == Kind::Server => {
+                    if let Some(raw) = request.raw.take() {
+                        if request.op != "file.upload" || request.bytes.is_some() || staged.is_some() {
+                            return response(Err(unavailable()));
+                        }
+                        return uploads::start(server, request, raw, addresses).await;
+                    }
+                    if request.op == "file.download" {
+                        let preparing = staged.is_none();
+                        return match server.download(request, addresses, staged, content).await {
+                            Ok(plan) if preparing => {
+                                Ok(js_sys::Array::of2(&"download".into(), &plan.to_string().into()).into())
+                            }
+                            other => response(other),
+                        };
+                    }
+                    if request.bytes.is_some() {
+                        return response(Err(unavailable()));
+                    }
                     let approved = approved_delete && request.op == "workspace.delete";
-                    response(server.request(request, approved).await)
+                    if request.op == "file.upload" {
+                        let Some(value) = staged else {
+                            return uploads::prepare(&server, request, addresses).await;
+                        };
+                        let file = serde_json::from_str(&value).map_err(|_| JsValue::UNDEFINED)?;
+                        return uploads::publish(&server, request, file, None, None).await;
+                    }
+                    if staged.is_some() {
+                        return response(Err(unavailable()));
+                    }
+                    response(server.request(request, approved, None, None).await)
                 }
                 _ => response(Err(unavailable())),
             }
@@ -464,35 +899,69 @@ impl Database {
 }
 
 fn response(result: Result<Value>) -> std::result::Result<JsValue, JsValue> {
-    let encoded = match result {
-        Ok(value) => serde_json::to_string(&(200, value)),
-        Err(error) => serde_json::to_string(&(error.code.status(), ErrorBody { error })),
+    // Keep the body opaque at the JS boundary. A stored event may contain integers that
+    // cannot make a round trip through a JavaScript Number.
+    let (status, body) = match result {
+        Ok(value) => (200, serde_json::to_string(&value)),
+        Err(error) => (error.code.status(), serde_json::to_string(&ErrorBody { error })),
     };
-    encoded.map(JsValue::from).map_err(|_| JsValue::UNDEFINED)
+    body.and_then(|body| serde_json::to_string(&(status, body))).map(JsValue::from).map_err(|_| JsValue::UNDEFINED)
 }
 
-fn needs_repair_alarm(op: &str) -> bool {
-    matches!(op, "workspace.create" | "workspace.delete" | "workspace.restore" | "invite.join")
+/// A server route that does not ask a workspace who is signed in.
+#[wasm_bindgen]
+pub fn nothing_here() -> std::result::Result<JsValue, JsValue> {
+    response(Err(identity::nothing_here()))
+}
+
+/// The private Server counts active transfers, not sessions, tokens or attempts over time.
+#[wasm_bindgen]
+pub fn upload_refusal(active: usize) -> std::result::Result<JsValue, JsValue> {
+    if active < attachments::UPLOADS {
+        return Ok(JsValue::UNDEFINED);
+    }
+    response(Err(attachments::too_many_at_once(attachments::UPLOADS)))
 }
 
 #[wasm_bindgen]
 impl Database {
-    pub fn needs_repair_alarm(&self, message: &str) -> bool {
-        serde_json::from_str::<Request>(message).is_ok_and(|r| needs_repair_alarm(&r.op))
+    pub fn request(
+        &self,
+        message: &str,
+        binding: Function,
+        active: Function,
+        before_send: Option<Function>,
+        withdraw: Function,
+        arm: Function,
+    ) -> Promise {
+        let mut server = Server::new(self.0.clone(), binding);
+        server.active = Some(active);
+        server.before_send = before_send;
+        server.withdraw = Some(withdraw);
+        server.arm = Some(arm);
+        self.dispatch(message, server, false, None, None)
     }
 
-    pub fn request(&self, message: &str, binding: Function) -> Promise {
-        self.dispatch(message, binding, false)
+    pub fn finish_file(
+        &self,
+        message: &str,
+        binding: Function,
+        plan: String,
+        content: Option<js_sys::Uint8Array>,
+    ) -> Promise {
+        self.dispatch(message, Server::new(self.0.clone(), binding), false, Some(plan), content)
     }
 
     /// Local tests start at the approval boundary. No request parameter can supply approval.
     #[cfg(feature = "worker-checks")]
-    pub fn approved_delete(&self, message: &str, binding: Function) -> Promise {
-        self.dispatch(message, binding, true)
+    pub fn approved_delete(&self, message: &str, binding: Function, arm: Function) -> Promise {
+        let mut server = Server::new(self.0.clone(), binding);
+        server.arm = Some(arm);
+        self.dispatch(message, server, true, None, None)
     }
 
     pub fn expire_pushes(&self, binding: Function, now: i64) -> Promise {
-        let server = Server { db: self.0.clone(), binding };
+        let server = Server::new(self.0.clone(), binding);
         future_to_promise(async move {
             if server.db.kind() != Kind::Server {
                 return Err(JsValue::UNDEFINED);
@@ -502,13 +971,40 @@ impl Database {
         })
     }
 
-    pub fn repair(&self, binding: Function) -> Promise {
-        let server = Server { db: self.0.clone(), binding };
+    /// Recheck a departure interrupted before Server could clean up socket attachments.
+    pub fn probe_departure(&self, source: &str, binding: Function) -> Promise {
+        let server = Server::new(self.0.clone(), binding);
+        let target = serde_json::from_str::<(Key, Departure)>(source);
+        future_to_promise(async move {
+            let (key, target) = target.map_err(|_| JsValue::UNDEFINED)?;
+            Ok(server.probe_departure(&key, target).await.into())
+        })
+    }
+
+    pub fn repair(&self, binding: Function, deadline: f64) -> Promise {
+        let server = Server::new(self.0.clone(), binding);
         future_to_promise(async move {
             if server.db.kind() != Kind::Server {
                 return Err(JsValue::UNDEFINED);
             }
-            server.repair().await.map(JsValue::from).map_err(|_| JsValue::UNDEFINED)
+            let plan = server.repair(Time(deadline as i64)).await.map_err(|_| JsValue::UNDEFINED)?;
+            serde_json::to_string(&plan).map(JsValue::from).map_err(|_| JsValue::UNDEFINED)
+        })
+    }
+
+    /// Only after the last page. Recheck the entire key and the purging flag in the same
+    /// write that authorizes Forget, before the next RPC can reach the Workspace.
+    pub fn files_removed(&self, binding: Function, sealed: &str) -> Promise {
+        let server = Server::new(self.0.clone(), binding);
+        let key = serde_json::from_str::<Key>(sealed);
+        future_to_promise(async move {
+            let key = key.map_err(|_| JsValue::UNDEFINED)?;
+            if server.db.kind() != Kind::Server {
+                return Err(JsValue::UNDEFINED);
+            }
+            server.db.write(|tx, _| lifecycle::files_removed(tx, &key), |_| {}).map_err(|_| JsValue::UNDEFINED)?;
+            server.forget(&key).await.map_err(|_| JsValue::UNDEFINED)?;
+            Ok(JsValue::UNDEFINED)
         })
     }
 }

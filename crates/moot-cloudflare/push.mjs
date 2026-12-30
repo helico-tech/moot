@@ -1,7 +1,6 @@
 // Server is the only coordinator. Workspace owns subscriptions and the once-only decision.
 import { QuietAddresses, push_destination } from './moot_cloudflare.js';
 
-const minute = 60_000;
 const paced = (at, now) => at <= now ? now + 100 : at;
 
 export class Pushes {
@@ -12,12 +11,12 @@ export class Pushes {
     this.turn = work => turn(server.ctx, work);
   }
 
-  // Neither binding is supplied by the deployed Worker yet.
+  // Only local fixtures supply a receiver.
   get enabled() { return !!(this.server.sendPush && this.server.looking); }
   now() { return this.server.pushNow(); }
 
   async call(key, push) {
-    const reply = JSON.parse(await this.server.send(String(key.id), JSON.stringify([key, { Push: push }])));
+    const reply = JSON.parse(await this.server.sequence()(String(key.id), JSON.stringify([key, { Push: push }])));
     if (!Object.hasOwn(reply, 'Ok')) throw Error('Workspace unavailable');
     return reply.Ok;
   }
@@ -37,7 +36,7 @@ export class Pushes {
   async arm(at) {
     const storage = this.server.ctx.storage;
     const pending = await storage.getAlarm() ?? Infinity;
-    if (at < pending) await storage.setAlarm(at);
+    if (at < pending) await this.server.streams.wakeAt(Infinity, { push: at });
     return pending;
   }
 
@@ -48,41 +47,25 @@ export class Pushes {
 
   // Only release our own prearm. A pending delivery or directory wake wins.
   async finishExpiry(pending) {
-    const storage = this.server.ctx.storage;
     try {
-      const at = Math.min(pending, this.expiry(this.now()));
-      if (at === Infinity) await storage.deleteAlarm();
-      else await storage.setAlarm(at);
+      await this.server.streams.wakeAt(Infinity, { push: Math.min(pending, this.expiry(this.now())) });
     } catch { /* leave the guard and preserve the operation's reply */ }
   }
 
-  async plan() {
-    const { db, ctx, send } = this.server, storage = ctx.storage;
+  async guard(now) {
+    const expiry = Number(this.server.db.push_expiry() ?? Infinity);
+    const delivery = this.enabled ? Number(this.server.db.push_wake() ?? Infinity) : Infinity;
+    await this.arm(paced(Math.min(expiry, delivery), now));
+    return expiry <= now;
+  }
+
+  async plan(expire) {
+    const { db } = this.server;
     const now = this.now();
-    const repair = storage.kv.get('repair-alarm');
-    // Guard even a failed SQL lookup. Before a remote call, keep the other jobs' earlier deadlines.
-    const future = at => at > now ? at : Infinity;
-    const guard = Math.min(now + minute, future(repair));
-    await storage.setAlarm(guard);
-    const expiry = Number(db.push_expiry() ?? Infinity);
-    const delivery = this.enabled ? Number(db.push_wake() ?? Infinity) : Infinity;
-    // A turn handles only one cleanup workspace. Until schedule confirms the
-    // remaining work, keep a short wake even for deadlines already due. SQL
-    // still fences a failed workspace behind its own minute-long retry.
-    const earlier = Math.min(paced(expiry, now), paced(delivery, now));
-    if (earlier < guard) await storage.setAlarm(earlier);
-    if (repair == null || repair <= now) {
-      // A failed directory repair must not stall unrelated push queues.
-      const delay = await db.repair(send).catch(() => minute);
-      storage.kv.put('repair-alarm', delay ? now + delay : Infinity);
-    }
     // Session cleanup has no transport dependency. A failed visit retains its own
     // recovery deadline; it must not prevent a different Workspace from sending.
-    if (expiry <= now) await db.expire_pushes(send, BigInt(now)).catch(() => {});
-    if (!this.enabled) {
-      await this.schedule(now);
-      return [];
-    }
+    if (expire) await db.expire_pushes(this.server.sequence(), BigInt(now)).catch(() => {});
+    if (!this.enabled) return [];
     // After eviction there are no live reservations to justify a blocked prefix.
     if (!this.running.size) db.push_released(BigInt(now));
     const visit = db.push_visit(BigInt(now));
@@ -107,18 +90,12 @@ export class Pushes {
         }
       } catch { /* visit already set a recovery deadline for this object */ }
     }
-    await this.schedule(now);
-    await storage.sync();
-    for (const attempt of batch) this.running.set(attempt, new AbortController());
     return batch;
   }
 
   async schedule(now) {
-    const { db, ctx } = this.server, storage = ctx.storage;
-    const due = this.enabled ? Number(db.push_wake() ?? Infinity) : Infinity;
-    const at = Math.min(storage.kv.get('repair-alarm') ?? Infinity, this.expiry(now), paced(due, now));
-    if (at === Infinity) await storage.deleteAlarm();
-    else await storage.setAlarm(at);
+    const due = this.enabled ? Number(this.server.db.push_wake() ?? Infinity) : Infinity;
+    return Math.min(this.expiry(now), paced(due, now));
   }
 
   session(attempt) {
@@ -145,7 +122,7 @@ export class Pushes {
         } catch {
           const now = this.now();
           server.db.push_recover(JSON.stringify(key), BigInt(now));
-          await this.schedule(now);
+          await server.streams.wakeAt(Infinity, { push: await this.schedule(now) });
           return null;
         }
       });

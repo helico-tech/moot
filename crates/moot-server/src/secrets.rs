@@ -40,6 +40,12 @@ pub fn uid() -> Result<[u8; 16], ApiError> {
     random()
 }
 
+/// A socket may detect a new cookie after hibernation but must not carry a session lookup key.
+#[cfg(target_arch = "wasm32")]
+pub fn rotation(hash: &[u8; 32]) -> [u8; 32] {
+    Sha256::digest(hash).into()
+}
+
 /// All that the database keeps of a secret.
 pub fn hash(secret: &str) -> [u8; 32] {
     Sha256::digest(secret).into()

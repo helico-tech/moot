@@ -210,6 +210,53 @@ mod revoke {
     }
 
     #[tokio::test]
+    async fn the_displayed_year_is_not_a_change_to_the_invite() {
+        use moot_api::{May, RevokeInvite, Role, Time};
+        use moot_server::identity::{Caller, Key};
+        use moot_server::invitations::asks::revoke;
+
+        let s = TestServer::start().await;
+        let ada = s.member("ada").await;
+        let caller = Caller::new(ada.id, s.app.id, Role::Member, Key::Token(1), May::Manage, None);
+        let midnight = 1_798_761_600_000; // 1 January 2027, UTC
+        let (before, after) = s
+            .app
+            .store
+            .write(move |tx, _| {
+                let made = Time(midnight - 86_400_000);
+                let expires = Time(midnight + 86_400_000);
+                let invite = moot_server::store::add_invite(tx, &[0; 32], caller.id, made, expires, 10)?;
+                let input = RevokeInvite { invite_id: invite.id, sure: true };
+                Ok((
+                    revoke(tx, &caller, input.clone(), Time(midnight - 1))?,
+                    revoke(tx, &caller, input, Time(midnight))?,
+                ))
+            })
+            .await
+            .unwrap();
+        assert_ne!(before.lines, after.lines);
+        assert_eq!(before.seen(), after.seen());
+    }
+
+    #[tokio::test]
+    async fn a_delayed_revoke_cannot_cancel_a_replacement_after_cleanup() {
+        let s = TestServer::start().await;
+        let owner = s.owner();
+        let first = owner.call("invite.create", nothing()).await;
+        let old = owner.call("invite.create", nothing()).await;
+        let cancel = json!({"invite_id": old["invite"]["id"]});
+        owner.call("invite.revoke", cancel.clone()).await;
+        s.clock().advance(30 * DAY);
+        let now = s.clock().now();
+        s.app.store.write(move |tx, out| moot_server::store::clean_up(tx, out, now)).await.unwrap();
+        let new = owner.call("invite.create", nothing()).await;
+        let id = |made: &serde_json::Value| made["invite"]["id"].as_i64().unwrap();
+        assert!(id(&first) < id(&old) && id(&old) < id(&new));
+        assert_eq!(owner.fails("invite.revoke", cancel).await.status, 404);
+        assert_eq!(owner.call("invite.list", nothing()).await["items"], json!([new["invite"]]));
+    }
+
+    #[tokio::test]
     async fn refused() {
         let s = TestServer::start().await;
         let (ada, cara) = (s.member("ada").await, s.member("cara").await);

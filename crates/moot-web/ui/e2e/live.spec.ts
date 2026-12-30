@@ -191,6 +191,8 @@ test("who has gone somewhere else is told that a message was not sent @webkit", 
   let held = Promise.withResolvers<void>();
   await page.route(SEND, async (route) => { await held.promise; await route.abort(); });
   await expect(message(page, "Shall we?")).toBeVisible();
+  // The message can appear before the list settles at the end and marks it read.
+  await expect.poll(async () => (await mia.api("channel.show", { channel: 1 })).me!.last_read_id).toBe(at.id);
   await send(page, "one");
   await send(page, "two");
   await row("plans").click();

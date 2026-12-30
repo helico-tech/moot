@@ -430,6 +430,7 @@ export async function pushRefresh(run) {
       await create(`place-${i}`);
       await refresh(browser(i), ana, 200, `place-${i}`);
     }
+    await server.expireRequests(); // Test the directory cap independently of the maker's allowance.
     await create('one-too-many', 409);
     await server.largeDirectory(2000);
     const repair = (await state()).alarm;

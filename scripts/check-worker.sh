@@ -31,7 +31,10 @@ CARGO_PROFILE_RELEASE_STRIP=none cargo build --locked --release --target-dir "$o
 wasm-bindgen --target web --no-typescript --out-dir "$out" "$out/build/$target/release/moot_cloudflare.wasm"
 cp scripts/check-worker.mjs scripts/check-cli-login.mjs scripts/check-incoming.mjs scripts/check-mcp.mjs scripts/check-webhook-alarms.mjs scripts/check-routing.mjs \
   scripts/check-push-queue.mjs scripts/check-push-refresh.mjs \
-  crates/moot-cloudflare/push.mjs crates/moot-cloudflare/storage.mjs crates/moot-cloudflare/worker.mjs \
+  crates/moot-cloudflare/push.mjs \
+  scripts/check-hibernation.mjs scripts/check-streams.mjs scripts/check-reconnect.mjs \
+  crates/moot-cloudflare/presence.mjs crates/moot-cloudflare/streams.mjs \
+  crates/moot-cloudflare/memory.mjs crates/moot-cloudflare/storage.mjs crates/moot-cloudflare/r2.mjs crates/moot-cloudflare/worker.mjs \
   crates/moot-server/src/store/check-storage.mjs crates/moot-server/src/store/check-routing-objects.mjs "$out/"
 cd "$out"
 unset MINIFLARE_WORKERD_PATH

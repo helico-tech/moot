@@ -1,31 +1,190 @@
 // Local subclasses only. Neither fixture accounts nor failure switches exist in worker.mjs.
 import { Server, Workspace, turn } from './worker.mjs';
 import { open } from './storage.mjs';
+import { read, withUploadBuffers } from './r2.mjs';
 
 const hash = text => crypto.subtle.digest('SHA-256', new TextEncoder().encode(text));
 const day = 86_400_000;
 
 export class CheckServer extends Server {
+  born = Date.now();
+  fileMemory() { return { born: this.born, until: this.memory.until }; }
+
   constructor(ctx, env) {
-    super(ctx, env);
+    const bucket = env.FILES;
+    const files = {
+      head: (...args) => bucket.head(...args),
+      createMultipartUpload: async key => {
+        const upload = await bucket.createMultipartUpload(key);
+        return {
+          uploadPart: async (...args) => {
+            if (this.fault === 'hold part') await this.hold();
+            return upload.uploadPart(...args);
+          },
+          complete: async parts => {
+            const object = await upload.complete(parts);
+            if (this.fault === 'lost complete') throw new Error('Private lost reply');
+            return object;
+          },
+          abort: () => upload.abort(),
+        };
+      },
+      list: async options => {
+        if (this.fault === 'hold list') await this.hold();
+        if (this.fault === 'before list') throw new Error('Storage unavailable');
+        const page = await bucket.list(options);
+        if (this.fault === 'after list') throw new Error('Lost list reply');
+        return page;
+      },
+      delete: async keys => {
+        if (this.fault === 'hold delete' && keys[0].endsWith('/held')) await this.hold();
+        if (this.fault === 'before delete') throw new Error('Storage unavailable');
+        await bucket.delete(keys);
+        if (this.fault === 'after delete') throw new Error('Lost delete reply');
+      },
+      get: async (...args) => {
+        if (this.holdGets > 0) {
+          this.holdGets--;
+          await this.hold();
+        } else if (this.fault === 'hold get') await this.hold();
+        if (this.fault === 'get') throw new Error('private storage failure');
+        if (this.fault === 'missing reply') return undefined;
+        const object = await bucket.get(...args);
+        if (this.holdBodies > 0) {
+          this.holdBodies--;
+          const bytes = new Uint8Array(await object.arrayBuffer());
+          const body = new ReadableStream({ start: async controller => {
+            await this.hold();
+            controller.enqueue(bytes);
+            controller.close();
+          } });
+          return { size: object.size, range: object.range, checksums: object.checksums, body };
+        }
+        return object;
+      },
+      put: async (...args) => {
+        if (this.fault === 'put') throw new Error('private storage failure');
+        const object = await bucket.put(...args);
+        if (this.fault === 'hold put') await this.hold();
+        if (this.fault === 'lost put') throw new Error('private lost reply');
+        return object;
+      },
+    };
+    super(ctx, { ...env, FILES: files });
+    const storage = ctx.storage;
+    const transaction = storage.transactionSync.bind(storage);
+    storage.transactionSync = work => {
+      if (this.failRead) {
+        this.failRead = false;
+        throw new Error('Private Server read failure');
+      }
+      return transaction(work);
+    };
+    // Keep heartbeat alarms out of the per-commit fanout count, including after eviction.
+    if (env.TEST_STREAM_TIME) this.streams.now = () => Number(env.TEST_STREAM_TIME);
+    const handoff = this.handoff;
+    this.handoff = async (id, message, deadline, order) => {
+      if (this.fault?.startsWith('defer ') && JSON.parse(message)[1][this.fault.slice(6)]) {
+        this.fault = null;
+        storage.kv.put('deferred', [id, message, deadline, order]);
+        throw new Error('Unanswered handoff');
+      }
+      if (this.fault === 'older probe' && JSON.parse(message)[1].Initialize) {
+        const [key] = JSON.parse(message);
+        const late = await handoff(id, JSON.stringify([key, 'Probe']), deadline, order - 2).catch(() => null);
+        if (late) throw new Error('Older probe replaced a reservation');
+      }
+      if ((this.fault === 'delay join' || this.fault === 'delay receipt') && JSON.parse(message)[1].Join) {
+        const before = this.fault === 'delay join';
+        const gate = this.hold();
+        const dispatch = () => handoff(id, message, deadline, order);
+        const pending = before ? gate.then(dispatch) : dispatch().then(async answer => { await gate; return answer; });
+        this.join = pending.then(() => true, () => false);
+        this.ctx.waitUntil(this.join);
+        return pending;
+      }
+      const answer = await handoff(id, message, deadline, order);
+      const hold = storage.kv.get('delay-reply');
+      if (!hold && !this.fault) return answer;
+      const command = JSON.parse(message)[1];
+      if (this.fault === 'slow create') this.now += command === 'Probe' ? 1200 : 900;
+      if (this.fault === 'slow publication' && command.Call?.stream?.Publish) this.now += 2100;
+      if (hold && command[hold]) {
+        storage.kv.delete('delay-reply');
+        const reader = this.streams.readers().find(reader => reader.state.next.key.address === 'bikes');
+        reader.socket.serializeAttachment({ ...reader.state, due: 0 });
+        await storage.setAlarm(Date.now() + 100);
+        const gate = Promise.withResolvers();
+        this.delayed = gate;
+        const timer = setTimeout(() => { this.overran = true; gate.resolve(); }, 6000);
+        try { await gate.promise; } finally { clearTimeout(timer); }
+      }
+      return answer;
+    };
+    const sequence = this.sequence;
+    this.sequence = deadline => {
+      const send = sequence(deadline);
+      return (id, message) => {
+        const command = JSON.parse(message)[1];
+        const op = typeof command === 'string' ? command : Object.keys(command)[0];
+        if (command.Listen) this.readers.push(command.Listen.length);
+        else if (deadline === undefined) this.lookup = `${id}:${op}`;
+        else this.repairLookup = `${id}:${op}`;
+        return send(id, message);
+      };
+    };
     const send = this.send;
-    this.send = async (id, message) => {
-      const [, command] = JSON.parse(message);
+    this.send = async (id, message, deadline) => {
+      const [key, command] = JSON.parse(message);
       const op = typeof command === 'string' ? command : Object.keys(command)[0];
-      this.lookup = `${id}:${op}`;
-      if (this.fault === `before ${op}`) throw new Error('Interrupted');
       if (command.Push?.Expire) {
         this.checked = id;
         if (this.fault === `before expiry ${id}`) throw Error('Interrupted');
       }
       if (command.Push?.Take) this.takes++;
       if (command.Push?.Take && this.fault === 'before take') throw Error('Interrupted');
-      const reply = await send(id, message);
+      if (command.Call?.op === 'file.upload') {
+        const { stream, initial, staged, oversized, body } = command.Call;
+        if (oversized && body !== null) throw new Error('Retained oversized body');
+        if (initial !== (!staged && (!stream || 'Start' in stream))) throw new Error('Repeated admission');
+      }
+      if (this.fault === 'before inspection' && command.Call?.stream?.Inspect) throw new Error('Interrupted');
+      if (this.fault === `before ${op}` ||
+          (this.fault === 'stop departure' && ['Directory', 'SameMember'].includes(op)) ||
+          (this.fault === 'stop both' && ['Commit', 'TokenWorks'].includes(op))) {
+        throw new Error('Interrupted');
+      }
+      const move = command.Directory?.pending.change.Member;
+      const leaving = command.Commit?.checked.revoking ?? (move?.account && !move.returning && move.active);
+      if (leaving) {
+        const source = this.ctx.storage.kv.get('departure');
+        if (source !== JSON.stringify([key, leaving])) throw new Error('Missing departure marker');
+      }
+      if (move?.account || command.Directory?.pending.change.Rename) {
+        const { storage } = this.ctx;
+        if (!this.info(key.address).dirty || !(await storage.get('repairAt')) || !(await storage.getAlarm())) {
+          throw new Error('Unprotected directory write');
+        }
+      }
+      if (op === 'Commit' || op === 'Directory') {
+        const team = this.env.WORKSPACES.getByName(id);
+        if (this.fault === 'change member') await team.renameMember();
+        if (this.fault === 'use token') await team.useHelperToken();
+        if (this.fault === 'expire token') await team.expireToken();
+        if (this.fault === 'expire manage') await team.expireManage();
+        if (this.fault === 'use before commit') await team.useInvite();
+        if (this.fault === 'change invite expiry') await team.changeInviteExpiry(command.Commit.checked.input.invite_id);
+        if (this.fault === 'rename before commit') await team.renameBoats();
+        if (this.fault === 'deactivate before commit') await team.deactivate();
+        if (this.fault === 'replace before commit') await team.replaceStamp('replaced');
+      }
+      const reply = await send(id, message, deadline);
       if (command.Incoming && this.fault === 'stale hook') await this.env.WORKSPACES.getByName(id).replaceStamp('stale');
       if (command.Incoming && this.fault === 'revoke hook') {
         await this.env.WORKSPACES.getByName(id).changeIncoming('deactivate');
       }
-      if (command.McpBearer && this.fault === 'revoke after lookup') {
+      if ((command.McpBearer && this.fault === 'revoke after lookup') ||
+          (command.Call?.op === 'message.send' && this.fault === 'revoke before send')) {
         await this.env.WORKSPACES.getByName(id).changeHook('revoke token');
       }
       if (command.Push?.Expire && this.fault === 'lost expiry') throw Error('Lost expiry');
@@ -35,9 +194,331 @@ export class CheckServer extends Server {
       }
       if (command.Refresh?.commit && this.fault === 'lost refresh') throw Error('Lost refresh');
       if (command.Push?.Take && this.fault === 'after take') throw Error('Lost post');
-      if (this.fault === `after ${op}`) throw new Error('Lost reply');
+      if (op === 'Call' && this.fault === 'revoke after preview') {
+        this.ctx.storage.sql.exec('DELETE FROM sessions WHERE id = ?', this.extra);
+      }
+      if (op === 'Call' && this.fault === 'expire after preview') {
+        this.ctx.storage.sql.exec('UPDATE sessions SET last_used_at = ? WHERE id = ?', Date.now() - 90 * day, this.extra);
+      }
+      if (['file.delete', 'message.delete', 'user.update'].includes(command.Call?.op)) {
+        if (this.fault === 'renew session') await this.renewTemporary();
+        if (this.fault === 'change route') this.changeGeneration('harbour', 1);
+      }
+      if (this.fault === 'name copy' && command.Directory) this.failRead = true;
+      if (this.fault === 'handle check' && command.Call?.op === 'user.update') this.failRead = true;
+      // The next Server read after inspection belongs to final admission, before publication RPC.
+      if (this.fault === 'final admission' && command.Call?.stream?.Inspect) this.failRead = true;
+      if (this.fault === `after ${op}` || (this.fault === 'after publication' && command.Call?.staged)) {
+        throw new Error('Lost reply');
+      }
       return reply;
     };
+  }
+  instance = crypto.randomUUID();
+  readers = [];
+  async socketFixture(step) {
+    const team = this.env.WORKSPACES.getByName('1');
+    if (step === 'seed') await this.seed();
+    if (step === 'team') await team.seed();
+    if (step === 'lose join') await team.loseJoin();
+    if (step === 'readers') return this.readers.splice(0).join(',');
+    if (step === 'long history') await team.history(1510);
+    if (step === 'remove token') await team.revokeToken();
+    if (step.startsWith('queued:')) {
+      // Override only the transport reading. Keep the actual socket, cursor and access checks.
+      const bytes = Number(step.split(':')[1]);
+      for (const { socket, state } of this.streams.readers()) {
+        if (state.next.user !== 1) continue;
+        let first = true;
+        Object.defineProperty(socket, 'bufferedAmount', { configurable: true, get() {
+          if (step !== 'queued:burst') return bytes;
+          if (!first) return 2_000_000;
+          first = false;
+          return 1;
+        } });
+      }
+    }
+    if (step === 'pressure') {
+      const { state } = this.streams.readers().find(reader => reader.state.next.user === 1);
+      return JSON.stringify([state.next.seq, state.lag ?? 0, state.drain?.delay ?? 0]);
+    }
+    if (step.startsWith('tick:') || step.startsWith('published:')) {
+      const [action, amount] = step.split(':');
+      if (action === 'tick') this.streams.now = () => Number(this.env.TEST_STREAM_TIME) + Number(amount);
+      else this.streams.publish(this.streams.readers()[0].state.next.key, Number(amount));
+      return String((await this.streams.flush(true)) - this.streams.now());
+    }
+    if (step === 'eligible') return String(this.streams.readers().length);
+    if (step === 'looking') {
+      const { key } = this.streams.readers()[0].state.next;
+      return JSON.stringify(this.looking(key, Date.now()).sort());
+    }
+    if (step === 'members') return String(await team.seedMembers());
+    if (step === 'member state') return JSON.stringify({ ...await team.memberState(), ...this.info('harbour') });
+    if (step === 'rollback member') await team.failNextAction();
+    if (step === 'member bucket') return JSON.stringify(await team.memberBucket(true));
+    if (step === 'member debt') return JSON.stringify(await team.memberBucket(false));
+    if (step === 'session bucket') return JSON.stringify(this.allowances(true));
+    if (step === 'session debt') return JSON.stringify(this.allowances(false));
+    if (step === 'reset requests') this.expireRequests();
+    if (step === 'member repair') return String(await this.runRepair());
+    if (step === 'member invite') await team.memberInvite(1);
+    if (step === 'lose member') await team.loseDirectory();
+    if (step === 'fail member copy') this.failCopy(() => this.info('harbour').memberships);
+    if (step === 'pending member handle') {
+      this.ctx.storage.sql.exec("UPDATE accounts SET handle = 'ben-new' WHERE id = 12");
+      this.ctx.storage.sql.exec("UPDATE workspaces SET dirty = 1 WHERE address = 'harbour'");
+    }
+    if (step.startsWith('fault:')) this.fault = step.slice(6);
+    if (step === 'defer members') {
+      const read = this.streams.read.bind(this.streams);
+      const wake = this.streams.wakeAt.bind(this.streams);
+      this.streams.read = async subs => subs.map(() => null);
+      this.streams.wakeAt = (when, plan) => wake(plan ? when : Math.max(when, Date.now() + 15_000), plan);
+      this.resumeMembers = () => {
+        this.streams.read = read;
+        this.streams.wakeAt = wake;
+        return this.streams.flush(true);
+      };
+    }
+    if (step === 'resume members') await this.resumeMembers();
+    if (/^interrupt (before )?(departure|revoke)$/.test(step)) {
+      // Leave both the durable marker and the attachments exactly as at dispatch.
+      this.finishDeparture = () => { this.departure = undefined; };
+      this.streams.flush = async () => {};
+      const op = step.endsWith('revoke') ? 'Commit' : 'Directory';
+      this.fault = `${step.includes('before') ? 'before' : 'after'} ${op}`;
+    }
+    if (step === 'interrupted') return String(Boolean(this.ctx.storage.kv.get('departure')));
+    if (step === 'close member') {
+      const reader = this.streams.readers().find(reader => reader.state.next.user === 2);
+      reader.socket.close(1000, 'leaving');
+      await this.streams.leave(reader.socket);
+    }
+    if (step === 'give writer') return String(await team.writer(true));
+    if (step === 'member writer') return String(await team.writer(true, 2));
+    if (step === 'age writer') await team.ageWriter();
+    if (step === 'lose revoke') await team.loseCommit();
+    if (step === 'stop revoke') this.fault = 'before Commit';
+    if (step === 'stop both') this.fault = step;
+    if (step === 'reset fault') this.fault = null;
+    if (step === 'end writer') {
+      await team.writer(false);
+      this.streams.changed.add('1');
+      await this.streams.flush();
+    }
+    if (step === 'extra session' || step === 'idle session') {
+      const now = Date.now() - (step === 'idle session' ? 89 * day : 0);
+      this.extra = this.ctx.storage.sql.exec(`INSERT INTO sessions
+        (account_id, hash, created_at, verified_at, last_used_at) VALUES (11, ?, ?, ?, ?) RETURNING id`,
+        await hash('not-a-real-session-extra'), now, now, now).one().id;
+    }
+    if (step === 'end extra') {
+      if (!this.db.end_test_session(BigInt(this.extra), 11n)) throw new Error('No logout');
+      await this.streams.flush();
+    }
+    if (step === 'bot') await team.presenceBot();
+    if (step === 'grace') {
+      const readers = this.streams.readers();
+      const { key } = readers[0].state.next;
+      const spare = readers.flatMap(({ state }) => JSON.parse(state.spare ?? '[]'));
+      const left = spare.find(word => word[0] === 2)[4];
+      return JSON.stringify([9999, 10000].map(elapsed =>
+        this.streams.presence.snapshot(readers, null, left + elapsed, false).active(key)));
+    }
+    if (step === 'age presence') {
+      for (const room of this.streams.presence.rooms.values()) {
+        for (const word of room.values()) word.at -= 600_000;
+      }
+      await this.streams.flush(true);
+    }
+    if (step === 'defer typing') {
+      await team.addToPlans(2);
+      const read = this.streams.read.bind(this.streams);
+      this.streams.read = async (...args) => {
+        this.streams.read = read;
+        const pages = await read(...args);
+        this.deferred = pages.length;
+        await team.removeFromPlans();
+        return pages.map(() => null); // the batch budget ran out before these two
+      };
+    }
+    if (step === 'resume typing') {
+      await this.streams.flush(true);
+      await team.addToPlans(1);
+      return String(this.deferred);
+    }
+    if (step === 'history') {
+      await team.history();
+      // Hold just the immediate continuation until the test has evicted this instance.
+      const wake = this.streams.wakeAt.bind(this.streams);
+      this.streams.wakeAt = (when, plan) => wake(plan ? when : Math.max(when, Date.now() + 15_000), plan);
+    }
+    if (step === 'interrupt') {
+      await team.removeFromPlans();
+      await this.ctx.storage.put('repairAt', null);
+      const clock = () => this.ctx.storage.sql.exec('SELECT seen FROM cleanup_clock').toArray()[0]?.seen;
+      const before = clock();
+      const read = this.streams.read;
+      let interrupted = false;
+      this.streams.read = () => { interrupted = true; throw new Error('Interrupted flush'); };
+      try { await this.alarm(); } catch { /* the next instance must recover */ }
+      finally { this.streams.read = read; }
+      const wake = await this.ctx.storage.getAlarm();
+      if (!interrupted || !wake || wake > Date.now() + 5000 || before !== clock()) throw new Error('Lost alarm');
+    }
+    if (step === 'pending restore') {
+      this.ctx.storage.sql.exec("UPDATE workspaces SET dirty = 1, opening = (address = 'boats')");
+    }
+    if (step === 'partial repair') {
+      const { storage } = this.ctx;
+      await storage.put('repairAt', 0);
+      // Advance the clock shared by the JS deadline and Wasm only after real replies.
+      // Bikes fails after 1800 ms. Boats needs 400 ms and can finish on a fresh turn.
+      const cursor = () => storage.sql.exec('SELECT after_id FROM cleanup_clock').one().after_id;
+      const clock = Date.now, handoff = this.handoff, attempts = [];
+      let now = clock();
+      Date.now = () => now;
+      this.handoff = async (id, message, deadline, order) => {
+        if (cursor() !== Number(id)) throw new Error('Missing crash rotation before dispatch');
+        const result = await handoff(id, message, deadline, order);
+        if (JSON.parse(message)[1].Advance) {
+          attempts.push(id);
+          if (id === '2') { now += 1800; throw new Error('Lost reply'); }
+          if (id === '3') now += 400;
+        }
+        return result;
+      };
+      try { await this.alarm(); } finally { this.handoff = handoff; Date.now = clock; }
+      if (!(await storage.get('repairAt') > now)) throw new Error('No retry delay');
+      return JSON.stringify([attempts, cursor(), this.info('bikes').dirty, this.info('boats').dirty]);
+    }
+    if (step.startsWith('delay reply:')) this.ctx.storage.kv.put('delay-reply', step.split(':')[1]);
+    if (step === 'release reply') {
+      if (!this.delayed || this.overran) throw new Error('Unbounded handoff');
+      const before = this.streams.changed.size;
+      this.delayed.resolve();
+      await new Promise(resolve => setTimeout(resolve, 0));
+      if (this.streams.changed.size !== before || this.streams.publications.size || this.streams.said || this.streams.typing) {
+        throw new Error('Late reply changed Server');
+      }
+    }
+    if (step === 'delay repair') {
+      const { storage } = this.ctx;
+      storage.sql.exec("UPDATE workspaces SET dirty = 1 WHERE address IN ('bikes', 'boats')");
+      const [reader] = this.streams.readers();
+      reader.socket.serializeAttachment({ ...reader.state, due: 0 });
+      const earlier = Date.now() + 4000;
+      await storage.put('liveAt', earlier);
+      await storage.setAlarm(earlier);
+      await storage.put('repairAt', 0);
+      // Hold the real reply after commit. Release only after the gate has returned.
+      const handoff = this.handoff, calls = [];
+      let release, timer, overran = false;
+      this.handoff = async (id, message, deadline, order) => {
+        const result = await handoff(id, message, deadline, order);
+        if (id === '1') return result;
+        if (await storage.getAlarm() !== earlier) throw new Error('Prearm displaced an earlier alarm');
+        calls.push(id);
+        if (release) return result;
+        return new Promise(resolve => {
+          release = () => resolve(result);
+          timer = setTimeout(() => { overran = true; release(); }, 8000);
+        });
+      };
+      try {
+        await this.alarm();
+        if (overran || !release || reader.socket.deserializeAttachment().due <= Date.now()) {
+          throw new Error('Healthy reader waited for repair');
+        }
+        if (await storage.getAlarm() !== earlier || !(await storage.get('repairAt') > Date.now())) {
+          throw new Error('Lost alarm or retry');
+        }
+      } finally {
+        this.handoff = handoff;
+        clearTimeout(timer);
+        release?.();
+      }
+      await new Promise(resolve => setTimeout(resolve, 0));
+      if (this.streams.changed.size || this.streams.publications.size) throw new Error('Late handoff');
+      const cursor = storage.sql.exec('SELECT after_id FROM cleanup_clock').one().after_id;
+      return JSON.stringify([calls, cursor, this.info('bikes').dirty, this.info('boats').dirty]);
+    }
+    if (step === 'retry repair') {
+      await this.ctx.storage.put('repairAt', 0);
+      await this.alarm();
+      return JSON.stringify([this.info('bikes').dirty, this.info('boats').dirty, await this.ctx.storage.get('repairAt')]);
+    }
+    if (step === 'repair failure') {
+      const { storage } = this.ctx;
+      storage.sql.exec("UPDATE workspaces SET dirty = 1 WHERE address = 'broken'");
+      const live = () => this.ctx.getWebSockets().filter(socket => socket.readyState === WebSocket.OPEN);
+      // Make the oldest waiter a reader from before a delete and restore.
+      for (const [i, socket] of live().entries()) {
+        const state = socket.deserializeAttachment();
+        if (i === 0) state.next.key.generation--;
+        socket.serializeAttachment({ ...state, pending: i, due: 0 });
+      }
+      let failed = 0;
+      const send = this.send;
+      this.send = async (id, message, deadline) => {
+        if (id === '2') { failed++; throw new Error('Second object unavailable'); }
+        return send(id, message, deadline);
+      };
+      try {
+        for (let i = 0; i < 2; i++) {
+          await storage.put('repairAt', 0);
+          await this.alarm();
+          if (!(await storage.get('repairAt') > Date.now())) throw new Error('No retry delay');
+        }
+      } finally { this.send = send; }
+      const generation = this.info('harbour').generation;
+      const remaining = live();
+      for (const socket of remaining) {
+        const state = socket.deserializeAttachment();
+        if (state.next.key.generation !== generation || state.due <= Date.now()) throw new Error('Stale reader');
+      }
+      return `${failed}:${remaining.length}`;
+    }
+    if (step === 'rotate') {
+      this.ctx.storage.sql.exec('UPDATE sessions SET hash = ? WHERE account_id = 11', await hash('not-a-real-rotation'));
+      const { id } = this.ctx.storage.sql.exec('SELECT id FROM sessions WHERE account_id = 12').one();
+      if (!this.db.end_test_session(BigInt(id), 12n)) throw new Error('No logout');
+      await team.revokeToken();
+      await this.streams.flush();
+      return String(this.ctx.getWebSockets().filter(socket => socket.readyState === WebSocket.OPEN).length);
+    }
+    if (step === 'buffer') return typeof this.ctx.getWebSockets()[0].bufferedAmount;
+    if (step === 'inspect') {
+      const states = this.ctx.getWebSockets().map(socket => socket.deserializeAttachment());
+      if (/not-a-real|"hash"|"cookie"|"Bearer"/.test(JSON.stringify(states))) throw new Error('Stored a credential');
+      return String(states.filter(state => state?.ready).length);
+    }
+    return this.instance;
+  }
+  // Advance only the test Server, for one request at a time.
+  at(now) { this.now = now; }
+  async request(message, body) {
+    if (!this.now) return super.request(message, body);
+    const original = Date.now;
+    Date.now = () => this.now;
+    try { return await super.request(message, body); }
+    finally { Date.now = original; }
+  }
+  keepHandle(handle, until) {
+    this.ctx.storage.sql.exec('INSERT INTO old_handles (handle, account_id, until) VALUES (?, 13, ?)', handle, until);
+  }
+  async temporarySession() {
+    const now = Date.now();
+    this.ctx.storage.sql.exec('INSERT INTO sessions (account_id, hash, created_at, verified_at, last_used_at) VALUES (11, ?, ?, ?, ?)',
+      await hash('not-a-real-session-temporary'), now, now, now);
+  }
+  async renewTemporary() {
+    this.ctx.storage.sql.exec('UPDATE sessions SET hash = ? WHERE hash = ?',
+      await hash('not-a-real-session-renewed'), await hash('not-a-real-session-temporary'));
+  }
+  async closeTemporary() {
+    this.ctx.storage.sql.exec('DELETE FROM sessions WHERE hash = ?', await hash('not-a-real-session-renewed'));
   }
   async seed() {
     const sql = this.ctx.storage.sql;
@@ -56,10 +537,6 @@ export class CheckServer extends Server {
     this.ctx.storage.sql.exec(`INSERT INTO tokens (account_id, hash, name, may, manage_until, created_at)
       VALUES (11, ?, 'manage', 'manage', ?, ?)`, await hash('moot_server_not-a-real-manage'), now + day, now);
   }
-  async arm() {
-    if (this.fault === 'repair alarm') throw Error('private storage failure');
-    await super.arm();
-  }
   // The trusted network group and clock are fixture inputs, never HTTP headers.
   peer = '2001:db8::1';
   setPeer(address) { this.peer = address; }
@@ -72,18 +549,30 @@ export class CheckServer extends Server {
         const { key, looking } = await this.pushes.before(address);
         return JSON.stringify([key, looking]);
       };
-      return this.db.incoming(head, bytes, this.send, before);
+      try { return await this.db.incoming(head, bytes, this.sequence(), before); }
+      finally { await this.streams.flush(); }
     });
   }
   addresses() {
     return JSON.stringify(this.ctx.storage.sql.exec('SELECT kind, hex(address) AS digest, full_at, charged_at FROM address_buckets ORDER BY address').toArray());
   }
-  mcp(head, bytes, number) {
+  async mcp(head, bytes, number) {
     if (this.fault === 'Server RPC') throw Error('private Server failure');
-    return turn(this.ctx, async () => {
-      try { return await this.db.mcp(this.env.MOOT_URL, head, bytes, number, this.send, () => this.arm()); }
-      finally { this.pushes.cancelStale(); }
-    });
+    let completed, pending, failed = false;
+    try {
+      const answer = await this.dispatch(null, undefined, async send => {
+        const arm = async () => {
+          try { await this.arm(); } catch (error) { failed = true; throw error; }
+        };
+        const reply = await this.db.mcp(this.env.MOOT_URL, head, bytes, number, send, arm);
+        if (typeof reply === 'string') { completed = reply; return; }
+        const [message, tool] = reply;
+        pending = tool;
+        return message;
+      });
+      if (failed) throw Error('Alarm unavailable');
+      return completed ?? pending.finish(answer);
+    } catch (error) { pending?.free(); throw error; }
   }
   usedToken(name) { return this.ctx.storage.sql.exec('SELECT last_used_at FROM tokens WHERE name = ?', name).one().last_used_at; }
   // No HTTP entry. This one private binding cannot ask for or approve a question.
@@ -100,21 +589,22 @@ export class CheckServer extends Server {
         if (this.fault === 'deactivate') await this.env.WORKSPACES.getByName('1').deactivate();
         if (this.fault === 'move opt-out') await this.env.WORKSPACES.getByName('1').changePush('move opt-out');
       };
-      const reply = await this.db.refresh(JSON.stringify(message), this.send, arm);
+      const reply = await this.db.refresh(JSON.stringify(message), this.sequence(), arm);
       if (pending !== undefined) {
         const expiry = this.db.push_expiry.bind(this.db);
         if (this.fault === 'replan refresh') this.db.push_expiry = () => { throw Error('Interrupted'); };
         try { await this.pushes.finishExpiry(pending); } finally { this.db.push_expiry = expiry; }
       }
-      return JSON.parse(reply);
+      const [status, body] = JSON.parse(reply);
+      return [status, JSON.parse(body)];
     });
   }
   setClock(now) {
-    this.now = now;
-    this.pushNow = () => this.now;
+    this.pushTime = now;
+    this.pushNow = () => this.pushTime;
   }
   async interruptExpiry(now) {
-    this.now = now;
+    this.pushTime = now;
     const schedule = this.pushes.schedule;
     this.pushes.schedule = async () => { throw Error('Interrupted after cleanup'); };
     try { await this.alarm(); return false; } catch { return true; } finally { this.pushes.schedule = schedule; }
@@ -175,16 +665,17 @@ export class CheckServer extends Server {
     };
     this.db.free();
     this.db = open({ transactionSync: work => storage.transactionSync(work), sql: { exec } }, 'server');
+    this.streams.db = this.streams.presence.db = this.db;
     this.read = 0;
   }
   expiryReads() { return this.read; }
-  enablePush(now) {
-    this.now = now;
-    this.pushNow = () => this.now ?? Date.now();
+  enablePush(now, live = false) {
+    this.pushTime = now;
+    this.pushNow = () => this.pushTime ?? Date.now();
     this.words = new Map();
     this.takes = 0;
     this.targets = [];
-    this.looking = (key, at, only) => {
+    if (!live) this.looking = (key, at, only) => {
       if (only != null) this.targets.push(only);
       const words = only == null ? [...this.words.values()] : [this.words.get(`${key.id}:${only}`)];
       return words.filter(word => word?.id === key.id && word.generation === key.generation && word.stamp === key.stamp &&
@@ -197,7 +688,7 @@ export class CheckServer extends Server {
         ttl: request.headers.get('ttl'), encrypted: bytes.length > 100 && !new TextDecoder().decode(bytes).includes('synthetic') });
       if (this.answer === 'hold') {
         return new Promise(resolve => {
-          this.release.push(resolve);
+          this.pushRelease.push(resolve);
           request.signal.addEventListener('abort', () => { this.aborted = true; resolve(undefined); });
         });
       }
@@ -205,7 +696,7 @@ export class CheckServer extends Server {
       if (this.answer === 'timeout') return null;
       return this.answer ?? 204;
     };
-    this.release = [];
+    this.pushRelease = [];
     if (now != null) this.trackPushes = attempts => Promise.all(attempts);
   }
   sayPush(address, user, at) {
@@ -224,27 +715,68 @@ export class CheckServer extends Server {
   }
   // Stop after reserving the batch. No Take or transport starts before the simulated eviction.
   async reservePush(now) {
-    this.now = now;
-    await this.ctx.blockConcurrencyWhile(() => this.pushes.plan());
+    this.pushTime = now;
+    await this.repair(false);
   }
   async pushRun(now, answer) {
-    this.now = now;
+    this.pushTime = now;
     this.answer = answer;
-    await this.alarm();
+    await super.alarm();
   }
-  resumePush(answer, count = this.release.length, offset = 0) {
-    for (const resolve of this.release.splice(offset, count)) resolve(answer);
+  resumePush(answer, count = this.pushRelease.length, offset = 0) {
+    for (const resolve of this.pushRelease.splice(offset, count)) resolve(answer);
   }
   async pushState() {
     return JSON.stringify({ sent: this.sent, takes: this.takes, targets: this.targets,
       running: this.pushes.running.size, due: Number(this.db.push_wake() ?? 0n),
       alarm: await this.ctx.storage.getAlarm(), aborted: !!this.aborted });
   }
+  // A workspace stub held by the Node test prevents workerd from evicting it. Use one per turn.
+  async seedReplay() { await this.env.WORKSPACES.getByName('1').seedReplay(); }
+  async changeReplayAccess() { await this.env.WORKSPACES.getByName('1').changeReplayAccess(); }
+  async trimEvents() { await this.env.WORKSPACES.getByName('1').trimEvents(); }
+  async revokeToken() { await this.env.WORKSPACES.getByName('1').revokeToken(); }
   faultAt(fault) { this.fault = fault; }
+  held = [];
+  stallBodies(count) { this.holdBodies = count; }
+  stallGets(count) { this.holdGets = count; }
+  hold() {
+    this.fault = null;
+    const gate = Promise.withResolvers();
+    this.held.push(gate);
+    return gate.promise;
+  }
+  isHeld() { return this.held.length; }
+  release(fail = false) {
+    for (const gate of this.held.splice(0)) {
+      if (fail) gate.reject(new Error('interrupted'));
+      else gate.resolve();
+    }
+  }
+  order(value) {
+    if (value !== undefined) this.ctx.storage.kv.put('handoffOrder', value);
+    return this.ctx.storage.kv.get('handoffOrder') ?? 0;
+  }
+  async releaseDeferred() {
+    const { kv } = this.ctx.storage;
+    const args = kv.get('deferred');
+    if (!args) throw new Error('No deferred handoff');
+    kv.delete('deferred');
+    return this.handoff(...args).then(() => true, () => false);
+  }
+  releaseJoin() {
+    this.release();
+    return this.join;
+  }
+  holdBuffers(size) { return withUploadBuffers(size, () => this.hold()); }
+  async fits(size) {
+    try { return await withUploadBuffers(size, () => true); } catch { return false; }
+  }
   lastLookup() { return this.lookup; }
+  lastRepair() { return this.repairLookup; }
   info(address) {
     const sql = this.ctx.storage.sql;
-    const [row] = sql.exec(`SELECT id, ready, dirty, purging, incarnation, generation,
+    const [row] = sql.exec(`SELECT id, ready, dirty, purging, files_gone, incarnation, generation,
       (SELECT count(*) FROM actions WHERE op = 'workspace.create' AND target_id = w.id) AS actions,
       (SELECT count(*) FROM memberships WHERE workspace_id = w.id) AS memberships
       FROM workspaces w WHERE address = ?`, address).toArray();
@@ -268,15 +800,63 @@ export class CheckServer extends Server {
   }
   checking() { return !!this.releaseCheck; }
   resumeCheck() { this.releaseCheck(); this.releaseCheck = undefined; }
+  pendingHandle() {
+    const { sql } = this.ctx.storage;
+    sql.exec("UPDATE accounts SET handle = 'cal-new' WHERE id = 13");
+    sql.exec("INSERT INTO old_handles VALUES ('cal', 13, ?), ('retained', 12, ?)", Date.now() + day, Date.now() + day);
+    sql.exec("UPDATE workspaces SET dirty = 1 WHERE address = 'bikes'");
+  }
+  arms = 0;
+  armAttempts() { return this.arms; }
+  async arm() {
+    if (this.fault === 'repair alarm') throw Error('private storage failure');
+    if (this.fault === 'repair arm') {
+      this.arms++;
+      throw new Error('Alarm unavailable');
+    }
+    await super.arm();
+    if (this.fault === 'expire on arm') {
+      this.ctx.storage.sql.exec('UPDATE sessions SET last_used_at = ? WHERE id = ?', Date.now() - 90 * day, this.extra);
+    }
+  }
+  async disarm() {
+    await this.ctx.storage.put('repairAt', null);
+    await this.ctx.storage.deleteAlarm();
+  }
+  failNameCopy() {
+    this.failCopy(() => this.ctx.storage.sql.exec("SELECT name FROM workspaces WHERE address = 'bikes'").one().name);
+  }
+  failCopy(read) {
+    const { storage } = this.ctx;
+    const current = this.db;
+    const before = read();
+    this.db = open({
+      sql: storage.sql,
+      transactionSync: work => storage.transactionSync(() => {
+        const result = work();
+        if (read() !== before) {
+          this.db = current;
+          throw new Error('Interrupted directory copy');
+        }
+        return result;
+      }),
+    }, 'server');
+  }
+  async lateOpen(address) {
+    const { id, incarnation: stamp, generation } = this.info(address);
+    const key = { id, address, stamp, generation: generation + 1 };
+    const message = JSON.stringify([key, { Advance: { closed: false } }]);
+    const result = await this.ctx.blockConcurrencyWhile(() => this.sequence()(String(id), message));
+    return Object.hasOwn(JSON.parse(result), 'Ok');
+  }
   async remove(address) {
     return this.ctx.blockConcurrencyWhile(async () => {
-      await this.arm();
       const site = this.env.MOOT_URL;
       const message = { site, origin: site, op: 'workspace.delete', cookie: '__Host-moot_session=not-a-real-session-ana',
         content_type: 'application/json', body: JSON.stringify({ address }) };
-      const reply = await this.db.approved_delete(JSON.stringify(message), this.send);
+      const [status, body] = JSON.parse(await this.db.approved_delete(JSON.stringify(message), this.sequence(), () => this.arm()));
       this.pushes.cancelStale();
-      return JSON.parse(reply);
+      return [status, JSON.parse(body)];
     });
   }
   age(address, days, jumped) {
@@ -285,20 +865,65 @@ export class CheckServer extends Server {
     sql.exec('UPDATE cleanup_clock SET soonest = ?, seen = ?', now - day, jumped ? now - 2 * day : now);
   }
   async runRepair() {
-    return this.ctx.blockConcurrencyWhile(async () => {
-      try { await this.db.repair(this.send); return true; } catch { return false; }
-    });
+    try {
+      const { failed, purges } = await this.repair();
+      return (await Promise.all(purges)).every(Boolean) && !failed;
+    } catch { return false; }
   }
-  async armNow() { this.ctx.storage.kv.put('repair-alarm', 0); await this.ctx.storage.setAlarm(Date.now()); }
+  allowances(prime) {
+    const sql = this.ctx.storage.sql;
+    const { id } = sql.exec('SELECT id FROM sessions WHERE account_id = 11').one();
+    if (prime) {
+      const now = Date.now();
+      for (const [kind, debt] of [['session', 5000], ['session_destroys', 290000]]) {
+        sql.exec('INSERT OR REPLACE INTO rate_buckets (kind, owner, full_at, charged_at) VALUES (?, ?, ?, ?)',
+          kind, id, now + debt, now);
+      }
+    }
+    return Object.fromEntries(sql.exec('SELECT kind, full_at FROM rate_buckets WHERE owner = ?', id).raw());
+  }
+  expireRequests() { this.ctx.storage.sql.exec('UPDATE rate_buckets SET full_at = 1, charged_at = 0'); }
+  changeGeneration(address, step) {
+    this.ctx.storage.sql.exec('UPDATE workspaces SET generation = generation + ? WHERE address = ?', step, address);
+  }
+  // Manual repair steps keep the production planner and durable alarms, but only the
+  // dedicated alarm checks deliver a turn. Default back to manual even across a restart.
+  async alarm() {
+    if (this.env.MANUAL_REPAIR && !this.ctx.storage.kv.get('deliver-repair')) return;
+    this.ctx.storage.kv.delete('deliver-repair');
+    await super.alarm();
+  }
+  async legacyAlarm() {
+    const { storage } = this.ctx;
+    await storage.delete('repairAt');
+    const earlier = Date.now() + 10_000;
+    await storage.setAlarm(earlier);
+    await this.arm();
+    const kept = await storage.getAlarm() === earlier && await storage.get('repairAt') === earlier;
+    const clock = Date.now;
+    Date.now = () => earlier;
+    try { await super.alarm(); } finally { Date.now = clock; }
+    const repaired = this.info('harbour').ready === 1;
+    await storage.delete('repairAt');
+    await storage.deleteAlarm();
+    await this.streams.wakeAt(earlier);
+    await this.arm();
+    return [kept, repaired, await storage.getAlarm() === earlier && await storage.get('repairAt') > earlier];
+  }
+  async armNow() {
+    await this.ctx.storage.put('repairAt', 0);
+    this.ctx.storage.kv.put('deliver-repair', true);
+    await this.ctx.storage.setAlarm(Date.now());
+  }
+  async armAt(at) { await this.ctx.storage.setAlarm(at); }
+  async alarmTime() { return this.ctx.storage.getAlarm(); }
   async armed() { return await this.ctx.storage.getAlarm() !== null; }
   forget(id) { this.ctx.storage.sql.exec('DELETE FROM sessions WHERE account_id = ?', id); }
 }
 
 export class CheckWorkspace extends Workspace {
-  receive(message) {
-    const [, command] = JSON.parse(message);
-    if (command.Call?.op === 'webhook.delete') this.webhookInput = command.Call.body;
-    return super.receive(message);
+  async hookCommand(message) {
+    return (await this.receive(message, Date.now() + 2000, this.order() + 1)).reply;
   }
   lastWebhookInput() { return this.webhookInput; }
   usedToken(name) { return this.ctx.storage.sql.exec('SELECT last_used_at FROM tokens WHERE name = ?', name).one().last_used_at; }
@@ -309,12 +934,11 @@ export class CheckWorkspace extends Workspace {
   }
   // Only this local subclass can post. The receiver never opens a connection.
   posts = [];
-  webhookNow = () => this.now ?? Date.now();
   sendWebhook = async (post, signal) => {
     this.posts.push(post);
     if (this.answer === 'hold all' || (this.answer === 'hold' && this.posts.length === 1)) {
       signal.addEventListener('abort', () => { this.aborted = true; });
-      return this.held ??= new Promise(resolve => { this.release = resolve; });
+      return this.held ??= new Promise(resolve => { this.releaseHook = resolve; });
     }
     if (this.answer === 'throw') throw Error('private receiver details');
     return typeof this.answer === 'number' ? this.answer : 204;
@@ -408,7 +1032,7 @@ export class CheckWorkspace extends Workspace {
       }
       case 'old key': {
         const key = { id: at, address: `team-${at}`, generation: 0, stamp: 'test' };
-        try { this.db.expire_events(JSON.stringify(key), BigInt(this.now)); } catch { return false; }
+        try { this.db.expire_events(JSON.stringify(key), BigInt(this.testTime)); } catch { return false; }
         return true;
       }
       case 'reset': {
@@ -458,14 +1082,16 @@ export class CheckWorkspace extends Workspace {
     const storage = this.ctx.storage;
     await storage.deleteAlarm();
     storage.kv.delete('webhooks');
+    storage.kv.delete('deadlines');
     storage.transactionSync(() => {
       storage.sql.exec('UPDATE events SET at = ?', at);
-      storage.sql.exec(`DROP TABLE rate_buckets;
+      storage.sql.exec(`
         DROP TRIGGER push_insert; DROP TRIGGER push_change; DROP TRIGGER push_remove; DROP TRIGGER push_cancel;
         DROP TABLE push_queue; DROP TABLE push_browsers; DROP TRIGGER webhook_retry_reset;
         ALTER TABLE webhooks DROP COLUMN retry_seq; ALTER TABLE webhooks DROP COLUMN retry_stage;
-        UPDATE moot_schema SET version = version - 5;`);
+        UPDATE moot_schema SET version = version - 2;`);
     });
+    await storage.sync();
   }
   oldSubscriptions(size) {
     this.ctx.storage.sql.exec(`INSERT INTO users (id,kind,account,handle,name,created_at) VALUES (2,'human',zeroblob(16),'reader','Reader',1)`);
@@ -514,7 +1140,7 @@ export class CheckWorkspace extends Workspace {
 
   // Use an initialized Workspace with an owner, a member and the owner's private channel.
   async seedWebhookOperations(now) {
-    this.now = now;
+    this.testTime = now;
     const sql = this.ctx.storage.sql;
     const at = Date.now();
     for (const name of ['temporary', 'manage', 'unused']) {
@@ -597,7 +1223,7 @@ export class CheckWorkspace extends Workspace {
     return JSON.stringify({ actions, events, bot, channels });
   }
   async runHooks(now, answer, interrupt) {
-    this.now = now;
+    this.testTime = now;
     this.answer = answer;
     this.held = undefined;
     this.posts = [];
@@ -625,7 +1251,7 @@ export class CheckWorkspace extends Workspace {
       FROM webhooks WHERE kind = 'outgoing' ORDER BY id`).toArray();
     const { expiry } = storage.sql.exec(`SELECT (SELECT at FROM events WHERE seq < (SELECT max(seq) FROM events)
       ORDER BY seq LIMIT 1) + ? AS expiry`, 30 * day).one();
-    return { hooks, expiry, alarm: await storage.getAlarm(), hints: storage.kv.get('webhooks'),
+    return { hooks, expiry, alarm: await storage.getAlarm(), hints: storage.kv.get('webhooks'), deadlines: storage.kv.get('deadlines'),
       posted: this.posts.length, aborted: this.aborted };
   }
   changeHook(change) {
@@ -658,33 +1284,456 @@ export class CheckWorkspace extends Workspace {
     }
   }
   alarmFault(change) {
-    const storage = this.ctx.storage;
-    if (!this.setAlarm) this.setAlarm = storage.setAlarm.bind(storage);
     this.alarmWrites = 0;
-    if (!change) {
-      storage.setAlarm = this.setAlarm;
-      return;
-    }
-    storage.setAlarm = async at => {
-      this.alarmWrites++;
-      if (change === 'fail') throw Error('private alarm failure');
-      await this.setAlarm(at);
-      if (change === 'stale hook') this.generation(100);
-      if (change === 'end hook') this.changeIncoming('deactivate');
-      if (change === 'end invite') storage.sql.exec('UPDATE invites SET expires_at = 1');
-      if (change === 'expire') this.changeHook('expire token');
-      if (change === 'unused') storage.sql.exec("UPDATE tokens SET created_at = 1 WHERE name = 'unused'");
-    };
+    this.alarmChange = change;
   }
   renewInvite() { this.ctx.storage.sql.exec('UPDATE invites SET expires_at = ?', Date.now() + day); }
   alarmWriteCount() { return this.alarmWrites; }
   heldHooks() { return Array.from(this.sending, ([id, controller]) => [id, controller.signal.aborted]); }
   holdFirst() { this.answer = 'hold'; }
-  setNow(now) { this.now = now; }
+  setNow(now) { this.testTime = now; }
   repeatAlarm() { return this.alarm(); }
-  resumeHook(now, answer) { this.now = now; this.release(answer); }
+  resumeHook(now, answer) { this.testTime = now; this.releaseHook(answer); }
   armHooks(at) { return this.ctx.storage.setAlarm(at ?? Date.now()); }
 
+  async expirySeed(at) {
+    const { sql } = this.ctx.storage;
+    await this.seed();
+    const end = at - 30 * day, used = at - 90 * day;
+    sql.exec('UPDATE invites SET expires_at = ?', end);
+    sql.exec(`INSERT INTO invites (hash, created_by, created_at, expires_at, uses, revoked_at) VALUES
+      (x'01', 1, 0, ?, 0, ?), (x'02', 1, 0, ?, 1, NULL), (x'03', 1, 0, ?, 0, ?)`,
+      at, end, end + 1, at, end + 1);
+    sql.exec('UPDATE tokens SET created_at = ?', used);
+    sql.exec(`INSERT INTO tokens (user_id, name, hash, may, created_by, created_at, last_used_at) VALUES
+      (1, 'used', x'01', 'read', 1, 0, ?), (1, 'recent', x'02', 'read', 1, 0, ?)`, used, used + 1);
+    sql.exec("INSERT INTO users (kind, handle, name, created_at) VALUES ('bot', 'helper', 'Helper', 0)");
+    sql.exec(`INSERT INTO tokens (user_id, hash, name, may, created_by, created_at)
+      WITH RECURSIVE n(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM n WHERE i<3000)
+      SELECT 2, CAST('bot-' || i AS BLOB), 'bot', 'write', 1, 0 FROM n`);
+    return sql.exec('SELECT count(*) AS n FROM tokens WHERE human = 1').one().n;
+  }
+  expiryBacklog(at, count = 130) {
+    const { sql } = this.ctx.storage;
+    sql.exec(`INSERT INTO tokens (user_id, hash, name, may, created_by, created_at)
+      WITH RECURSIVE n(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM n WHERE i<?)
+      SELECT 1, CAST('person-' || i AS BLOB), 'old', 'read', 1, ? FROM n`, count, at - 90 * day);
+    sql.exec(`INSERT INTO invites (hash, created_by, created_at, expires_at)
+      WITH RECURSIVE n(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM n WHERE i<?)
+      SELECT CAST('link-' || i AS BLOB), 1, 0, ? FROM n`, count, at - 30 * day);
+  }
+  async expiryState() {
+    const { sql } = this.ctx.storage;
+    return { ...sql.exec(`SELECT (SELECT count(*) FROM invites) AS links,
+      (SELECT count(*) FROM tokens WHERE user_id = 1) AS people,
+      (SELECT count(*) FROM tokens WHERE user_id = 2) AS bots,
+      (SELECT count(*) FROM tokens WHERE user_id = 2 AND human = 1) AS damaged`).one(),
+      alarm: await this.ctx.storage.getAlarm(), reads: this.reads };
+  }
+  measureExpiry() {
+    const storage = this.ctx.storage;
+    this.db?.free();
+    const exec = (...args) => {
+      const cursor = storage.sql.exec(...args);
+      const rows = Array.from(cursor.raw());
+      this.reads += cursor.rowsRead;
+      return { raw: () => rows };
+    };
+    this.db = open({ transactionSync: work => storage.transactionSync(work), sql: { exec } }, 'workspace');
+    this.reads = 0;
+  }
+  failExpiry(fail) {
+    const { sql } = this.ctx.storage;
+    if (fail) {
+      sql.exec('UPDATE tokens SET created_at = 0 WHERE id = 1');
+      sql.exec('UPDATE tokens SET human = 1 WHERE id = 4'); // a damaged hint must not retire a bot
+      sql.exec("CREATE TRIGGER stop_expiry BEFORE DELETE ON tokens BEGIN SELECT RAISE(ABORT, 'interrupted'); END");
+    } else sql.exec('DROP TRIGGER stop_expiry');
+  }
+  async lateExpiry() { await this.alarm(); }
+  failAlarm(fail) {
+    const storage = this.ctx.storage;
+    if (fail) {
+      this.transaction = storage.transaction.bind(storage);
+      this.attempts = 0;
+      storage.transaction = work => this.transaction(tx => {
+        const set = tx.setAlarm.bind(tx);
+        tx.setAlarm = async at => {
+          this.attempts++;
+          if (fail === 'after') await set(at);
+          throw new Error('Alarm unavailable');
+        };
+        return work(tx);
+      });
+    } else storage.transaction = this.transaction;
+    return this.attempts;
+  }
+  expiryOf(id) {
+    return this.ctx.storage.sql.exec('SELECT coalesce(revoked_at, expires_at) AS ended FROM invites WHERE id = ?', id).one().ended + 30 * day;
+  }
+  alarmWrites = 0;
+  constructor(ctx, env) {
+    const bucket = env.FILES;
+    super(ctx, { ...env, FILES: {
+      get: (...args) => bucket.get(...args), list: (...args) => bucket.list(...args),
+      delete: async keys => {
+        if (this.fault === 'hold delete') {
+          this.fault = null;
+          this.waiting = Promise.withResolvers();
+          await this.waiting.promise;
+        }
+        if (this.fault === 'delete') throw new Error('Storage unavailable');
+        await bucket.delete(keys);
+        if (this.fault === 'lost delete') throw new Error('Lost reply');
+      },
+    } });
+    this.now = () => this.testTime ?? Date.now();
+    const storage = ctx.storage;
+    const transaction = storage.transactionSync.bind(storage);
+    const alarmTransaction = storage.transaction.bind(storage);
+    storage.transaction = work => alarmTransaction(tx => {
+      const set = tx.setAlarm.bind(tx);
+      tx.setAlarm = async at => {
+        this.alarmWrites++;
+        if (this.alarmChange === 'fail' || this.fault === 'alarm' || (this.fault === 'replan' && this.alarmWrites > 1)) throw new Error('Alarm unavailable');
+        await set(at);
+        const change = this.alarmChange;
+        if (change === 'stale hook') this.generation(100);
+        if (change === 'end hook') this.changeIncoming('deactivate');
+        if (change === 'end invite') storage.sql.exec('UPDATE invites SET expires_at = 1');
+        if (change === 'expire') this.changeHook('expire token');
+        if (change === 'unused') storage.sql.exec("UPDATE tokens SET created_at = 1 WHERE name = 'unused'");
+        if (this.fault === 'slow alarm') this.admission += 2000;
+      };
+      return work(tx);
+    }).then(result => {
+      if (this.fault === 'late prearm') this.admission += 2000;
+      return result;
+    });
+    storage.transactionSync = work => transaction(() => {
+      const changes = () => storage.sql.exec("SELECT count(*) AS n FROM actions WHERE op = 'user.update'").one().n;
+      const before = this.fault === 'rollback profile' && changes();
+      const result = work();
+      if (this.fault === 'rollback profile' && changes() !== before) throw new Error('Interrupted after profile action');
+      if (this.fault === 'rollback action' && storage.sql.exec("SELECT 1 FROM actions WHERE op IN ('file.delete','message.delete')").toArray().length) {
+        throw new Error('Interrupted after action insert');
+      }
+      return result;
+    });
+  }
+  faultAt(fault) { this.fault = fault; this.alarmWrites = 0; }
+  order() { return this.ctx.storage.kv.get('handoffOrder') ?? 0; }
+  alarmAttempts() { return this.alarmWrites; }
+  async forgetWake() {
+    await this.ctx.storage.deleteAlarm();
+    this.ctx.storage.kv.delete('deadlines');
+  }
+  isHeld() { return !!this.waiting; }
+  release() { this.waiting.resolve(); this.waiting = null; }
+  at(now) { this.testTime = now; }
+  async sweep(now) {
+    this.reads = 0;
+    const prior = this.testTime;
+    this.testTime = now;
+    try { await this.alarm(); } finally { this.testTime = prior; }
+    return this.expiryState();
+  }
+  interruptPlan(command = 'Stage') {
+    // Lose the turn after the SQL commit, before the normal replan can set a wake.
+    const receive = this.db.receive.bind(this.db);
+    this.db.receive = (...args) => {
+      const result = receive(...args);
+      if (JSON.parse(args[0])[1][command]) {
+        this.db.receive = receive;
+        throw new Error('Interrupted after commit');
+      }
+      return result;
+    };
+  }
+  loseDirectory() { this.lose = 'Directory'; }
+  async seedMembers() {
+    const { sql } = this.ctx.storage, now = Date.now();
+    sql.exec("UPDATE users SET role = 'admin' WHERE id = 2");
+    await this.writer(true, 2);
+    await this.presenceBot();
+    sql.exec("UPDATE tokens SET created_by = 2 WHERE user_id = 3");
+    sql.exec(`INSERT INTO tokens (user_id, hash, name, may, created_by, created_at)
+      VALUES (3, ?, 'other', 'write', 1, ?)`, await hash('moot_not-a-real-other-bot'), now);
+    for (const id of [1, 2]) {
+      sql.exec(`INSERT INTO push_subscriptions (user_id, session_id, endpoint, p256dh, auth, created_at)
+        VALUES (?, ?, ?, 'test', 'test', ?)`, id, id, `https://push.example/${id}`, now);
+      await this.memberInvite(id);
+    }
+    return sql.exec(`INSERT INTO tokens (user_id, hash, name, may, manage_until, created_by, created_at)
+      VALUES (1, ?, 'manager', 'manage', ?, 1, ?) RETURNING id`,
+      await hash('moot_not-a-real-manager-token'), now + day, now).one().id;
+  }
+  async memberInvite(id, label) {
+    const now = Date.now();
+    const { sql } = this.ctx.storage;
+    const n = label ?? sql.exec('SELECT count(*) AS n FROM invites').one().n;
+    return sql.exec('INSERT INTO invites (hash, created_by, created_at, expires_at) VALUES (?, ?, ?, ?) RETURNING id',
+      await hash(`not-a-real-member-invite-${n}`), id, now, now + day).one().id;
+  }
+  changeInviteExpiry(id) {
+    // Change the instant without changing the displayed UTC day.
+    this.ctx.storage.sql.exec(`UPDATE invites SET expires_at = expires_at +
+      CASE WHEN expires_at % ? = 0 THEN 1 ELSE -1 END WHERE id = ?`, day, id);
+  }
+  renameMember() { this.ctx.storage.sql.exec("UPDATE users SET name = 'Benjamin' WHERE id = 2"); }
+  memberBucket(prime) {
+    const { id } = this.ctx.storage.sql.exec("SELECT id FROM tokens WHERE name = 'manager'").one();
+    return this.tokenAllowances(id, prime);
+  }
+  memberState() {
+    const { sql } = this.ctx.storage;
+    return {
+      devices: sql.exec('SELECT user_id FROM push_subscriptions ORDER BY user_id').toArray().map(row => row.user_id),
+      epoch: sql.exec('SELECT membership_epoch FROM users WHERE id = 2').one().membership_epoch,
+      grants: sql.exec('SELECT name FROM tokens ORDER BY id').toArray().map(row => row.name),
+      audit: sql.exec(`SELECT by_id, key, token_id, asked_by, op, "on", target_id, owner_id, role FROM actions
+        WHERE op IN ('user.deactivate', 'user.reactivate') ORDER BY seq`).toArray(),
+    };
+  }
+  loseJoin() { this.lose = 'Join'; }
+  loseCommit() { this.lose = 'Commit'; }
+  async writer(give, owner = 1) {
+    const sql = this.ctx.storage.sql;
+    if (give) {
+      return sql.exec(`INSERT INTO tokens (user_id, hash, name, may, created_by, created_at)
+        VALUES (?, ?, 'writer', 'write', ?, ?) RETURNING id`,
+        owner, await hash('moot_not-a-real-presence-token'), owner, Date.now()).one().id;
+    } else sql.exec("DELETE FROM tokens WHERE name = 'writer'");
+  }
+  ageWriter() {
+    this.ctx.storage.sql.exec("UPDATE tokens SET last_used_at = ? WHERE name = 'writer'", Date.now() - 3 * day);
+  }
+  async presenceBot() {
+    const sql = this.ctx.storage.sql, now = Date.now();
+    sql.exec("INSERT INTO users (kind, handle, name, created_at) VALUES ('bot', 'helper', 'Helper', ?)", now);
+    sql.exec(`INSERT INTO tokens (user_id, hash, name, may, created_by, created_at) VALUES (3, ?, 'bot', 'write', 1, ?)`,
+      await hash('moot_not-a-real-bot-token'), now);
+  }
+  history(last = 510) {
+    this.ctx.storage.sql.exec(`INSERT INTO events (seq, at, type, channel_id, payload)
+      WITH RECURSIVE n(i) AS (SELECT 9 UNION ALL SELECT i + 1 FROM n WHERE i < ?)
+      SELECT i, i, 'old.event', CASE WHEN i = 509 THEN 2 ELSE NULL END, '{}' FROM n`, last);
+  }
+  addToPlans(id) {
+    this.ctx.storage.sql.exec('INSERT INTO members (user_id, channel_id, joined_at) VALUES (?, 2, ?)', id, Date.now());
+  }
+  removeFromPlans() { this.ctx.storage.sql.exec('DELETE FROM members WHERE user_id = 1 AND channel_id = 2'); }
+  async wakeAt(at) { await this.ctx.storage.setAlarm(at); }
+  async wake() { return this.ctx.storage.getAlarm(); }
+  membershipWake() { return JSON.parse(this.db.membership_expiry() ?? '[]')[1] ?? null; }
+  eventWake() { return JSON.parse(this.db.event_expiry() ?? '[]')[1] ?? null; }
+  retentionWake() {
+    const at = Math.min(this.membershipWake() ?? Infinity, this.eventWake() ?? Infinity);
+    return at === Infinity ? null : at;
+  }
+  retired(name) {
+    this.ctx.storage.sql.exec("INSERT INTO upload_cleanup(object_key, state, due) VALUES (?, 'retired', 0)", name);
+  }
+  cleanup() {
+    return JSON.stringify(this.ctx.storage.sql.exec(`SELECT (SELECT count(*) FROM files) AS files,
+      (SELECT count(*) FROM loose_uploads) AS loose, (SELECT count(*) FROM upload_objects) AS live,
+      (SELECT count(*) FROM upload_cleanup WHERE state = 'staging') AS staged,
+      (SELECT count(*) FROM upload_cleanup WHERE state != 'staging') AS pending`).one());
+  }
+  // Synthetic sizes only. No unbounded body or actual gigabyte of test data.
+  fillBatch(at) {
+    const sql = this.ctx.storage.sql;
+    for (let i = 0; i < 51; i++) {
+      const name = i.toString(16).padStart(64, '0');
+      sql.exec('INSERT INTO upload_objects VALUES (?, ?)', name, name);
+      sql.exec(`INSERT INTO files (user_id, name, type, size, sha256, created_at)
+        VALUES (1, 'batch', 'text/plain', ?, ?, ?)`, i ? 1 : 999999950, name, at);
+    }
+  }
+  async dueNow() {
+    const now = Date.now();
+    this.ctx.storage.sql.exec('UPDATE files SET created_at = ?', now - day);
+    this.ctx.storage.sql.exec('UPDATE loose_uploads SET created_at = ?', now - day);
+    await this.ctx.storage.setAlarm(now);
+  }
+
+  attachFiles(author, files, text = '', thread = null, channel = 1) {
+    const original = Date.now;
+    if (this.admission) Date.now = () => this.admission;
+    try { return this.db.attach_files(channel, author, text, thread, Uint32Array.from(files)); }
+    finally { Date.now = original; }
+  }
+  notesToSelf() {
+    const sql = this.ctx.storage.sql;
+    const { id } = sql.exec(`INSERT INTO channels (kind, dm_key, created_by, created_at)
+      VALUES ('dm', '2', 2, ?) RETURNING id`, Date.now()).one();
+    sql.exec('INSERT INTO members (user_id, channel_id, joined_at) VALUES (2, ?, ?)', id, Date.now());
+    return id;
+  }
+  reactTo(id) {
+    this.ctx.storage.sql.exec("INSERT INTO reactions VALUES (?, 1, '🙂', ?)", id, Date.now());
+  }
+  messageState(id, word) {
+    return JSON.stringify(this.ctx.storage.sql.exec(`SELECT text, deleted_at, reply_count, last_reply_at,
+      (SELECT count(*) FROM mentions WHERE message_id = ?1) AS mentions,
+      (SELECT count(*) FROM reactions WHERE message_id = ?1) AS reactions,
+      (SELECT count(*) FROM messages_fts WHERE messages_fts MATCH ?2 AND rowid = ?1) AS matches
+      FROM messages WHERE id = ?1`, id, word).one());
+  }
+  #history(user) {
+    const frames = [];
+    let since = 0;
+    for (;;) {
+      const [seq, more, page] = this.db.replay(since, user);
+      frames.push(...page.map(text => JSON.parse(text)));
+      if (!more) break;
+      since = seq;
+    }
+    return frames;
+  }
+  receipts() { return this.ctx.storage.sql.exec('SELECT count(*) AS n FROM bot_renames').one().n; }
+  profileHistory(user) {
+    const frames = this.#history(user).filter(event => ['user.updated', 'notify.updated'].includes(event.type));
+    const actions = this.ctx.storage.sql.exec(`SELECT by_id, key, token_id, target_id, owner_id FROM actions
+      WHERE op = 'user.update' AND "on" = 'user' ORDER BY seq`).toArray();
+    return JSON.stringify({ frames, actions });
+  }
+  deletionHistory(what) {
+    const frames = this.#history(1).filter(event => event.type.startsWith('message.'));
+    const actions = this.ctx.storage.sql.exec(`SELECT by_id, key, token_id, target_id, owner_id, channel_id
+      FROM actions WHERE op = ? AND "on" = ? ORDER BY seq`, `${what}.delete`, what).toArray();
+    return JSON.stringify({ frames, actions });
+  }
+  async seedBot(handle) {
+    const sql = this.ctx.storage.sql;
+    const { id } = sql.exec(`INSERT INTO users (kind, handle, name, created_at)
+      VALUES ('bot', ?, 'Build bot', ?) RETURNING id`, handle, Date.now()).one();
+    sql.exec(`INSERT INTO tokens (user_id, hash, name, may, created_by, created_at) VALUES (?, ?, ?, 'write', 1, ?)`,
+      id, await hash(`moot_not-a-real-bot-${handle}`), handle, Date.now());
+    return id;
+  }
+  account(id) { this.ctx.storage.sql.exec('UPDATE users SET account = ? WHERE id = 1', new Uint8Array(16).fill(id).buffer); }
+  owner(enabled) { this.ctx.storage.sql.exec('UPDATE users SET role = ? WHERE id = 1', enabled ? 'owner' : 'member'); }
+  avatar(id) { this.ctx.storage.sql.exec('UPDATE users SET avatar_file_id = ? WHERE id = 1', id); }
+  archiveGeneral(archived) { this.ctx.storage.sql.exec('UPDATE channels SET archived_at = ? WHERE id = 1', archived ? Date.now() : null); }
+  manageWriter() {
+    return this.ctx.storage.sql.exec("UPDATE tokens SET may = 'manage' WHERE name = 'writer' RETURNING id").one().id;
+  }
+  expireUploads() { this.ctx.storage.sql.exec("DELETE FROM rate_buckets WHERE kind = 'uploads'"); }
+  freezeAdmission(at) { this.admission = at; }
+
+  // Read only what the real HTTP call could see. No fixture-supplied caller, file id or path.
+  async receive(message, deadline, order) {
+    const call = JSON.parse(message)[1].Call;
+    if (call?.op === 'webhook.delete') this.webhookInput = call.body;
+    if (this.fault) {
+      const { Commit: commit, Directory: directory } = JSON.parse(message)[1];
+      if (directory?.pending.change.Profile) {
+        const { target, update } = directory.pending.change.Profile;
+        const sql = this.ctx.storage.sql;
+        if (this.fault === 'change notify') sql.exec("UPDATE users SET notify = 'all' WHERE id = ?", target.id);
+        if (this.fault === 'reuse old handle') sql.exec("UPDATE users SET handle = ? WHERE handle = 'other'", update.user);
+        if (this.fault === 'swap handle') {
+          sql.exec("UPDATE users SET handle = 'renamed' WHERE id = ?", target.id);
+          sql.exec("UPDATE users SET handle = ? WHERE handle = 'other'", target.handle);
+        }
+        if (this.fault === 'bot returns') {
+          sql.exec('UPDATE users SET deactivated_at = 1 WHERE id = ?', target.id);
+          sql.exec('UPDATE users SET deactivated_at = NULL WHERE id = ?', target.id);
+        }
+        if (this.fault === 'change uid') this.account(13);
+        if (this.fault === 'lose admin') this.owner(false);
+        if (this.fault === 'attach') this.attachFiles(1, [update.avatar_id]);
+        if (this.fault === 'hold profile') {
+          this.fault = null;
+          this.waiting = Promise.withResolvers();
+          await this.waiting.promise;
+        }
+      }
+      if (commit?.op === 'message.delete') {
+        if (this.fault === 'new year') this.admission++;
+        if (this.fault === 'edit') this.ctx.storage.sql.exec(
+          "UPDATE messages SET text = text || ' edited', edited_at = ? WHERE id = ?", Date.now(), commit.checked.input.message_id);
+      }
+      if (commit?.op === 'file.delete') {
+        const id = commit.checked.input.file_id;
+        if (this.fault === 'attach') this.attachFiles(1, [id]);
+        if (this.fault === 'avatar') this.avatar(id);
+      }
+      if (commit || directory) {
+        if (this.fault === 'downgrade') this.restrictWriter();
+        if (this.fault === 'lose access') this.privateMember(false);
+        if (this.fault === 'return') { this.deactivate(); this.reactivate(); }
+      }
+    }
+    if (this.admission) {
+      const original = Date.now;
+      Date.now = () => this.admission;
+      try { return await super.receive(message, deadline, order); }
+      finally { Date.now = original; }
+    }
+    const result = await super.receive(message, deadline, order);
+    if (this.lose && JSON.parse(message)[1][this.lose]) {
+      this.lose = null;
+      throw new Error('Lost reply after commit');
+    }
+    const [key, command] = JSON.parse(message);
+    if (command.Call?.op === 'file.show') {
+      this.inspected = null;
+      const file = JSON.parse(result.reply).Ok?.Ok?.Answer;
+      if (file && this.inspect) {
+        const sql = this.ctx.storage.sql;
+        const { object_key } = sql.exec(`SELECT object_key FROM files JOIN upload_objects USING (sha256)
+          WHERE id = ?`, file.id).one();
+        const body = await read(this.env.FILES, key, object_key, file.size);
+        if (body) this.inspected = (await new Response(body).bytes()).toHex();
+      }
+    }
+    return result;
+  }
+  sealed() {
+    return this.ctx.storage.sql.exec('SELECT closed AND purging AS sealed FROM workspace').one().sealed === 1;
+  }
+  inspectShows(enabled) { this.inspect = enabled; }
+  inspectedBytes() { return this.inspected; }
+  fileCounts() {
+    return JSON.stringify(this.ctx.storage.sql.exec(`SELECT count(*) AS files, (SELECT count(*) FROM upload_objects) AS objects
+      FROM files`).one());
+  }
+  resetTokenUsage() { this.ctx.storage.sql.exec("UPDATE tokens SET last_used_at = NULL WHERE name = 'check'"); }
+  tokenUsage() { return this.ctx.storage.sql.exec("SELECT last_used_at FROM tokens WHERE name = 'check'").one().last_used_at; }
+  resetWriterUsage() { this.ctx.storage.sql.exec("UPDATE tokens SET last_used_at = NULL WHERE name = 'writer'"); }
+  writerUsage() { return this.ctx.storage.sql.exec("SELECT last_used_at FROM tokens WHERE name = 'writer'").one().last_used_at; }
+  restrictWriter() { this.ctx.storage.sql.exec("UPDATE tokens SET may = 'read' WHERE name = 'writer'"); }
+  revokeWriter() { this.ctx.storage.sql.exec("DELETE FROM tokens WHERE name = 'writer'"); }
+  async seedWriter(name = 'writer') {
+    const sql = this.ctx.storage.sql;
+    sql.exec(`INSERT INTO tokens (user_id, hash, name, may, created_by, created_at) VALUES (1, ?, ?, 'write', 1, ?)`,
+      await hash(`moot_not-a-real-${name}`), name, Date.now());
+  }
+  changeObject(id, name) {
+    this.ctx.storage.sql.exec('UPDATE upload_objects SET object_key = ? WHERE sha256 = (SELECT sha256 FROM files WHERE id = ?)', name, id);
+  }
+  changeSize(id, size) {
+    this.ctx.storage.sql.exec('UPDATE files SET size = CAST(? AS INTEGER) WHERE id = ?', size, id);
+  }
+  privateMember(allowed) {
+    const sql = this.ctx.storage.sql;
+    if (allowed) sql.exec('INSERT INTO members (user_id, channel_id, joined_at) VALUES (1, 2, ?)', Date.now());
+    else sql.exec('DELETE FROM members WHERE user_id = 1 AND channel_id = 2');
+  }
+  shareFixtures(privateFile, avatar) {
+    const sql = this.ctx.storage.sql;
+    const { id } = sql.exec(`INSERT INTO messages (channel_id, user_id, text, created_at) VALUES (2, 1, '', ?) RETURNING id`,
+      Date.now()).one();
+    sql.exec('UPDATE files SET message_id = ? WHERE id = ?', id, privateFile);
+    sql.exec('UPDATE users SET avatar_file_id = ? WHERE id = 1', avatar);
+  }
+  removeAllowanceFixture() { this.ctx.storage.sql.exec("DELETE FROM files WHERE user_id = 2 AND sha256 = 'synthetic'"); }
+  fillAllowance(size = 1000000000) {
+    this.ctx.storage.sql.exec(`INSERT INTO files (user_id, name, type, size, sha256, created_at)
+      VALUES (2, 'large', 'text/plain', ?, 'synthetic', ?)`, size, Date.now());
+  }
   async seed() {
     const sql = this.ctx.storage.sql;
     const now = Date.now();
@@ -695,6 +1744,164 @@ export class CheckWorkspace extends Workspace {
     sql.exec('INSERT INTO invites (hash, created_by, created_at, expires_at) VALUES (?, 1, ?, ?)',
       await hash('not-a-real-invite'), now, now + day);
   }
+  async seedRevocations() {
+    const sql = this.ctx.storage.sql, now = Date.now();
+    await this.presenceBot();
+    for (const [user, name] of [[2, 'cal'], [3, 'helper'], [3, 'spare']]) {
+      sql.exec(`INSERT INTO tokens (user_id, hash, name, may, created_by, created_at)
+        VALUES (?, ?, ?, 'read', ?, ?)`, user, await hash(`moot_not-a-real-${name}-token`), name, user === 3 ? 1 : user, name === 'spare' ? now - 100 * day : now);
+    }
+    return Object.fromEntries(sql.exec('SELECT name, id FROM tokens').raw());
+  }
+  useHelperToken(ago = 0) {
+    this.ctx.storage.sql.exec("UPDATE tokens SET last_used_at = ? WHERE name = 'helper'", Date.now() - ago);
+  }
+  expireToken() {
+    this.ctx.storage.sql.exec("UPDATE tokens SET last_used_at = ? WHERE name = 'cal'", Date.now() - 90 * day);
+  }
+  expireManage() {
+    this.ctx.storage.sql.exec("UPDATE tokens SET manage_until = ? WHERE name = 'manager'", Date.now() - 1);
+  }
+  tokenAllowances(id, prime) {
+    const sql = this.ctx.storage.sql;
+    if (prime) {
+      const now = Date.now();
+      for (const [kind, debt] of [['token', 5000], ['token_destroys', 290000]]) {
+        sql.exec('INSERT OR REPLACE INTO rate_buckets (kind, owner, full_at, charged_at) VALUES (?, ?, ?, ?)',
+          kind, id, now + debt, now);
+      }
+    }
+    return Object.fromEntries(sql.exec('SELECT kind, full_at FROM rate_buckets WHERE owner = ?', id).raw());
+  }
+  tokenActions() {
+    return this.ctx.storage.sql.exec(`SELECT by_id, key, token_id, asked_by, "on", target_id, owner_id
+      FROM actions WHERE op = 'token.revoke' ORDER BY seq`).toArray();
+  }
+  async seedDirectory() {
+    const { sql } = this.ctx.storage;
+    const now = Date.now();
+    for (const [user, name, may, age] of [[1, 'reader', 'read', 0], [1, 'manager', 'manage', 0],
+      [3, 'helper', 'read', 100], [1, 'idle', 'read', 100], [2, 'cal', 'write', 0]]) {
+      sql.exec(`INSERT INTO tokens (user_id, hash, name, may, manage_until, created_by, created_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?)`, user, await hash(`moot_not-a-real-directory-${name}`), name, may,
+        may === 'manage' ? now + day : null, user === 3 ? 1 : user, now - age * day);
+    }
+    return Object.fromEntries(sql.exec('SELECT name, id FROM tokens').raw());
+  }
+  primeAllowance(kind, owner, debt) {
+    const now = Date.now();
+    this.ctx.storage.sql.exec('INSERT OR REPLACE INTO rate_buckets (kind, owner, full_at, charged_at) VALUES (?, ?, ?, ?)',
+      kind, owner, now + debt, now);
+    return now + debt;
+  }
+  calls(user, step) {
+    const saved = this.tokenCalls(user);
+    if (!step) return saved;
+    if (step === 'fail removal') {
+      const calls = this.tokenCalls;
+      const count = value => value ? Object.keys(JSON.parse(value).tokens).length : 0;
+      this.tokenCalls = (...args) => {
+        if (args.length === 1 || count(args[1]) >= count(saved)) return calls(...args);
+        this.tokenCalls = calls;
+        throw new Error('Statistics unavailable');
+      };
+      return;
+    }
+    const hour = JSON.parse(saved);
+    const minutes = Object.values(hour.tokens)[0];
+    if (step === 'old') minutes.newest -= 60;
+    if (step === 'full') hour.tokens = Object.fromEntries(Array.from({ length: 50 }, (_, i) => [100 + i, minutes]));
+    if (step === 'wrong owner') hour.owner[0] ^= 1;
+    this.tokenCalls(user, JSON.stringify(hour));
+  }
+  async seedInvites() {
+    const sql = this.ctx.storage.sql, now = Date.now();
+    // The first invite was used up by Cal when joining.
+    for (const id of [2, 3, 4, 5, 6, 7]) {
+      sql.exec(`INSERT INTO invites (id, hash, created_by, created_at, expires_at, max_uses, uses, revoked_at)
+        VALUES (?, ?, ?, ?, ?, 3, 1, ?)`, id, await hash(`not-a-real-invite-${id}`), id === 2 ? 1 : 2,
+        now - day, id === 4 ? now - 1 : now + day, id === 5 ? now : null);
+    }
+    await this.writer(true);
+    const token = sql.exec(`INSERT INTO tokens (user_id, hash, name, may, manage_until, created_by, created_at)
+      VALUES (1, ?, 'manager', 'manage', ?, 1, ?) RETURNING id`,
+      await hash('moot_not-a-real-invite-manager-token'), now + day, now).one().id;
+    return { token, created_at: now - day, expires_at: now + day };
+  }
+  useInvite() { this.ctx.storage.sql.exec('UPDATE invites SET uses = uses + 1 WHERE id = 2'); }
+  async seedReplay() {
+    const sql = this.ctx.storage.sql;
+    const now = Date.now();
+    sql.exec("UPDATE users SET role = 'admin' WHERE id = 2");
+    sql.exec("INSERT INTO users (kind, handle, name, created_at) VALUES ('bot', 'helper', 'Helper', ?)", now);
+    sql.exec(`INSERT INTO tokens (user_id, hash, name, may, created_by, created_at) VALUES (3, ?, 'bot', 'read', 2, ?)`,
+      await hash('moot_not-a-real-bot-token'), now);
+    sql.exec(`INSERT INTO messages (id, channel_id, user_id, text, thread_id, created_at) VALUES
+      (1, 1, 1, 'Harbour pilot', NULL, 90), (2, 2, 1, 'Harbour plans', NULL, 91),
+      (3, 1, 2, 'Harbour pilot reply', 1, 92), (4, 1, 2, 'Harbour boats', NULL, 93)`);
+    sql.exec('UPDATE messages SET reply_count = 1, last_reply_at = 92 WHERE id = 1');
+    // After the five creation and three join events. An old public event between two private ones.
+    sql.exec(`INSERT INTO events (seq, at, type, channel_id, payload) VALUES
+      (9,  91, 'message.created', 2, '{"message":{"text":"Private plan"}}'),
+      (10, 92, 'huddle.started', NULL, '{"huddle":{"old":null,"id":9007199254740993}}'),
+      (11, 93, 'message.created', 2, '{"message":{"text":"Another private plan"}}')`);
+  }
+  changeReplayAccess() {
+    const sql = this.ctx.storage.sql;
+    sql.exec("UPDATE users SET role = 'member' WHERE id = 2");
+    sql.exec('DELETE FROM members WHERE user_id = 1 AND channel_id = 2');
+    sql.exec('INSERT INTO members (user_id, channel_id, joined_at) VALUES (2, 2, ?)', Date.now());
+    sql.exec(`INSERT INTO events (seq, at, type, channel_id, user_id, payload) VALUES
+      (12, 94, 'member.left', 2, 1, '{"channel":{"id":2},"user_id":1,"by_user_id":1}')`);
+  }
+  async seedChannels() {
+    const sql = this.ctx.storage.sql, now = Date.now();
+    sql.exec(`INSERT INTO channels (kind, name, dm_key, created_by, created_at, archived_at) VALUES
+      ('public', 'boats', NULL, 1, 90, 92), ('dm', NULL, '2', 2, 90, NULL)`);
+    sql.exec('INSERT INTO members (user_id, channel_id, joined_at) VALUES (1, 3, 90), (2, 4, 90)');
+    sql.exec("INSERT INTO messages (channel_id, user_id, text, created_at) VALUES (3, 1, 'Before the archive', 91)");
+    await this.writer(true);
+    return sql.exec(`INSERT INTO tokens (user_id, hash, name, may, manage_until, created_by, created_at)
+      VALUES (1, ?, 'manager', 'manage', ?, 1, ?) RETURNING id`,
+      await hash('moot_not-a-real-manager-token'), now + day, now).one().id;
+  }
+  seedAttachments() {
+    this.ctx.storage.sql.exec(`INSERT INTO files (user_id, name, type, size, sha256, created_at) VALUES
+      (1, 'one.txt', 'text/plain', 1, 'one', 91), (1, 'two.txt', 'text/plain', 2, 'two', 92),
+      (2, 'three.txt', 'text/plain', 3, 'three', 93)`);
+  }
+  managerDeadline() {
+    return this.ctx.storage.sql.exec(`SELECT full_at FROM rate_buckets JOIN tokens ON owner = tokens.id
+      WHERE kind = 'token_destroys' AND name = 'manager'`).toArray()[0]?.full_at ?? null;
+  }
+  async boatsHook() {
+    this.ctx.storage.sql.exec(`INSERT INTO webhooks (kind, name, channel_id, user_id, hash, created_by, created_at)
+      VALUES ('incoming', 'boats', 3, 3, ?, 1, ?)`, await hash('not-a-real-hook'), Date.now());
+  }
+  renameBoats() { this.ctx.storage.sql.exec("UPDATE channels SET name = 'renamed-boats' WHERE id = 3"); }
+  failNextAction() {
+    const count = this.channelActions().length;
+    const { storage } = this.ctx;
+    let fail = true;
+    this.db?.free();
+    this.db = open({
+      sql: storage.sql,
+      transactionSync: work => storage.transactionSync(() => {
+        const result = work();
+        if (fail && this.channelActions().length > count) {
+          fail = false;
+          throw new Error('Interrupted after the action, before commit');
+        }
+        return result;
+      }),
+    }, 'workspace');
+  }
+  channelActions() {
+    return this.ctx.storage.sql.exec(`SELECT time, by_id, key, token_id, asked_by, op, "on", target_id, channel_id
+      FROM actions ORDER BY seq`).toArray();
+  }
+  trimEvents() { this.ctx.storage.sql.exec('DELETE FROM events WHERE seq < 9'); }
+  revokeToken() { this.ctx.storage.sql.exec('DELETE FROM tokens WHERE user_id = 1'); }
   state() {
     const sql = this.ctx.storage.sql;
     if (!sql.exec("SELECT name FROM sqlite_schema WHERE name = 'workspace'").toArray().length) return null;
@@ -720,5 +1927,6 @@ export class CheckWorkspace extends Workspace {
     this.db?.free();
     this.db = open({ transactionSync: work => storage.transactionSync(work), sql: { exec } }, 'workspace');
   }
+  reactivate() { this.ctx.storage.sql.exec('UPDATE users SET deactivated_at = NULL WHERE id = 2'); }
   replaceStamp(stamp) { this.ctx.storage.sql.exec('UPDATE workspace SET incarnation = ?', stamp); }
 }

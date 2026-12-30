@@ -9,7 +9,7 @@ use moot_server::store::{
 use moot_server::{Clock, chat, history, input, webhook_protocol};
 use serde_json::Value;
 
-use super::{Database, incarnation, json, prearm, unavailable};
+use super::{Database, incarnation, json, unavailable};
 use crate::server::incoming::{Admission, missing};
 
 // A stale directory entry is indistinguishable from an absent hook. A failed
@@ -34,7 +34,7 @@ fn check(tx: &Transaction, key: &Key, hook: Hook, body: &str) -> store::Result<A
     if let Some(nonce) = &input.nonce
         && store::message_with_nonce(tx, caller.id, nonce)?.is_some()
     {
-        let send = history::send(caller.id, input, Clock.now())?;
+        let send = history::send(caller.id, input, Clock.now(), |_, _| Err(store::Error::Value))?;
         let (_, created) = send(tx, &mut Out::default())?;
         if created {
             return Err(store::Error::Value);
@@ -67,24 +67,16 @@ impl Incoming<'_> {
         json(result?)
     }
 
-    pub async fn post(
-        &self,
-        hash: [u8; 32],
-        id: i64,
-        body: String,
-        looking: Option<Vec<i64>>,
-        arm: &Function,
-    ) -> Result<Value, ApiError> {
+    pub fn post(&self, hash: [u8; 32], id: i64, body: String, looking: Option<Vec<i64>>) -> Result<Value, ApiError> {
         let db = &self.db.0;
-        let result = async {
+        let result = (|| {
             db.read(|tx| current(tx, self.key, &hash, id))?;
             let looking = looking.ok_or_else(unavailable)?;
-            prearm(arm).await?;
             db.write(
                 |tx, out| {
                     let hook = current(tx, self.key, &hash, id)?;
                     let (caller, input) = webhook_protocol::incoming(self.key.id, hook, body.as_bytes())?;
-                    let send = history::send(caller.id, input, Clock.now())?;
+                    let send = history::send(caller.id, input, Clock.now(), |_, _| Err(store::Error::Value))?;
                     let (message, created) = send(tx, out)?;
                     if created {
                         push_queue::enqueue(tx, self.key, message.id, &looking)?;
@@ -94,8 +86,7 @@ impl Incoming<'_> {
                 |_| {},
             )?;
             Ok(Value::Null)
-        }
-        .await;
+        })();
         self.note(id, result.as_ref().err());
         result
     }

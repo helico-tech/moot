@@ -15,14 +15,14 @@ use wasm_bindgen::prelude::*;
 impl Server {
     async fn refresh(&self, request: &Request, arm: Function) -> Result<Value> {
         let address = request.workspace.as_ref().filter(|_| request.op == "push.keep").ok_or_else(unavailable)?;
-        let asks = self.identify(request, Clock.now())?;
+        let asks = Self::identify(&self.db, request, Clock.now())?;
         let key = self.db.read(|tx| lifecycle::route(tx, &address.to_lowercase()))?.unwrap_or_else(Key::nowhere);
         let command = |commit: Option<Refresh>| -> Result<Command> {
             Ok(Command::Refresh {
                 principal: request.principal(&asks)?,
                 site: request.site.clone(),
                 content_type: request.content_type.clone(),
-                body: request.body.clone(),
+                body: request.body.clone().ok_or_else(unavailable)?,
                 commit,
             })
         };
@@ -70,7 +70,7 @@ impl Server {
 #[wasm_bindgen]
 impl Database {
     pub fn refresh(&self, message: &str, binding: Function, arm: Function) -> Promise {
-        let server = Server { db: self.0.clone(), binding };
+        let server = Server::new(self.0.clone(), binding);
         let request = serde_json::from_str::<Request>(message);
         future_to_promise(async move {
             response(match request {

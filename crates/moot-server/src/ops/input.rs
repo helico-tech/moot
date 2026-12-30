@@ -3,7 +3,7 @@
 
 use std::sync::LazyLock;
 
-use moot_api::{ApiError, ErrorCode, OPS, STEPS, SendMessage};
+use moot_api::{ApiError, ErrorCode, List, OPS, STEPS, SendMessage};
 use serde_json::{Map, Value};
 
 use crate::row::{Row, Slot};
@@ -11,6 +11,14 @@ use crate::{VERSION, text};
 
 pub fn invalid(message: impl Into<String>) -> ApiError {
     ApiError::new(ErrorCode::Invalid, message)
+}
+
+pub fn broke_off() -> ApiError {
+    invalid("The request broke off.")
+}
+
+pub fn too_large() -> ApiError {
+    ApiError::new(ErrorCode::TooLarge, "That is too much for one request.")
 }
 
 /// Decode a bounded request body. No form on another site can send this content type.
@@ -37,6 +45,38 @@ pub fn fields(row: &Row, input: Value) -> Result<Map<String, Value>, ApiError> {
 
 pub fn read<T: serde::de::DeserializeOwned>(input: Value) -> Result<T, ApiError> {
     serde_json::from_value(input).map_err(|_| invalid("moot cannot read this input."))
+}
+
+/// Which page of a list is asked for: contract.md, section 1, "Lists". A list is in the order of its ids, so its cursor is the
+/// last id of the page before.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Page {
+    pub after: i64,
+    limit: u32,
+}
+
+impl Page {
+    /// `limit`: the type of the input says how few and how many.
+    pub fn of(limit: u32, cursor: Option<&str>) -> Result<Self, ApiError> {
+        let after = cursor.map_or(Ok(0), |cursor| {
+            let id = cursor.parse().ok().filter(|id| *id > 0);
+            id.ok_or_else(|| invalid("That cursor doesn’t work. Leave it out to start over.").at("cursor"))
+        });
+        Ok(Self { after: after?, limit })
+    }
+
+    /// How many to read: one more than the page has, to see whether there is another page.
+    pub fn most(self) -> u32 {
+        self.limit + 1
+    }
+
+    /// The answer, from what was read.
+    pub fn list<T>(self, mut items: Vec<T>, id: impl Fn(&T) -> i64) -> List<T> {
+        let truncated = items.len() > self.limit as usize;
+        items.truncate(self.limit as usize);
+        let next_cursor = items.last().filter(|_| truncated).map(|last| id(last).to_string());
+        List { count: items.len() as u32, limit: self.limit, truncated, next_cursor, items }
+    }
 }
 
 /// The exact text for the nonce comparison, storage and mentions in `message.send`.

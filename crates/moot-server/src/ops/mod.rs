@@ -40,15 +40,15 @@ use moot_api::{
     RevokeInvite, RevokeSession, RevokeToken, Scope, SearchMessages, SendMessage, ServerAccount, ServerCheck,
     ServerInfo, ServerWorkspace, Session, SetLog, SetNotify, SetPresence, SetRole, SetServerAdmin, SetupDone,
     ShowAllow, SignInLink, Start, StartInvite, StartSetup, ToProvider, Token, UnsubscribePush, UpdateAccount,
-    UpdateChannel, UpdatePasskey, UpdateUser, UpdateWorkspace, UploadFile, UseProvider, UseSignInLink, User, UserKind,
-    UserRef, Webhook, Who, Workspace,
+    UpdateChannel, UpdatePasskey, UpdateUser, UpdateWorkspace, UploadFile, UseProvider, UseSignInLink, User, Webhook,
+    Who, Workspace,
 };
 use serde_json::Value;
 
 use crate::access::{self, ADMINS};
 use crate::auth::{Address, Asks, Browser, Caller, SignedIn, browsers_only, touch, wrong_key};
 pub use crate::input::invalid;
-use crate::input::{self, read};
+use crate::input::{self, Page, read};
 use crate::log::{self, Request, via};
 use crate::passkeys::{self, Site};
 use crate::row::Slot;
@@ -312,43 +312,7 @@ fn admit(cx: &Cx, who: Who) -> Result<(), ApiError> {
 
 /// Fails for a bot.
 async fn people_only(app: &App, user: i64) -> Result<(), ApiError> {
-    let user = app.store.read(move |tx| store::user(tx, &UserRef::Id(user))).await?;
-    if user.kind == UserKind::Bot {
-        return Err(ApiError::new(ErrorCode::Forbidden, "Only a person can do this."));
-    }
-    Ok(())
-}
-
-/// Which page of a list is asked for: contract.md, section 1, "Lists". A list is in the order of its ids, so its cursor is the
-/// last id of the page before.
-#[derive(Debug, Clone, Copy, PartialEq)]
-struct Page {
-    after: i64,
-    limit: u32,
-}
-
-impl Page {
-    /// `limit`: the type of the input says how few and how many.
-    fn of(limit: u32, cursor: Option<&str>) -> Result<Self, ApiError> {
-        let after = cursor.map_or(Ok(0), |cursor| {
-            let id = cursor.parse().ok().filter(|id| *id > 0);
-            id.ok_or_else(|| invalid("That cursor doesn’t work. Leave it out to start over.").at("cursor"))
-        });
-        Ok(Self { after: after?, limit })
-    }
-
-    /// How many to read: one more than the page has, to see whether there is another page.
-    fn most(self) -> u32 {
-        self.limit + 1
-    }
-
-    /// The answer, from what was read.
-    fn list<T>(self, mut items: Vec<T>, id: impl Fn(&T) -> i64) -> List<T> {
-        let truncated = items.len() > self.limit as usize;
-        items.truncate(self.limit as usize);
-        let next_cursor = items.last().filter(|_| truncated).map(|last| id(last).to_string());
-        List { count: items.len() as u32, limit: self.limit, truncated, next_cursor, items }
-    }
+    Ok(app.store.read(move |tx| access::people_only(tx, user)).await?)
 }
 
 #[cfg(test)]

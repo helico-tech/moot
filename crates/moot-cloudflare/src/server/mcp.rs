@@ -1,12 +1,9 @@
 //! Local Worker MCP entry and Server turn. Neither the wire fixture nor a cookie supplies identity.
-use super::{Command, Database, Key, Principal, Result, Server, bearer, needs_repair_alarm, unavailable};
+use super::{Command, Database, Key, Result, Server, bearer, unavailable};
 use crate::mcp::{self, Reply};
-use js_sys::{
-    Function, Promise,
-    futures::{JsFuture, future_to_promise},
-};
+use js_sys::{Function, Promise, futures::future_to_promise};
 use moot_api::{ApiError, ErrorCode, Number, Scope};
-use moot_server::{Clock, identity, identity::Asks, input, row::Row, secrets, store, store::lifecycle};
+use moot_server::{Clock, identity, identity::Asks, input, secrets, store, store::lifecycle};
 use serde::Deserialize;
 use serde_json::Value;
 use wasm_bindgen::prelude::*;
@@ -75,25 +72,12 @@ impl Server {
                 return Ok(access);
             }
         } else {
-            access.asks.account = self.account_of_token(site, &hash, Clock.now())?;
+            access.asks.account = Self::account_of_token(&self.db, site, &hash, Clock.now())?;
             if access.asks.account.is_some() {
                 return Ok(access);
             }
         }
         Err(identity::sign_in_first())
-    }
-
-    async fn mcp_workspace(&self, site: &str, access: Access, row: Row, arguments: Value) -> Result<Value> {
-        let (key, hash) = access.workspace.ok_or_else(identity::sign_in_first)?;
-        // Recheck the generation and the live token at the ordinary Workspace dispatch boundary.
-        let command = Command::Call {
-            principal: Principal::Bearer(hash),
-            site: site.into(),
-            op: row.id.into(),
-            content_type: Some("application/json".into()),
-            body: arguments.to_string(),
-        };
-        self.call::<Result<Value>>(&key, command).await?
     }
 
     async fn mcp_reply(
@@ -102,35 +86,41 @@ impl Server {
         head: Head,
         bytes: &[u8],
         number: Number,
-        arm: Function,
-    ) -> std::result::Result<Reply, JsValue> {
+    ) -> std::result::Result<JsValue, JsValue> {
         let way_in = |error| identity::way_in(error, Some(site.into()), head.workspace.as_deref());
         if let Err(error) = mcp::size(bytes) {
-            return Ok(Reply::refused(error, number));
+            return completed(Reply::refused(error, number));
         }
         let access = match self.mcp_access(site, &head).await {
             Ok(access) => access,
-            Err(error) => return Ok(Reply::refused(way_in(error), number)),
+            Err(error) => return completed(Reply::refused(way_in(error), number)),
         };
         let scope = if head.workspace.is_some() { Scope::Workspace } else { Scope::Server };
         let mut call = match mcp::prepare(scope, &head.method, &head.headers, bytes) {
             Ok(call) => call,
-            Err(reply) => return Ok(reply),
+            Err(reply) => return completed(reply),
         };
         let row = call.row;
         let arguments = call.arguments.take();
         let result = if row.scope == Scope::Workspace {
-            self.mcp_workspace(site, access, row, arguments).await
+            if access.workspace.is_none() {
+                Err(identity::sign_in_first())
+            } else {
+                // The enclosing Server turn passes this directly to the ordinary dispatcher.
+                // No raw route, cookie, grant or approval may come from the RPC envelope.
+                let request = serde_json::json!({"site": site, "workspace": head.workspace, "op": row.id,
+                    "authorization": head.authorization, "content_type": "application/json", "body": arguments.to_string()});
+                let pending = PendingTool { call, number };
+                return Ok(js_sys::Array::of2(&request.to_string().into(), &pending.into()).into());
+            }
         } else {
-            let result = match Self::server_input(&access.asks, row, Ok(arguments), site) {
-                Ok(fields) => {
-                    // No approval can be supplied here. Arm after admission, before the first
-                    // directory write. A storage failure rejects the turn, not the tool.
-                    if !row.needs_a_person() && needs_repair_alarm(row.id) {
-                        JsFuture::from(arm.call0(&JsValue::UNDEFINED)?.dyn_into::<Promise>()?).await?;
-                    }
-                    self.handle(&access.asks, row, fields, site, false).await
-                }
+            let result = match self
+                .db
+                .charge(&access.asks, row.limit, Clock.now())
+                .map_err(ApiError::from)
+                .and_then(|_| Self::server_input(&access.asks, row, Ok(arguments), site))
+            {
+                Ok(fields) => self.handle(&access.asks, row, fields, site, false).await,
                 Err(error) => Err(error),
             };
             // Native MCP notes a resolved server tool even on input or permission refusal. On a
@@ -142,7 +132,31 @@ impl Server {
             }
             result
         };
-        Ok(call.finish(result.map_err(way_in), number))
+        completed(call.finish(result.map_err(way_in), number))
+    }
+}
+
+fn completed(reply: Reply) -> std::result::Result<JsValue, JsValue> {
+    serde_json::to_string(&reply).map(JsValue::from).map_err(|_| JsValue::UNDEFINED)
+}
+
+/// Held in the Server isolate until the last file turn. Never serialize RPC ids through JS numbers.
+#[wasm_bindgen]
+pub struct PendingTool {
+    call: mcp::Invocation,
+    number: Number,
+}
+
+#[wasm_bindgen]
+impl PendingTool {
+    pub fn finish(self, response: &str) -> std::result::Result<JsValue, JsValue> {
+        let (status, body): (u16, String) = serde_json::from_str(response).map_err(|_| JsValue::UNDEFINED)?;
+        let result = if status == 200 {
+            serde_json::from_str(&body).map_err(|_| unavailable())
+        } else {
+            Err(serde_json::from_str::<moot_api::ErrorBody>(&body).map_err(|_| JsValue::UNDEFINED)?.error)
+        };
+        completed(self.call.finish(result, self.number))
     }
 }
 
@@ -157,18 +171,18 @@ impl Database {
         binding: Function,
         arm: Function,
     ) -> Promise {
-        let server = Server { db: self.0.clone(), binding };
+        let mut server = Server::new(self.0.clone(), binding);
+        server.arm = Some(arm);
         let number = Number::read(number);
         let head = serde_json::from_str::<Head>(head);
         future_to_promise(async move {
             let number = number.ok_or(JsValue::UNDEFINED)?;
-            let reply = match head {
+            match head {
                 Ok(head) if server.db.kind() == store::Kind::Server => {
-                    server.mcp_reply(&site, head, &bytes, number, arm).await?
+                    server.mcp_reply(&site, head, &bytes, number).await
                 }
-                _ => Reply::refused(unavailable(), number),
-            };
-            serde_json::to_string(&reply).map(JsValue::from).map_err(|_| JsValue::UNDEFINED)
+                _ => completed(Reply::refused(unavailable(), number)),
+            }
         })
     }
 }

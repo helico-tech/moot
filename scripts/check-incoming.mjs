@@ -1,6 +1,7 @@
 // Local incoming posts. Only the entry sees the path; receivers are synthetic.
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
+import { openSocket } from './check-hibernation.mjs';
 import { fixture } from './check-routing.mjs';
 import { seed } from './check-push-queue.mjs';
 
@@ -104,6 +105,57 @@ async function gates(server, team, post, now) {
   assert.deepEqual([failed.messages, failed.events, failed.queued], [[], [], []]);
   assert.equal(await debt(), start + 4 * 50);
   console.log('PASS: stale incoming lookup and both write fences hide lifecycle details, charge once and distinguish real SQL failures');
+}
+
+async function liveDelivery(_, mf) {
+  const { server, call, create, team } = await fixture(mf);
+  const { id } = await create('live');
+  const ws = team(id);
+  const now = Date.now();
+  await seed(ws);
+  await ws.seedIncoming(now);
+  await server.enablePush(now + 1000, true); // Keep the real presence reader.
+  const reader = { origin: site, cookie: '__Host-moot_session=not-a-real-session-ben' };
+  const say = state => call('live/presence.set', { state }, reader);
+  const { seq } = await call('live/client.boot', {}, reader);
+  const socket = await openSocket(mf, `${site}/live/api/v1/events?since=${seq}`, reader);
+  const next = async () => JSON.parse((await socket.next()).data);
+  assert.equal((await next()).type, 'presence');
+  assert.equal((await next()).seq, seq);
+  await say('active');
+  assert.equal((await next()).type, 'presence');
+  const post = sender(mf);
+  await post(key, built, 200, 'live');
+  const hook = await next();
+  assert.equal(hook.type, 'message.created');
+  assert.equal(hook.data.message.user_id, 3);
+  await post(key, built, 200, 'live');
+  await say('away');
+  assert.equal((await next()).type, 'presence');
+  const note = { channel: 'general', text: '@reader2 from a member', nonce: 'via-http' };
+  const send = (who, status) => call('live/message.send', note, who, status);
+  await server.faultAt('revoke before send');
+  await send({ authorization: 'Bearer moot_not-a-real-temporary' }, 401);
+  await server.faultAt(null);
+  await ws.changePush('rollback');
+  await send(undefined, 500);
+  await ws.changePush('allow');
+  assert.deepEqual((await inspect(ws)).queued, []);
+  await server.faultAt('after Send');
+  await send(undefined, 503);
+  await server.faultAt(null);
+  const sent = await send();
+  const event = await next();
+  assert.deepEqual(event.data.message, sent);
+  const replay = await call('live/event.list', { since: seq }, reader);
+  assert.deepEqual(replay.items, [hook, event]);
+  const state = await inspect(ws);
+  assert.deepEqual(state.queued.map(row => row.message_id), [sent.id]);
+  await server.pushRun(now + 2000, 204);
+  assert.equal((await push(server)).sent.length, 1);
+  assert.deepEqual((await inspect(ws)).queued, []);
+  socket.socket.close();
+  console.log('PASS: incoming and message.send live events match replay; presence, revoked writer, rollback, lost reply and one notification');
 }
 
 export async function incoming(run) {
@@ -307,13 +359,14 @@ export async function incoming(run) {
     assert.equal(failed.hooks[0].reason, 'internal');
     assert.equal(failed.hooks[0].tries, 5);
     assert.equal(await attempts(), 0);
+    const guard = (await alerts.hookState()).alarm;
     await alerts.changeIncoming('replan');
     await say(built);
     const committed = await inspect(alerts);
     assert.equal(committed.hooks[0].tries, 0);
     assert.deepEqual([committed.events.length, committed.queued.length, committed.messages.length], [1, 1, 1]);
+    assert.equal((await alerts.hookState()).alarm, Math.min(guard ?? Infinity, now + 60_000));
     assert.equal(await attempts(), 1);
-    assert.equal((await alerts.hookState()).alarm, now + 60_000);
     assert.equal((await alerts.runHooks(now + 60_000, 204)).length, 1);
     await server.sayPush('alerts', 2, now);
     await server.faultAt('after Post');
@@ -357,4 +410,5 @@ export async function incoming(run) {
     assert.deepEqual([once.charges[0].full_at, once.messages.length, once.events.length, once.queued.length], [now + 4000, 1, 1, 1]);
     console.log('PASS: single retained incoming admission, stalled and rejected streams, nonblocking cancellation and full numbered failures');
   });
+  await run(liveDelivery);
 }
