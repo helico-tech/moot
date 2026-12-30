@@ -81,6 +81,7 @@ A finding outside a story becomes a file in `issues/` and a line here, in the pl
 | M5.9-06 | [The Worker cannot send a WebSocket Ping](issues/worker-socket-ping.md) |
 | M5.9-07 | [One person can fill the disk of the server with uploads](issues/upload-quota.md) |
 | M5.9-08 | [Worker fetch does not say which address it connects to](issues/worker-outbound.md) |
+| M5.9-09 | [Logging more when the Server cannot write](issues/worker-temporary-log.md) |
 | M5.9-09 | [One request had no matching log line in the full test suite](issues/missing-request-log.md) |
 | M5.9-10 | [The local Worker checks sometimes warn about an RPC stub](issues/miniflare-rpc-stubs.md) |
 | M5.9-12 | [My own message took longer than 50 ms to appear](issues/own-message-speed.md) |
