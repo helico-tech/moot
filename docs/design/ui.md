@@ -1224,6 +1224,9 @@ messages are the demo team in [testing](testing.md), section 5; how a state is r
 | `setup/empty` | an empty server, its setup link | M1 |
 | `setup/errors` | press "Make a passkey" with nothing filled in | M1 |
 | `setup/no-token` | `/setup` | M1 |
+| `setup/key` | then “Use a setup key”, before pasting anything | M5.9 |
+| `setup/key-error` | then “Continue” without a key | M5.9 |
+| `setup/key-retry` | the server refused the key; its field is empty and the account fields are still filled in | M5.9 |
 | `setup/bad-token` | `/setup#wrong`, fill in, submit | M1 |
 | `setup/passkey-failed` | fill in, submit, the authenticator refuses | M2.5 |
 | `signin/empty` | signed out, `/login`, on a server that was set up; not the demo | M1 |
@@ -1239,6 +1242,8 @@ messages are the demo team in [testing](testing.md), section 5; how a state is r
 | `signin/old-browser` | `/login` in a browser without `PublicKeyCredential` | M2.5 |
 | `signin/provider` | `/login` on a server that was set up, with the login provider "Harbour ID" | M5 |
 | `signin/provider-unknown` | come back from it as somebody who has no account here | M5 |
+| `link/rescue` | `/link` without a fragment, with a deployment receipt and the key field empty | M5.9 |
+| `link/rescue-error` | try to sign in without a rescue key | M5.9 |
 | `link/ready` | a sign-in link for Mia | M2.5 |
 | `link/passkey` | then "Sign in on this device" | M2.5 |
 | `link/asking` | then "Make a passkey", and the browser goes on asking | M2.5 |

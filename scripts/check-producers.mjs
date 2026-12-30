@@ -52,16 +52,16 @@ export async function producers(run) {
     const made = await send('workspace.create', 200, manager, input);
     assert.equal(await server.reentryRejected(), true);
     assert.deepEqual(made.lines, [{ time: made.lines[0].time, level: 'info', event: 'action.done', message: 'Done.',
-      op: 'workspace.create', by: 11, token: 2, on: 'workspace', id: 1, via: 'cli', request: made.number }]);
+      op: 'workspace.create', by: 11, token: 7, on: 'workspace', id: 1, via: 'cli', request: made.number }]);
     await server.faultAt(null);
     assert.deepEqual((await send('workspace.create', 409, admin, input)).lines, []);
     assert.deepEqual((await send('workspace.create', 403, member, input)).lines, []);
-    assert.deepEqual((await send('workspace.delete', 403, admin, { address: 'harbour' })).lines, []);
+    assert.deepEqual((await send('workspace.delete', 403, manager, { address: 'harbour' })).lines, []);
     await server.faultAt('after Advance'); // The action committed, but the reply was lost.
-    assert.equal((await server.remove('harbour'))[0], 503);
-    const [closed] = await take(server);
+    const removed = await send('workspace.delete', 200, admin, { address: 'harbour' });
+    const [closed] = removed.lines;
     assert.deepEqual(closed, { event: 'action.done', message: 'Done.', level: 'info', time: closed.time,
-      op: 'workspace.delete', by: 11, on: 'workspace', id: 1 });
+      op: 'workspace.delete', by: 11, on: 'workspace', id: 1, via: 'web', request: removed.number });
     await server.faultAt(null);
     assert.equal(await server.runRepair(), true);
     assert.deepEqual(await take(server), []);

@@ -2,7 +2,7 @@
 #[cfg(feature = "worker-checks")]
 mod credential;
 #[cfg(feature = "worker-checks")]
-pub use credential::{CredentialCall, CredentialEvent};
+pub use credential::{AuthFailure, CredentialCall, CredentialEvent};
 mod line;
 mod policy;
 mod table;
@@ -317,6 +317,10 @@ pub(crate) enum Saved {
     Http(Http),
     #[cfg(feature = "worker-checks")]
     Credential(credential::SavedCredential),
+    #[cfg(feature = "worker-checks")]
+    Provider(credential::ProviderFailure),
+    #[cfg(feature = "worker-checks")]
+    Refusal(credential::Refusal),
 }
 
 impl Saved {
@@ -326,6 +330,10 @@ impl Saved {
             Self::Http(http) => http.record()?,
             #[cfg(feature = "worker-checks")]
             Self::Credential(saved) => saved.record()?,
+            #[cfg(feature = "worker-checks")]
+            Self::Provider(saved) => saved.record()?,
+            #[cfg(feature = "worker-checks")]
+            Self::Refusal(saved) => saved.record()?,
         };
         (record.row.event == row.event).then_some(record)
     }
@@ -345,6 +353,8 @@ pub(crate) const DIAGNOSTICS: &[&Row] = &[
     &event::http::slow::ROW,
     #[cfg(feature = "worker-checks")]
     &event::db::not_noted::ROW,
+    #[cfg(feature = "worker-checks")]
+    &event::auth::provider_failed::ROW,
 ];
 
 pub(crate) fn diagnostic(name: &str) -> Option<&'static Row> {
@@ -352,6 +362,10 @@ pub(crate) fn diagnostic(name: &str) -> Option<&'static Row> {
 }
 
 pub(crate) fn repeat(name: &str) -> Option<&'static Row> {
+    #[cfg(feature = "worker-checks")]
+    if name == event::auth::not_signed_in::ROW.event {
+        return Some(&event::auth::not_signed_in::ROW);
+    }
     #[cfg(feature = "worker-checks")]
     if name == event::auth::bad_key::ROW.event {
         return Some(&event::auth::bad_key::ROW);

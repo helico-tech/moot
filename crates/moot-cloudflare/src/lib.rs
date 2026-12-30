@@ -1,6 +1,8 @@
 //! Private bindings called by the Worker, not HTTP routes. Native workspace builds need no JS tools.
 #![cfg(all(target_arch = "wasm32", target_os = "unknown"))]
 
+#[cfg(feature = "worker-checks")]
+mod check_provider;
 // Compile just the page rules. The native router and embedded assets do not belong in Wasm.
 #[path = "../../moot-web/src/page.rs"]
 mod page;
@@ -10,8 +12,13 @@ mod workspace;
 use js_sys::Function;
 use moot_api::{AskedHow, Scope};
 use moot_server::log;
-use moot_server::settings::{Config, InvalidBinding};
-use moot_server::store::{Error, Kind, Store};
+use moot_server::{
+    Clock,
+    passkeys::Attempts,
+    questions::Questions,
+    settings::{self, Config, InvalidBinding, Login},
+    store::{Error, Kind, Store, access_keys::Keys},
+};
 use std::rc::Rc;
 use wasm_bindgen::prelude::*;
 
@@ -114,7 +121,41 @@ impl RequestLog {
 
 /// Held by one Durable Object, never returned over RPC.
 #[wasm_bindgen]
-pub struct Database(Rc<Store>, Rc<moot_server::addresses::Addresses<server::Grant>>);
+pub struct Database(Rc<Store>, Option<Rc<Access>>, Rc<moot_server::addresses::Addresses<server::Grant>>);
+
+/// Private to a configured Server. Eviction drops every challenge, question and answer.
+struct Access {
+    attempts: Attempts,
+    questions: Questions,
+    keys: Keys,
+    provider: Option<server::provider::Provider>,
+}
+
+/// Opaque to JS. Validate the bindings before even opening (and possibly migrating) storage.
+#[wasm_bindgen]
+pub struct ServerSettings {
+    site: String,
+    setup: String,
+    rescue: String,
+    provider: Option<server::provider::Provider>,
+}
+
+#[wasm_bindgen]
+impl ServerSettings {
+    #[wasm_bindgen(constructor)]
+    pub fn new(env: &JsValue, http: Option<Function>) -> Result<Self, JsError> {
+        let invalid = |_| JsError::new("Invalid Server settings.");
+        let get = |name: &str| binding(env, name);
+        let login = Login::read(get).map_err(invalid)?;
+        let provider = login.map(|login| server::provider::Provider::new(login, http)).transpose().map_err(invalid)?;
+        Ok(Self {
+            site: config(env).map_err(invalid)?.url,
+            setup: get(settings::SETUP).map_err(invalid)?.unwrap_or_default(),
+            rescue: get(settings::RESCUE).map_err(invalid)?.unwrap_or_default(),
+            provider,
+        })
+    }
+}
 
 #[wasm_bindgen]
 impl Database {
@@ -123,14 +164,32 @@ impl Database {
         self.0.version()
     }
 
+    /// Only a deadline crosses into JS, never an attempt, question or answer.
+    pub fn memory_until(&self) -> f64 {
+        self.1
+            .as_ref()
+            .map_or(0, |access| access.attempts.memory_until().max(access.questions.memory_until()))
+            .max(self.2.memory_until()) as f64
+    }
+
+    /// Run once with trusted bindings in the Server constructor, never from a request body.
+    pub fn configure(&mut self, settings: ServerSettings, version: &str) -> Result<(), JsError> {
+        if self.0.kind() != Kind::Server || self.1.is_some() {
+            return Err(JsError::new("Could not check access settings."));
+        }
+        let ServerSettings { site, setup, rescue, provider } = settings;
+        let keys = self
+            .0
+            .write(|tx, _| Keys::configure(tx, &setup, &rescue, version, &site, Clock.now()), |_| {})
+            .map_err(|_| JsError::new("Could not check access settings."))?;
+        self.1 =
+            Some(Rc::new(Access { attempts: Attempts::default(), questions: Questions::default(), keys, provider }));
+        Ok(())
+    }
+
     pub fn take_changes(&self) -> js_sys::Array {
         let (count, check) = self.0.take_changes();
         js_sys::Array::of2(&count.into(), &check.into())
-    }
-
-    /// Only the last deadline crosses into JS, not the grants. The lease ignores past dates.
-    pub fn memory_until(&self) -> f64 {
-        self.1.memory_until() as f64
     }
 
     pub fn empty(exec: Function) -> Result<bool, JsError> {
@@ -144,7 +203,7 @@ impl Database {
             "workspace" => Kind::Workspace,
             _ => return Err(JsError::new("Unknown database kind")),
         };
-        Store::open(database, run, exec).map(|db| Self(Rc::new(db), Rc::default())).map_err(|e| {
+        Store::open(database, run, exec).map(|store| Self(Rc::new(store), None, Rc::default())).map_err(|e| {
             JsError::new(match e {
                 Error::Newer => "This database needs a newer moot.",
                 Error::WrongSchema => "This is not the expected moot database.",

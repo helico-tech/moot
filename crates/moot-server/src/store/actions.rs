@@ -75,7 +75,8 @@ impl Change {
     }
 
     pub(super) fn is_server(&self) -> bool {
-        self.actor.is_some_and(|a| a.server)
+        // An operator has no signed-in actor. Only the server accepts operator actions.
+        self.actor.is_none_or(|a| a.server)
     }
 
     #[cfg(any(not(target_arch = "wasm32"), feature = "worker-checks"))]
@@ -89,7 +90,9 @@ impl Change {
 
     #[cfg(not(target_arch = "wasm32"))]
     pub(super) fn committed(self) {
-        if let Some(action) = self.server_action() {
+        if self.actor.is_some()
+            && let Some(action) = self.server_action()
+        {
             action.log();
         }
     }
@@ -132,7 +135,6 @@ pub(crate) async fn log_links(accounts: &std::sync::Arc<super::Store>) -> Result
     }
 }
 
-#[cfg(not(target_arch = "wasm32"))]
 fn link_target(account: Option<i64>) -> (&'static str, &'static str) {
     if account.is_some() { ("sign-in-link", "account") } else { ("setup-link", "server") }
 }
@@ -148,14 +150,25 @@ impl Out {
         self.action = Some(change);
     }
 
-    #[cfg(not(target_arch = "wasm32"))]
     pub(crate) fn setup(&mut self, by: i64) {
         let actor = Actor { op: "setup.finish", by, noting: Noting::Always, server: true, token: None, asked_by: None };
         self.note(actor.on("account", by));
     }
 
-    /// A link made on the server's own machine, without an account.
-    #[cfg(not(target_arch = "wasm32"))]
+    #[cfg(target_arch = "wasm32")]
+    pub(super) fn rescue(&mut self, account: i64) {
+        self.note(Change {
+            actor: None,
+            op: "rescue",
+            on: "account",
+            id: Some(account),
+            owner: Some(account),
+            channel: None,
+            role: None,
+        });
+    }
+
+    /// A link made by the operator, without an account.
     pub fn command_link(&mut self, account: Option<i64>) {
         let (op, on) = link_target(account);
         self.note(Change { actor: None, op, on, id: account, owner: account, channel: None, role: None });
@@ -192,10 +205,17 @@ pub(super) fn remove_old_actions(tx: &Transaction, now: Time) -> Result<()> {
 }
 
 pub fn links_made(tx: &Transaction, account: i64, now: Time) -> Result<Vec<LinkMade>> {
-    let mut list = tx.prepare_cached(
+    // Match each host's partial index on link actions.
+    let ops = if cfg!(target_arch = "wasm32") {
+        "'account.sign_in_link', 'sign-in-link', 'rescue'"
+    } else {
+        "'account.sign_in_link', 'sign-in-link'"
+    };
+    let sql = format!(
         "SELECT a.time, a.by_id, p.name FROM actions a LEFT JOIN accounts p ON p.id = a.by_id
-         WHERE a.target_id = ?1 AND a.time >= ?2 AND a.op IN ('account.sign_in_link', 'sign-in-link') ORDER BY a.seq DESC",
-    )?;
+         WHERE a.target_id = ?1 AND a.time >= ?2 AND a.op IN ({ops}) ORDER BY a.seq DESC"
+    );
+    let mut list = tx.prepare_cached(&sql)?;
     let link = |row: &Row| Ok(LinkMade { at: Time(row.get(0)?), by_id: row.get(1)?, by_name: row.get(2)? });
     Ok(list.query_map([account, oldest(now)], link)?.collect::<QueryResult<_>>()?)
 }
@@ -310,6 +330,7 @@ fn read(row: &Row) -> QueryResult<Action> {
     };
     let what = match action.op.as_str() {
         "setup-link" => "made a setup link".into(),
+        "rescue" => format!("recovered access to {who}’s account"),
         "setup.finish" => "set up this server".into(),
         "account.sign_in_link" | "sign-in-link" => format!("made a sign-in link for {who}"),
         "account.set_admin" if action.role.as_deref() == Some("server_admin") => format!("made {who} a server admin"),

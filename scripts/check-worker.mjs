@@ -6,6 +6,9 @@ import { serverCheck } from './check-server-check.mjs';
 import { checkTimings } from './check-timings.mjs';
 import { temporary } from './check-temporary-log.mjs';
 import { bodyAdmission, admission, workspaceExpiry } from './check-routing.mjs';
+import { accessExpiry } from './check-access-expiry.mjs';
+import { login } from './check-login.mjs';
+import { providerBrowser } from './check-provider-browser.mjs';
 import { fileDelete, filePages, messageDelete, profileRetry, profileUpdate, routing, uploadCleanup, uploadLimits, workspacePurge } from './check-routing.mjs';
 import { streams } from './check-streams.mjs';
 import { reconnect } from './check-reconnect.mjs';
@@ -25,6 +28,7 @@ const history = {
     'server/0001_start.sql', 'server/0002_tokens.sql', 'server/0003_deleted.sql', 'server/0004_actions.sql',
     'server/0005_uploads.sql', 'worker/server/0001_directory.sql', 'worker/server/0003_limits.sql',
     'worker/server/0004_bucket_clock.sql', 'worker/server/0005_special_limits.sql',
+    'worker/server/0002_access.sql', 'worker/server/0013_access_expiry.sql',
     'worker/server/0006_public_limits.sql', 'worker/server/0007_address_clock.sql',
     'worker/server/0009_diagnostics.sql', 'worker/server/0010_temporary_log.sql', 'worker/server/0012_log_run.sql',
     'worker/server/0014_timings.sql', 'worker/server/0016_rate_clock.sql',
@@ -56,6 +60,7 @@ function before(kind, migration) {
 const worker = `
   export { Fixture } from './check-storage.mjs';
   export { CheckServer, CheckWorkspace } from './check-routing-objects.mjs';
+  import { provider } from './check-provider.mjs';
   import { withUploadBuffers } from './r2.mjs';
   import worker, { settings } from './worker.mjs';
   import { checkLog, capture } from './check-log.mjs';
@@ -220,7 +225,7 @@ const worker = `
         return withUploadBuffers(budget, () => Response.json(results));
       }
       const ids = await request.json();
-      return Response.json({ document: openapi(), scopes: ids.map(id => scope(id)), deployment: await deployment() });
+      return Response.json({ document: openapi(), scopes: ids.map(id => scope(id)), provider: await provider(), deployment: await deployment() });
     }
   };
 `;
@@ -238,6 +243,7 @@ const config = {
       'check-routing-objects.mjs': { type: 'esm', contents: readFileSync('check-routing-objects.mjs', 'utf8') },
       'r2.mjs': { type: 'esm', contents: readFileSync('r2.mjs', 'utf8') },
       'storage.mjs': { type: 'esm', contents: readFileSync('storage.mjs', 'utf8') },
+      'check-provider.mjs': { type: 'esm', contents: readFileSync('check-provider.mjs', 'utf8') },
       'check-storage.mjs': { type: 'esm', contents: readFileSync('check-storage.mjs', 'utf8') },
       'moot_cloudflare.js': { type: 'esm', contents: readFileSync('moot_cloudflare.js', 'utf8') },
       'moot_cloudflare_bg.wasm': { type: 'wasm', contents: readFileSync('moot_cloudflare_bg.wasm') },
@@ -264,7 +270,7 @@ const ids = rows.map(([, item]) => item.post.operationId);
 assert.ok(ids.includes('auth.start') && ids.includes('message.send'));
 // The directory, integrated upload and live-stream prefixes, including 0010 before 0009.
 async function upgrades(object) {
-  for (const [kind, count] of [['server', 6], ['server', 9], ['workspace', 13], ['workspace', 21], ['workspace', 23]]) {
+  for (const [kind, count] of [['server', 6], ['server', 9], ['server', 11], ['workspace', 13], ['workspace', 21], ['workspace', 23]]) {
     const prefix = history[kind].slice(0, count);
     const db = object(`upgrade-${kind}-${prefix.length}`);
     await db.prefix(kind, prefix.map(sql));
@@ -272,7 +278,10 @@ async function upgrades(object) {
     assert.equal(before.version, prefix.length);
     assert.equal(await db.migrate(kind, 'commit'), failed);
     assert.deepEqual(await state(db), before);
+    const saved = [4, count >= 9 && 50, count >= 11 && 1000, count >= 11 && 100];
+    if (kind === 'server') assert.deepEqual(await db.serverPrefix(count), saved);
     assert.equal(await db.migrate(kind), version(kind));
+    if (kind === 'server') assert.deepEqual(await db.serverPrefix(count), saved);
     assert.equal(await db.migrate(kind), version(kind));
     if (kind === 'workspace') {
       assert.deepEqual(await db.tokenKinds(), [0, 1]);
@@ -280,7 +289,7 @@ async function upgrades(object) {
       assert.deepEqual(JSON.parse(await db.index()), [1, 0, 0, 1, 0, 1]);
     }
   }
-  console.log('PASS: M5.9-04, 07 and 06 prefixes, transactional rollback, retained invites, token kinds and FTS');
+  console.log('PASS: M5.9-04, 07, 06 and 05 prefixes, transactional rollback, retained invites, token kinds and FTS');
 }
 
 async function bindings(mf) {
@@ -288,7 +297,7 @@ async function bindings(mf) {
     method: 'POST', body: JSON.stringify([...ids, 'unknown.operation']),
   });
   assert.equal(response.status, 200);
-  const { document, scopes, deployment } = await response.json();
+  const { document, scopes, provider, deployment } = await response.json();
   const site = 'https://moot.example:8443';
   assert.deepEqual(deployment, {
     sent: [site], statuses: [404, 404, 404, 200], reads: ['MOOT_URL', 'MOOT_MAX_UPLOAD', 'MOOT_LOG', 'MOOT_LOG_SLOW'],
@@ -296,6 +305,8 @@ async function bindings(mf) {
   });
   console.log('PASS: pending file RPCs keep both strings reserved through disconnect and release them on interruption');
   console.log('PASS: trusted origin, direct bindings only, upload default and cap, invalid settings fail closed without disclosure');
+  assert.equal(provider, true);
+  console.log('PASS: local OIDC discovery, one-use state, PKCE, token exchange and signed ID token checks');
   assert.equal(document, expected, 'Worker and native OpenAPI documents differ');
   assert.deepEqual(scopes, [...rows.map(([path]) => path.startsWith('/{workspace}/') ? 'workspace' : 'server'), null]);
   console.log(`PASS: workerd generated the native OpenAPI document and resolved ${rows.length} operations and steps`);
@@ -446,6 +457,9 @@ try {
     }
   });
   console.log('PASS: both schemas, refusal, rollback before and after the stamp, restart, retry, FTS triggers and shared Rust search pages');
+  await accessExpiry(config, join(dir, 'expiry'), history.server.slice(0, 10).map(sql));
+  await providerBrowser(config, join(dir, 'provider'));
+  await login(config, join(dir, 'login'));
   await admission(check => run(check, join(dir, 'admission')));
   await run((_, mf) => bodyAdmission(mf), join(dir, 'bodies'));
   await workspaceExpiry(check => run((_, mf) => check(mf), join(dir, 'workspace-expiry')));

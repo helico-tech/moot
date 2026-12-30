@@ -21,7 +21,7 @@ impl Store {
                     row: APP,
                     key: &report.key,
                     saved: &report.saved,
-                    number,
+                    number: Some(number),
                     enabled: report.line.is_some(),
                 };
                 note(tx, item, now)
@@ -42,8 +42,13 @@ impl Store {
         }
         let (row, key) = observation.http.group().ok_or(Error::Value)?;
         let saved = Saved::Http(observation.http);
-        let item =
-            Observation { row, key: &key, saved: &saved, number: observation.number, enabled: observation.enabled };
+        let item = Observation {
+            row,
+            key: &key,
+            saved: &saved,
+            number: Some(observation.number),
+            enabled: observation.enabled,
+        };
         self.write(
             |tx, _| {
                 super::temporary_log::observe(tx, version, observation.generation, now)?;
@@ -71,7 +76,38 @@ impl Store {
             |tx, _| {
                 let levels = run.observed_levels(tx, base, now)?;
                 let (saved, row, key, line) = call.observation(event, now, levels).ok_or(Error::Value)?;
-                let item = Observation { row, key: &key, saved: &saved, number: call.number, enabled: line.is_some() };
+                let item =
+                    Observation { row, key: &key, saved: &saved, number: Some(call.number), enabled: line.is_some() };
+                Ok(if note(tx, item, now)? { line } else { None })
+            },
+            |_| {},
+        )
+    }
+
+    /// Redirects have no numbered HTTP operation. Never save a URL, identity or provider response.
+    #[cfg(feature = "worker-checks")]
+    pub fn record_auth(
+        &self,
+        run: &super::LogRun,
+        base: log::Policy,
+        failure: log::AuthFailure,
+        call: Option<&log::CredentialCall>,
+        now: Time,
+    ) -> Result<Option<String>> {
+        if self.kind() != Kind::Server {
+            return Err(Error::WrongSchema);
+        }
+        self.write(
+            |tx, _| {
+                let levels = run.observed_levels(tx, base, now)?;
+                let (saved, row, key, line) = failure.observation(now, levels, call).ok_or(Error::Value)?;
+                let item = Observation {
+                    row,
+                    key: &key,
+                    saved: &saved,
+                    number: call.map(|call| call.number),
+                    enabled: line.is_some(),
+                };
                 Ok(if note(tx, item, now)? { line } else { None })
             },
             |_| {},
@@ -91,7 +127,7 @@ struct Observation<'a> {
     row: &'static log::Row,
     key: &'a str,
     saved: &'a Saved,
-    number: Number,
+    number: Option<Number>,
     enabled: bool,
 }
 
@@ -111,7 +147,7 @@ fn note(tx: &Transaction, item: Observation<'_>, now: Time) -> Result<bool> {
         )
         .optional()?
         .unwrap_or((now.0, now.0, 0, Vec::new()));
-    requests.push(number);
+    requests.extend(number);
     requests.drain(..requests.len().saturating_sub(log::NUMBERS));
     tx.execute(
         "INSERT OR REPLACE INTO diagnostic_problems(event, digest, first_at, last_at, occurrences, fields, requests)

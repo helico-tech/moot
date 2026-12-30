@@ -1,13 +1,12 @@
 // M5.9-01 only. Compile a slice of today's server without linking native drivers or editing the checkout.
 import { execFileSync } from 'node:child_process';
-import { cpSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { cpSync, mkdirSync, writeFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { select } from './sources.mjs';
 
 const root = resolve(import.meta.dirname, '../..');
 const out = `${root}/target/cloudflare-proof`;
 const stock = process.argv.includes('--stock');
-const read = file => readFileSync(file, 'utf8');
 const metadata = JSON.parse(execFileSync('cargo', ['metadata', '--format-version', '1', '--locked',
   '--filter-platform', 'wasm32-unknown-unknown', '--filter-platform', 'host-tuple'], { cwd: root, maxBuffer: 8 << 20 }));
 function dependency(name) {
@@ -20,9 +19,10 @@ mkdirSync(out, { recursive: true });
 cpSync(`${root}/Cargo.lock`, `${out}/Cargo.lock`);
 const server = dependency('moot-server');
 const shared = ['serde', 'serde_json', 'webauthn-rs', 'webauthn-rs-proto', 'http'].map(name => {
-  const dep = server.dependencies.find(d => d.name === name && !d.kind);
+  const dep = server.dependencies.find(d => d.name === name && !d.kind && (name !== 'webauthn-rs' || !!d.path !== stock));
+  const path = dep.path ? `path = ${JSON.stringify(dep.path)}, ` : '';
   const features = [...dep.features];
-  return `${name} = { version = ${JSON.stringify(dep.req)}, default-features = ${dep.uses_default_features}, features = ${JSON.stringify(features)} }`;
+  return `${name} = { ${path}version = ${JSON.stringify(dep.req)}, default-features = ${dep.uses_default_features}, features = ${JSON.stringify(features)} }`;
 });
 writeFileSync(`${out}/Cargo.toml`, `[workspace]
 [package]
@@ -46,22 +46,7 @@ ${shared.join('\n')}
 uuid = { version = ${version('uuid')}, features = ["js"] }
 wasm-bindgen = ${version('wasm-bindgen')}
 js-sys = ${version('js-sys')}
-${stock ? '' : '[patch.crates-io]\nwebauthn-rs-core = { path = "core" }'}
 `);
-
-if (!stock) {
-  const core = dependency('webauthn-rs-core');
-  if (core.version !== '0.6.3') throw Error('Recheck upstream clock support');
-  const copy = `${out}/core`;
-  cpSync(dirname(core.manifest_path), copy, { recursive: true });
-  writeFileSync(`${copy}/Cargo.toml`, `${read(core.manifest_path)}\n[dependencies.js-sys]\nversion = ${version('js-sys')}\n`);
-  const file = `${copy}/src/core.rs`;
-  const code = read(file);
-  const clock = 'let current_time = SystemTime::now();';
-  if (code.split(clock).length !== 2) throw Error('Registration clock changed');
-  writeFileSync(file, code.replace(clock,
-    'let current_time = SystemTime::UNIX_EPOCH + Duration::from_millis(js_sys::Date::now() as u64);'));
-}
 
 select(`${root}/crates/moot-server/src`, out);
 for (const file of ['lib.rs', 'store.rs', 'check.mjs', 'local.mjs', 'worker.mjs']) cpSync(`${import.meta.dirname}/${file}`, `${out}/${file}`);

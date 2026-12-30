@@ -1,6 +1,7 @@
 [workspace]
 resolver = "3"
 members = ["crates/*"]
+exclude = ["third_party/worker/webauthn-rs", "third_party/worker/webauthn-rs-core"]
 
 [workspace.package]
 version = "0.10.1"
@@ -48,6 +49,7 @@ url = "2.5.9"                          # parsing addresses without an HTTP clien
 wasm-bindgen = "=0.2.130"             # keep the build tool and generated bindings together
 web-push-native = "0.6.0"
 webauthn-rs = { version = "0.6.3", default-features = false, features = ["conditional-ui"] }   # passkeys
+worker-webauthn = { package = "webauthn-rs", version = "=0.6.3", path = "third_party/worker/webauthn-rs", default-features = false, features = ["conditional-ui"] } # ADR 0018
 webauthn-rs-proto = "0.6.3"            # for ResidentKeyRequirement, which webauthn-rs does not pass on
 
 [workspace.lints.rust]

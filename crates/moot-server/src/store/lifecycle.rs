@@ -128,13 +128,16 @@ pub fn attempting(tx: &Transaction, id: i64) -> Result<()> {
     Ok(())
 }
 
-pub fn next_wake(tx: &Transaction, now: Time, floor: Time) -> Result<u32> {
+/// Continue a backlog soon; otherwise wake hourly only while retaining deleted workspaces.
+pub fn next_wake(tx: &Transaction, now: Time, floor: Option<Time>) -> Result<Option<Time>> {
     let sql = "SELECT 1 FROM workspaces WHERE NOT ready OR dirty OR purging OR (deleted_at <= ?1 AND ?2) LIMIT 1";
-    if tx.prepare_cached(sql)?.exists(params![now.0 - super::workspaces::KEPT, now.0 >= floor.0])? {
-        return Ok(60_000);
+    // Only an alarm can confirm the grace period. A request preserves any earlier wakeup.
+    let past_grace = floor.is_some_and(|at| now >= at);
+    if tx.prepare_cached(sql)?.exists(params![now.0 - super::workspaces::KEPT, past_grace])? {
+        return Ok(Some(Time(now.0 + 60_000)));
     }
     let retained = tx.prepare_cached("SELECT 1 FROM workspaces WHERE deleted_at IS NOT NULL LIMIT 1")?.exists([])?;
-    Ok(if retained { 3_600_000 } else { 0 })
+    Ok(retained.then_some(Time(now.0 + identity::HOUR)))
 }
 
 /// Each local contributor keeps its own deadline even when a remote repair is pending.

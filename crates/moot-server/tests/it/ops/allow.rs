@@ -190,10 +190,16 @@ mod answer {
             410,
             "This question is over. Ask again from where you came.",
         );
-        assert_eq!(ada.call("allow.answer", yes).await["outcome"], "go");
+        // Even a first passkey, with no assertion to show yet, requires this session to have seen the page.
+        let other = ada.with_session().await;
+        assert_eq!(other.fails("allow.answer", yes.clone()).await.status, 409);
+        shows(&other, &asked).await;
+        // Both have seen it. The first preview still works, but the second session cannot take over.
+        assert_eq!(ada.call("allow.answer", yes.clone()).await["outcome"], "go");
+        assert_eq!(other.fails("allow.answer", yes).await.status, 410);
+        assert_eq!(other.fails("allow.show", page(&asked)).await.status, 410);
         assert_eq!(shows(&ada, &asked).await["outcome"], "go", "the page was loaded again");
         // Only in the session that pressed.
-        let other = ada.with_session().await;
         assert_eq!(other.fails("passkey.finish", make(&other).await).await.status, 410);
         let (made, _, new) = ada.sign_in("passkey.finish", make(&ada).await).await;
         assert_eq!(made["name"], "Laptop", "the name that was asked for");
@@ -201,6 +207,25 @@ mod answer {
         assert_eq!(new.call("passkey.create", again).await, made);
         assert_eq!(shows(&new, &asked).await["outcome"], "done");
         assert_eq!(s.ask_server("SELECT json(count(*)) FROM passkeys").await, 1);
+    }
+
+    #[tokio::test]
+    async fn only_the_claiming_session_can_cancel_its_browser_step() {
+        let s = TestServer::start().await;
+        let (key, _, ada) = another(&s.member("ada").await, "Mine").await;
+        let other = ada.with_session().await;
+        let program = ada.with_server_token(May::Manage).await;
+        let asked = program.needs_a_yes("passkey.create", nothing()).await;
+        let competing = crate::signing_in::yes(&other, &key, &asked).await;
+        let (told, winner) = says_yes(&ada, &key, &asked).await;
+        assert_eq!(told["outcome"], "go");
+        assert_eq!(other.fails("allow.answer", competing).await.status, 410);
+        let no = json!({"secret": secret_of(&asked), "allow": false});
+        assert_eq!(other.fails("allow.answer", no.clone()).await.status, 410);
+        assert_eq!(shows(&winner, &asked).await["outcome"], "go");
+        assert_eq!(winner.call("allow.answer", no).await["outcome"], "no");
+        assert_eq!(shows(&winner, &asked).await["outcome"], "no");
+        assert_eq!(program.fails("passkey.create", json!({"question": asked["question"]})).await.status, 403);
     }
 
     /// `provider.connect`: the button leads to the provider, and coming back answers it.

@@ -32,7 +32,7 @@ sh proof/cloudflare/run.sh           # expected eight PASS lines
 rustfmt --edition 2024 --check --config skip_children=true proof/cloudflare/{lib,store}.rs
 ```
 
-Run these in order, not concurrently. Both builds use `target/cloudflare-proof/`. Playwright intercepts all requests
+Since M5.9-05 the default run uses the [Worker clock adaptation](../../docs/adr/0018-worker-passkey-clock.md) instead of making another private copy. `--stock` still selects the unmodified registry verifier for this experiment. Run these in order, not concurrently. Both builds use `target/cloudflare-proof/`. Playwright intercepts all requests
 to `https://moot.test` and a second port. It passes JSON and cookie headers to local test RPCs. No external traffic,
 real TLS endpoint or Cloudflare credentials. The local entry point `local.mjs` returns 404 over HTTP. The test removes
 its temporary object storage after three workerd processes have used it. No hosted resources to remove.

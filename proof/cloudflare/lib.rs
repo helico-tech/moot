@@ -40,6 +40,14 @@ mod passkeys {
     use std::sync::{Mutex, PoisonError};
     include!("passkeys.rs");
 
+    fn broken(_: WebauthnError) -> store::Error {
+        store::Error::Other("webauthn-rs cannot start".into())
+    }
+
+    fn failed(reason: &'static str) {
+        event::auth::not_signed_in { with: "passkey", reason }.log();
+    }
+
     fn refused(reason: &'static str) -> ApiError {
         match reason {
             "another_challenge" | "another_address" => invalid(reason),
@@ -51,9 +59,11 @@ mod passkeys {
 mod auth {
     use super::*;
     pub use moot_server::secrets::{hash, secret, uid};
-    use passkeys::New;
+    use passkeys::{New, Site};
+    use serde_json::Map;
     use std::convert::Infallible as Identity;
     use store::NewAccount;
+    use webauthn_rs::prelude::{AuthenticationResult, DiscoverableAuthentication, Passkey};
     include!("identity.rs");
 
     pub async fn to_the_end<T>(work: impl Future<Output = Result<T, ApiError>>) -> Result<T, ApiError> {
@@ -65,12 +75,13 @@ mod setup {
     use super::*;
     use auth::{Opening, Way, add_person};
     use moot_api::{FinishPasskey, Start, StartSetup};
+    use moot_server::session::Wanted;
     use passkeys::{New, Person, What, Whose};
     include!("setup.rs");
 }
 mod login {
     use super::*;
-    use auth::Opening;
+    use auth::{self as session, Opening};
     use moot_api::{Done, Finish, Start};
     use passkeys::{Site, What, Whose};
     use serde_json::Map;

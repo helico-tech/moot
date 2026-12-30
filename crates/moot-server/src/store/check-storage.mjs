@@ -139,8 +139,25 @@ export class Fixture extends DurableObject {
       if (kind === 'workspace') this.seed('first');
       else storage.sql.exec('CREATE TABLE moot_schema(singleton INTEGER PRIMARY KEY, kind TEXT, version INTEGER)');
       for (const sql of files.slice(kind === 'workspace' ? 1 : 0)) storage.sql.exec(`${sql}\n;\nSELECT 1;`);
+      if (kind === 'server') {
+        storage.sql.exec(`INSERT INTO accounts (uid, handle, name, server_admin, created_at)
+          VALUES (zeroblob(16), 'ana', 'Ana', 1, 1);
+          INSERT INTO sessions (account_id, hash, created_at, verified_at, last_used_at)
+          VALUES (1, zeroblob(32), 2, 3, 4)`);
+        if (files.length >= 9) storage.sql.exec(`INSERT INTO rate_buckets(kind, owner, full_at, charged_at) VALUES ('session',1,500,450)`);
+        if (files.length >= 11) storage.sql.exec(`INSERT INTO link_limits VALUES (zeroblob(32), 1234, 234);
+          INSERT INTO access_keys VALUES (zeroblob(32), 'rescue', zeroblob(32), 1, 0, 100)`);
+      }
       storage.sql.exec('INSERT OR REPLACE INTO moot_schema VALUES (1, ?, ?)', kind, files.length);
     });
+  }
+
+  serverPrefix(count) {
+    const sql = this.ctx.storage.sql;
+    return [sql.exec('SELECT last_used_at FROM sessions JOIN accounts ON accounts.id = sessions.account_id WHERE server_admin').one().last_used_at,
+      count >= 9 && sql.exec("SELECT full_at - charged_at AS debt FROM rate_buckets WHERE kind = 'session' AND owner = 1").one().debt,
+      count >= 11 && sql.exec('SELECT full_at - charged_at AS debt FROM link_limits').one().debt,
+      count >= 11 && sql.exec('SELECT used_at FROM access_keys WHERE NOT active').one().used_at];
   }
 
   migrate(kind, fault) {

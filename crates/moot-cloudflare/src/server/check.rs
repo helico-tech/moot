@@ -79,7 +79,19 @@ impl Server {
             return Err(unavailable());
         }
         let connected = connected.as_f64().filter(|n| *n >= 0.0).ok_or_else(unavailable)? as u64;
-        // Delivery and provider services are still absent. Public dispatch stays disabled.
+        let mut wrong = Vec::new();
+        let provider = if self.access.provider.is_some() {
+            let counts = provider_log::Counts::read(run, check.measure.as_ref().ok_or_else(unavailable)?)?;
+            if counts.failing() {
+                wrong.push(moot_api::Wrong {
+                    what: "provider_fails".into(),
+                    message: "Sign-ins are failing. Look for auth.provider_failed in the log.".into(),
+                });
+            }
+            Some(counts.provider)
+        } else {
+            None
+        };
         let mut result = moot_api::ServerCheck {
             report: String::new(),
             version: moot_server::VERSION.into(),
@@ -89,9 +101,9 @@ impl Server {
             workspaces,
             pushes: Vec::new(),
             webhooks: Vec::new(),
-            provider: None,
+            provider,
             settings: moot_api::ServerSettings { file: None, settings: check.sources.clone() },
-            wrong: Vec::new(),
+            wrong,
             log: run.show(check.base, Clock.now()),
         };
         result.report = moot_server::check_text(&result);
@@ -174,7 +186,7 @@ impl CheckFiles {
             // A failed measurement still used the credential. Only success guarantees we
             // rechecked it after the last await; a failure can itself be a lost credential.
             if result.is_ok() || self.server.db.read(|tx| recheck(tx, &self.plan.me)).is_ok() {
-                self.server.touch(&Asks { account: Some(self.plan.me), caller: None });
+                self.server.note_use(&Asks { account: Some(self.plan.me), caller: None }, None);
             }
             self.server.reply(result)
         })

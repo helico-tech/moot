@@ -1,6 +1,6 @@
 use moot_api::{
-    Account, ApiError, CreateInvite, Done, ErrorCode, FinishPasskey, Invite, InviteLink, InviteShown, List,
-    MyWorkspace, NewInvite, Nothing, RevokeInvite, Start, StartInvite, Time, ToProvider,
+    Account, ApiError, CreateInvite, Done, FinishPasskey, Invite, InviteLink, InviteShown, List, MyWorkspace,
+    NewInvite, Nothing, RevokeInvite, Start, StartInvite, ToProvider,
 };
 
 use serde_json::Value;
@@ -9,10 +9,11 @@ use url::Url;
 use super::{Cx, account, invalid};
 use crate::auth::{Opening, Way, add_person};
 use crate::log::event;
-use crate::passkeys::{self, Person, What, Whose};
+use crate::passkeys::Whose;
 use crate::provider::{self, Aim};
-use crate::store::{self, Handles, Transaction, Uid};
-use crate::{App, Server, auth, invitations, membership, text};
+use crate::session::{Invited, free_handle};
+use crate::store::{self, Handles, Uid};
+use crate::{App, Server, auth, invitations, membership};
 
 pub async fn create(app: &App, cx: &Cx, input: CreateInvite, actor: store::Actor) -> Result<NewInvite, ApiError> {
     let (caller, now) = (cx.caller()?.clone(), app.clock.now());
@@ -78,30 +79,20 @@ pub async fn show(server: &Server, cx: &Cx, input: InviteLink) -> Result<InviteS
 
 pub async fn start(app: &App, cx: &Cx, input: StartInvite) -> Result<Start, ApiError> {
     let site = cx.site(app)?;
-    let (token, handle, name) = may_come(app, &input).await?;
-    let uid = auth::uid()?;
-    let (options, made) = passkeys::ask_for_new(site, &uid, &handle, &name, Vec::new())?;
-    let what = What::Invite { workspace: app.id, token, person: Person { uid, handle, name, made } };
-    Ok(Start { attempt: app.attempts.add(Whose::of(cx), site, what, app.clock.now())?, options })
+    may_come(app, &input).await?.start(&app.attempts, Whose::of(cx), app.id, site, app.clock.now())
 }
 
 pub async fn finish(app: &App, cx: &Cx, input: FinishPasskey) -> Result<Account, ApiError> {
     let site = cx.site(app)?;
-    let called = text::name(&input.name).map_err(|e| e.at("name"))?;
-    passkeys::check_size(&input.credential)?;
-    let (token, person) = match app.attempts.take(&input.attempt, site, app.clock.now())? {
-        What::Invite { workspace, token, person } if workspace == app.id => (token, person),
-        _ => return Err(passkeys::too_late()),
-    };
-    let Person { uid, handle, name, made } = person;
-    let new = passkeys::new_one(site, &made, input.credential, called)?;
-    let_in(app, cx, token, (uid, handle, name), Way::Passkey(Box::new(new))).await
+    let (Invited { token, handle, name }, uid, way) =
+        Invited::finish(&app.attempts, app.id, site, input, app.clock.now())?;
+    let_in(app, cx, token, (uid, handle, name), way).await
 }
 
 pub async fn use_provider(app: &App, cx: &Cx, input: StartInvite) -> Result<ToProvider, ApiError> {
     provider::of(app)?;
-    let (token, handle, name) = may_come(app, &input).await?;
-    provider::begin(app, cx, Aim::Join { workspace: app.address.clone(), token, handle, name })
+    let invited = may_come(app, &input).await?;
+    provider::begin(app, cx, Aim::Join { workspace: app.address.clone(), id: app.id, invited })
 }
 
 /// Makes an account for somebody with an invite, and puts them in the workspace.
@@ -117,11 +108,10 @@ pub async fn let_in(
     let account = auth::to_the_end(async move {
         let _turn = app.my_turn().await?;
         // It took a while to get here: somebody else may have had the last use, or the handle.
-        works(&app, token).await?;
-        no_bot(&app, &handle).await?;
+        works(&app, token, &handle).await?;
         let now = app.clock.now();
         let account = app.accounts.write(move |tx, out| {
-            free(tx, &handle, now)?;
+            free_handle(tx, &handle, now)?;
             let account = add_person(tx, out, (uid, &handle, &name), false, &way, &opening)?;
             Ok((account, store::handles(tx, now)?))
         });
@@ -174,37 +164,15 @@ async fn bring_in(app: &App, token: [u8; 32], uid: Uid, account: Account, handle
 }
 
 /// The hash of the token, the handle and the name of somebody new, when the invite lets them in with that handle.
-async fn may_come(app: &App, input: &StartInvite) -> Result<([u8; 32], String, String), ApiError> {
-    let name = text::name(&input.name).map_err(|e| e.at("name"))?;
-    let handle = text::handle(&input.handle).map_err(|e| e.at("handle"))?;
-    let token = auth::hash(&input.token);
-    works(app, token).await?;
-    no_bot(app, &handle).await?;
-    let (wanted, now) = (handle.clone(), app.clock.now());
-    app.accounts.read(move |tx| free(tx, &wanted, now)).await?;
-    Ok((token, handle, name))
+async fn may_come(app: &App, input: &StartInvite) -> Result<Invited, ApiError> {
+    let invited = Invited::of(input)?;
+    works(app, invited.token, &invited.handle).await?;
+    let (wanted, now) = (invited.handle.clone(), app.clock.now());
+    app.accounts.read(move |tx| free_handle(tx, &wanted, now)).await?;
+    Ok(invited)
 }
 
-/// Whether the invite with this token still lets somebody in.
-async fn works(app: &App, token: [u8; 32]) -> Result<(), ApiError> {
-    let now = app.clock.now();
-    Ok(app.store.read(move |tx| store::invite_behind(tx, &token, now).map(drop)).await?)
-}
-
-/// Whether no bot of the workspace has this handle: else what is meant for the bot goes to them.
-async fn no_bot(app: &App, handle: &str) -> Result<(), ApiError> {
-    let wanted = handle.to_string();
-    if app.store.read(move |tx| store::is_handle_of_bot(tx, &wanted)).await? {
-        return Err(ApiError::new(ErrorCode::Conflict, "That handle is taken.").at("handle"));
-    }
-    Ok(())
-}
-
-/// Whether no account has this handle, and it is not kept for one.
-fn free(tx: &Transaction, handle: &str, now: Time) -> store::Result<()> {
-    if !store::handle_is_free(tx, handle, None, now)? {
-        let text = "That handle is taken. If it is yours, sign in.";
-        return Err(ApiError::new(ErrorCode::Conflict, text).at("handle").into());
-    }
-    Ok(())
+async fn works(app: &App, token: [u8; 32], handle: &str) -> Result<(), ApiError> {
+    let (wanted, now) = (handle.to_owned(), app.clock.now());
+    Ok(app.store.read(move |tx| membership::may_join(tx, &token, &wanted, now)).await?)
 }

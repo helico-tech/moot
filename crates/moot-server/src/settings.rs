@@ -194,7 +194,7 @@ macro_rules! login_rules {
 mod table;
 pub use table::*;
 #[cfg(test)]
-use worker::{InvalidBinding, Origin};
+use worker::{BindingIssuer, InvalidBinding, Origin};
 
 /// Not checked to its end: a name can lead somewhere only while moot binds it.
 #[derive(PartialEq)]
@@ -207,23 +207,10 @@ pub struct Url(pub String);
 pub struct LogSize(pub u64);
 #[derive(PartialEq)]
 pub struct Issuer(pub String);
-#[derive(PartialEq)]
-pub struct Name(pub String);
-#[derive(PartialEq)]
-pub struct Text(pub String);
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Format {
     Text,
     Json,
-}
-/// Not `Debug`.
-#[derive(PartialEq)]
-pub struct Secret(String);
-
-impl Secret {
-    pub fn expose(&self) -> &str {
-        &self.0
-    }
 }
 
 impl Value for String {
@@ -287,21 +274,6 @@ impl Value for Issuer {
     }
 }
 
-impl Value for Name {
-    fn read(text: &str) -> Result<Self, String> {
-        provider::name(text).map(Self)
-    }
-}
-
-impl Value for Text {
-    fn read(text: &str) -> Result<Self, String> {
-        match text.trim().is_empty() || text.contains(char::is_control) {
-            true => Err("write it on one line".into()),
-            false => Ok(Self(text.into())),
-        }
-    }
-}
-
 impl Value for Format {
     fn read(text: &str) -> Result<Self, String> {
         match text.trim().to_ascii_lowercase().as_str() {
@@ -309,14 +281,6 @@ impl Value for Format {
             "json" => Ok(Self::Json),
             _ => Err("write text or json".into()),
         }
-    }
-}
-
-impl Value for Secret {
-    const SECRET: bool = true;
-
-    fn read(text: &str) -> Result<Self, String> {
-        Text::read(text).map(|text| Self(text.0)).map_err(|_| "the secret has to be one line".into())
     }
 }
 

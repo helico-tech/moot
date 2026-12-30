@@ -1,5 +1,6 @@
 // Local subclasses only. Neither fixture accounts nor failure switches exist in worker.mjs.
 import { Server, Workspace } from './worker.mjs';
+import { TestProvider } from './check-provider.mjs';
 import { open } from './storage.mjs';
 import { read, withUploadBuffers, checkReads, uploadSizes } from './r2.mjs';
 
@@ -46,6 +47,7 @@ export class CheckServer extends Server {
       },
       delete: async keys => {
         if (this.fault === 'hold delete' && keys[0].endsWith('/held')) await this.hold();
+        if (this.fault === 'hold discard') await this.hold();
         if (this.fault === 'before delete') throw new Error('Storage unavailable');
         await bucket.delete(keys);
         if (this.fault === 'after delete') throw new Error('Lost delete reply');
@@ -78,7 +80,21 @@ export class CheckServer extends Server {
         return object;
       },
     };
-    super(ctx, { ...env, FILES: files });
+    env = { ...env, FILES: files };
+    if (env.BEFORE_EXPIRY) {
+      const { files, address, full } = JSON.parse(env.BEFORE_EXPIRY);
+      const sql = ctx.storage.sql;
+      for (const file of files) sql.exec(file + '\n; SELECT 1;');
+      sql.exec('CREATE TABLE moot_schema(singleton INTEGER PRIMARY KEY, kind TEXT, version INTEGER)');
+      sql.exec("INSERT INTO moot_schema VALUES (1, 'server', ?)", files.length);
+      sql.exec('INSERT INTO link_limits VALUES (?, ?)', new Uint8Array(address).buffer, full);
+    }
+    const provider = env.TEST_PROVIDER ? new TestProvider(env.TEST_PROVIDER) : null;
+    if (env.TEST_PROVIDER === 'throwing-getter') {
+      env = Object.create(env, { MOOT_OIDC_CLIENT_SECRET: { get() { throw Error('not-a-real-secret'); } } });
+    }
+    super(ctx, env, provider?.fetch);
+    this.provider = provider;
     const storage = ctx.storage;
     const transaction = storage.transactionSync.bind(storage);
     storage.transactionSync = work => {
@@ -134,7 +150,8 @@ export class CheckServer extends Server {
       const send = sequence(deadline);
       return (id, message) => {
         const command = JSON.parse(message)[1];
-        const op = typeof command === 'string' ? command : Object.keys(command)[0];
+        const op = command.Create ? 'Create' + Object.keys(command.Create.creation)[0] :
+          typeof command === 'string' ? command : Object.keys(command)[0];
         if (command.Listen) this.readers.push(command.Listen.length);
         else if (deadline === undefined) this.lookup = `${id}:${op}`;
         else this.repairLookup = `${id}:${op}`;
@@ -144,7 +161,36 @@ export class CheckServer extends Server {
     const send = this.send;
     this.send = async (id, message, deadline) => {
       const [key, command] = JSON.parse(message);
-      const op = typeof command === 'string' ? command : Object.keys(command)[0];
+      const op = command.Create ? 'Create' + Object.keys(command.Create.creation)[0] :
+        typeof command === 'string' ? command : Object.keys(command)[0];
+      if (this.provider && ['MayJoin', 'Join'].includes(op) && /not-a-real-|id\.example|private-subject|__Host-/.test(message)) {
+        throw Error('Private provider data in workspace RPC');
+      }
+      if (['CheckScope', 'PrepareApproval', 'CheckApproval', 'CreateInvite', 'CreateToken', 'CreateRole', 'CheckRoleLoss', 'ConfirmToken', 'UndoToken'].includes(op) &&
+          (/not-a-real-|__Host-|"question":"|"credential"|"secret"|moot_[\w-]{43}/.test(message))) {
+        throw Error('Private approval data in workspace RPC');
+      }
+      if (command.Create && this.fault === 'revoke at commit') {
+        await this.env.WORKSPACES.getByName(id).changeGrant(command.Create.authority.grant.Token[0], 'revoke');
+      }
+      if (op === 'CreateToken' && this.fault === 'ordinary conflict') {
+        return JSON.stringify({ Err: { code: 'conflict', message: 'This changed since you looked. Look again.' } });
+      }
+      if (op === 'CreateToken' && this.fault === 'full at commit') {
+        await this.env.WORKSPACES.getByName(id).token('moot_not-a-real-final-slot', 'read');
+      }
+      if (op === 'CreateToken' && this.fault === 'rename at commit') {
+        await this.env.WORKSPACES.getByName(id).renameBot(command.Create.creation.Token.input.user, 'replaced');
+      }
+      if (op === 'CreateRole') {
+        const team = this.env.WORKSPACES.getByName(id);
+        if (this.fault === 'expire at role commit') await team.changeGrant(command.Create.authority.grant.Token[0], 'expire');
+        if (['rename role target', 'replace role target', 'already changed', 'only owner', 'demote actor'].includes(this.fault)) {
+          await team.changeRoleFixture(this.fault);
+        }
+        if (['rollback role', 'lost role receipt'].includes(this.fault)) await team.loseWorkspaceReceipt(this.fault === 'rollback role');
+      }
+      if (this.fault === 'unknown role' && op === 'CheckRoleLoss') throw Error('Readback failed');
       if (command.Call?.op === 'file.upload') {
         const { stream, initial, staged, oversized, body } = command.Call;
         if (oversized && body !== null) throw new Error('Retained oversized body');
@@ -180,8 +226,42 @@ export class CheckServer extends Server {
         if (this.fault === 'deactivate before commit') await team.deactivate();
         if (this.fault === 'replace before commit') await team.replaceStamp('replaced');
       }
-      if (op === 'Probe' && this.fault === 'after Probe') this.probeWake = await this.ctx.storage.getAlarm();
-      const reply = await send(id, message, deadline);
+      if (op === 'Probe' && this.fault === 'after Probe') {
+        this.probeWake = { cleanup: await storage.get('cleanupAt'), access: await storage.get('accessAt'), alarm: await storage.getAlarm() };
+      }
+      // Approval fixtures advance only the Server's application clock. A later receipt
+      // or undo still runs under the original, real two-second handoff deadline.
+      const simulated = Date.now;
+      if (this.approvalClock) Date.now = this.approvalClock;
+      let reply;
+      try { reply = await send(id, message, deadline); }
+      finally { Date.now = simulated; }
+      // The first check in allow.answer is authority only. Lose the second, after proof and claim.
+      if (this.fault === 'lost final preview' && command.CheckApproval?.input) {
+        if (this.faultTime) Date.now = () => this.faultTime;
+        throw Error('Lost preview');
+      }
+      if (this.fault === 'unknown role' && op === 'CreateRole') throw Error('Lost reply');
+      if (this.fault === 'late role' && op === 'CheckApproval') Date.now = () => this.faultTime;
+      if (op === 'CheckApproval' && this.fault === 'expire approver') {
+        this.ctx.storage.sql.exec('UPDATE sessions SET last_used_at = ? WHERE account_id = 1', Date.now() - 90 * day);
+      }
+      if (this.fault === 'expire server token' && op === 'Mine') this.ageUnusedToken(6);
+      if (command.Create && this.fault === `malformed ${op}`) return JSON.stringify({ Ok: {} });
+      if (op === 'CreateToken' && this.fault) {
+        const team = this.env.WORKSPACES.getByName(id);
+        if (this.fault === 'clock after create' || (this.fault === 'rename at commit' && this.faultTime)) Date.now = () => this.faultTime;
+        if (['manage deadline', 'idle deadline', 'no deadline'].includes(this.fault)) {
+          await team.grantDeadline(command.Create.authority.grant.Token[0], this.fault, this.faultTime);
+        }
+        if (this.fault === 'end session after create') this.forget(1);
+        if (this.fault === 'replace before undo') await team.changeGrant(JSON.parse(reply).Ok.id, 'replace');
+        if (['before UndoToken', 'after UndoToken', 'expire after create'].includes(this.fault)) {
+          await team.changeGrant(command.Create.authority.grant.Token[0], 'expire');
+        }
+      }
+      if (op === 'ConfirmToken' && ['manage deadline', 'idle deadline'].includes(this.fault)) Date.now = () => this.faultTime;
+      if (this.fault === 'lost confirmation and undo' && ['ConfirmToken', 'UndoToken'].includes(op)) throw Error('Lost reply');
       if (op === 'Call') {
         this.calls++;
         if (this.clock) Date.now = () => this.clock[3] ?? this.clock[2];
@@ -302,15 +382,25 @@ export class CheckServer extends Server {
   diagnosticFault(fault) {
     const storage = this.ctx.storage;
     const server = this;
-    let changed;
-    const db = open({
-      transactionSync: work => storage.transactionSync(() => {
+    // Inject only at the storage seam; keep the configured Access and address book alive.
+    this.diagnosticFailure = fault;
+    if (this.intercepted) return;
+    this.intercepted = true;
+    const transaction = storage.transactionSync.bind(storage);
+    const exec = storage.sql.exec.bind(storage.sql);
+    let changed, inside;
+    storage.transactionSync = work => transaction(() => {
         changed = false;
-        const result = work();
-        if (changed && fault === 'commit') throw Error('not-a-real-secret');
-        return result;
-      }),
-      sql: { exec(statement, ...values) {
+        inside = true;
+        try {
+          const result = work();
+          if (changed && server.diagnosticFailure === 'commit') throw Error('not-a-real-secret');
+          return result;
+        } finally { inside = false; }
+    });
+    storage.sql.exec = (statement, ...values) => {
+        if (!inside) return exec(statement, ...values);
+        const fault = server.diagnosticFailure;
         if ((fault === 'touch' && /UPDATE (sessions|tokens) SET last_used_at/.test(statement)) ||
             (fault === 'log completion' && server.completed && statement.includes('UPDATE temporary_log')) ||
             (fault === 'change full' && statement.includes('UPDATE temporary_log SET by_id')) ||
@@ -333,10 +423,8 @@ export class CheckServer extends Server {
             throw Error('not-a-real-secret');
           }
         }
-        return storage.sql.exec(statement, ...values);
-      } },
-    }, 'server');
-    this.db = db;
+        return exec(statement, ...values);
+    };
   }
   takeCounts() { return JSON.stringify(this.counts.splice(0)); }
   version = '00000000-0000-4000-8000-000000000001';
@@ -373,13 +461,13 @@ export class CheckServer extends Server {
     this.expiresAt = Date.now() + 60_000;
     const used = this.expiresAt - 90 * day, sql = this.ctx.storage.sql;
     sql.exec('UPDATE sessions SET last_used_at = ? WHERE account_id = 11', used);
-    sql.exec("UPDATE tokens SET created_at = ?, last_used_at = NULL WHERE may = 'manage'", used);
+    sql.exec("UPDATE tokens SET created_at = ?, last_used_at = NULL WHERE name = 'operator'", used);
     return used;
   }
   credentialsUsed() {
     const sql = this.ctx.storage.sql;
     return [sql.exec('SELECT last_used_at FROM sessions WHERE account_id = 11').one().last_used_at,
-      sql.exec("SELECT last_used_at FROM tokens WHERE may = 'manage'").one().last_used_at];
+      sql.exec("SELECT last_used_at FROM tokens WHERE name = 'operator'").one().last_used_at];
   }
   calls = 0;
   timingWrites = 0;
@@ -403,7 +491,7 @@ export class CheckServer extends Server {
     this.resumeList = null;
   }
   expireManager() {
-    this.ctx.storage.sql.exec("UPDATE tokens SET manage_until = ? WHERE may = 'manage'", Date.now() - 1);
+    this.ctx.storage.sql.exec("UPDATE tokens SET manage_until = ? WHERE name = 'operator'", Date.now() - 1);
   }
   rotate() { this.ctx.storage.sql.exec('UPDATE sessions SET hash = zeroblob(32) WHERE account_id = 11'); }
   async checkList(health, options) {
@@ -593,10 +681,6 @@ export class CheckServer extends Server {
         (account_id, hash, created_at, verified_at, last_used_at) VALUES (11, ?, ?, ?, ?) RETURNING id`,
         await hash('not-a-real-session-extra'), now, now, now).one().id;
     }
-    if (step === 'end extra') {
-      if (!this.db.end_test_session(BigInt(this.extra), 11n)) throw new Error('No logout');
-      await this.streams.flush();
-    }
     if (step === 'bot') await team.presenceBot();
     if (step === 'grace') {
       const readers = this.streams.readers();
@@ -780,12 +864,39 @@ export class CheckServer extends Server {
   async request(message, body, number, cli) {
     this.lookup = undefined;
     if (number && (this.reportLevel || this.health)) return this.diagnostic(message, number, cli);
-    if (!this.now) return super.request(message, body);
-    const original = Date.now;
-    Date.now = () => this.now;
-    try { return await super.request(message, body); }
-    finally { Date.now = original; }
+    // Only the isolated clock scenarios advance time; restore it even if the request fails.
+    const now = Date.now;
+    if (this.faultTime) this.approvalClock = now;
+    if (this.now) Date.now = () => this.now;
+    let reply;
+    try { reply = await super.request(message, body); }
+    finally { this.approvalClock = undefined; if (Date.now !== now) Date.now = now; }
+    if (this.fault === 'after role request' && JSON.parse(message).op === 'user.set_role') throw Error('Lost reply');
+    if (this.fault === 'after token request' && JSON.parse(message).op === 'token.create') throw Error('Lost reply');
+    if (this.fault === 'after invite request' && JSON.parse(message).op === 'invite.create') throw Error('Lost reply');
+    if (this.fault !== 'previous server.info' || JSON.parse(message).op !== 'server.info') return reply;
+    return JSON.stringify([...JSON.parse(reply).slice(0, 3), 'previous-deployment']);
   }
+  savedProviderCounts() { return this.ctx.storage.kv.get('providerCounts'); }
+  providerCounts = (what, value) => {
+    if (this.diagnosticFailure === 'provider counts') throw Error('not-a-real-secret');
+    if (value === undefined) return this.ctx.storage.kv.get('providerCounts');
+    this.ctx.storage.kv.put('providerCounts', value);
+  };
+  async providerObservation() {
+    if (!this.provider || !this.producers && !this.health) return;
+    return this.ctx.blockConcurrencyWhile(async () => {
+      try { return this.db.check_provider(this.logEnv(), this.inspect, this.providerCounts); }
+      catch { /* An observation is never needed for sign-in. */ }
+    });
+  }
+  async redirect(message) {
+    if (this.fault === 'before redirect') throw Error('Interrupted');
+    const reply = await super.redirect(message);
+    if (this.fault === 'after redirect') throw Error('Lost reply');
+    return reply;
+  }
+  memoryUntil() { return this.memory.until; }
   async diagnostic(message, number, cli) {
     const received = this.clock?.[0] ?? Date.now();
     const health = this.health && JSON.parse(message).op === 'server.check'
@@ -808,24 +919,26 @@ export class CheckServer extends Server {
     });
     const result = await gated(async () => {
       const admitted = this.clock?.[1] ?? Date.now();
-      await this.armCleanup();
-      let send = this.sequence(), measure;
-      if (health) {
-        this.health = health;
-        measure = what => {
-          if (what === 'connected') return this.streams.readers().length;
-          health.measured++;
-          if (this.fault === 'size') throw Error('not-a-real-secret');
-          if (this.fault === 'fraction') return 1.5;
-          return this.databaseSize();
-        };
-        send = (id, message) => read(() => this.checkDatabase(health, id, message));
-      }
-      const admission = this.health && Number.isSafeInteger(received) && Number.isSafeInteger(admitted)
-        ? [received, admitted] : undefined;
-      const metadata = JSON.stringify({ number, cli: !!cli, http: !!this.http, admission, producers: !!this.producers });
-      return this.db.check_report(message, send, metadata, this.logEnv(), this.inspect,
-        [measure, () => this.arm(), room => JSON.stringify(this.streams.presence.snapshot(this.streams.readers(), null, Date.now(), true).active(JSON.parse(room)))]);
+      return this.requestTurn(message, (send, active, withdraw, arm) => {
+        let measure;
+        if (health) {
+          this.health = health;
+          measure = what => {
+            if (what === 'connected') return this.streams.readers().length;
+            if (what === 'provider') return this.providerCounts(what);
+            health.measured++;
+            if (this.fault === 'size') throw Error('not-a-real-secret');
+            if (this.fault === 'fraction') return 1.5;
+            return this.databaseSize();
+          };
+          send = (id, message) => read(() => this.checkDatabase(health, id, message));
+        }
+        const admission = this.health && Number.isSafeInteger(received) && Number.isSafeInteger(admitted)
+          ? [received, admitted] : undefined;
+        const metadata = JSON.stringify({ number, cli: !!cli, http: !!this.http, admission, producers: !!this.producers });
+        return this.db.check_report(message, send, metadata, this.logEnv(), this.inspect,
+          [measure, arm, active, withdraw]);
+      });
     });
     if (typeof result === 'string') return result;
     let sizes;
@@ -858,11 +971,134 @@ export class CheckServer extends Server {
       sql.exec('INSERT INTO sessions (account_id, hash, created_at, verified_at, last_used_at) VALUES (?, ?, ?, ?, ?)',
         id, await hash(`not-a-real-session-${name}`), now, now, now);
     }
-    sql.exec(`INSERT INTO tokens (account_id, hash, name, may, created_at) VALUES (11, ?, 'check', 'read', ?)`,
-      await hash('moot_server_not-a-real-token'), now);
+    for (const [id, suffix, may, until] of [[11, '', 'read'], [11, '-write', 'write'],
+      [11, '-manage', 'manage', now + day], [11, '-expired', 'manage', now], [12, '-member', 'manage', now + day],
+      [11, '-idle', 'read']]) {
+      sql.exec(`INSERT INTO tokens (account_id, hash, name, may, manage_until, created_at) VALUES (?, ?, 'check', ?, ?, ?)`,
+        id, await hash(`moot_server_not-a-real-token${suffix}`), may, until ?? null, now);
+    }
     sql.exec(`INSERT INTO tokens (account_id, hash, name, may, created_at, manage_until)
       VALUES (11, ?, 'operator', 'manage', ?, ?)`, await hash('moot_server_not-a-real-manager'), now, now + day);
     sql.exec(`INSERT INTO actions (time, key, op, "on") VALUES (?, 'command', 'setup-link', 'server')`, now - 366 * day);
+  }
+  connectProvider() {
+    const sql = this.ctx.storage.sql;
+    sql.exec("UPDATE accounts SET issuer = 'https://id.example', subject = '7' WHERE id = 11");
+    sql.exec("UPDATE accounts SET issuer = 'https://id.example/', subject = '8' WHERE id = 12");
+  }
+  async providerSession(cookie, age = false) {
+    const sql = this.ctx.storage.sql;
+    const digest = await hash(cookie.split('=')[1]);
+    if (age) sql.exec('UPDATE sessions SET last_used_at = ? WHERE hash = ?', Date.now() - day, digest);
+    return JSON.stringify(sql.exec('SELECT id, account_id, verified_at FROM sessions WHERE hash = ?', digest).one());
+  }
+  providerPasskey(host = 'moot.example', account = 11) {
+    this.ctx.storage.sql.exec(`INSERT INTO passkeys (account_id, credential_id, data, host, name, created_at, last_used_at)
+      VALUES (?, ?, '{}', ?, 'Test', 1, 1)`, account, new TextEncoder().encode(host).buffer, host);
+  }
+  async staleProviderSession(cookie) {
+    this.ctx.storage.sql.exec('UPDATE sessions SET verified_at = ? WHERE hash = ?', Date.now() - day, await hash(cookie.split('=')[1]));
+  }
+  authorize(url, test, subject, op) { return this.provider.authorize(url, test, subject, op); }
+  providerState() {
+    return JSON.stringify({ calls: this.provider.calls, paused: !!this.provider.resume, aborted: this.provider.aborted });
+  }
+  async expiredProvider(path, cookie) {
+    const url = new URL(path, this.env.MOOT_URL);
+    const message = { site: this.env.MOOT_URL, op: url.pathname, cookie, body: JSON.stringify(Object.fromEntries(url.searchParams)) };
+    const now = Date.now;
+    try {
+      Date.now = () => now() + 300_000;
+      return JSON.parse(await this.redirect(JSON.stringify(message)))[0];
+    } finally { Date.now = now; }
+  }
+  resumeProvider() { this.provider.resume(); }
+  access() {
+    const sql = this.ctx.storage.sql;
+    return sql.exec(`SELECT (SELECT count(*) FROM accounts) AS accounts,
+      (SELECT count(*) FROM sessions) AS sessions, (SELECT count(*) FROM passkeys) AS passkeys,
+      (SELECT count(*) FROM actions WHERE op = 'setup.finish') AS setup,
+      (SELECT count(*) FROM actions WHERE op = 'rescue' AND target_id = 1 AND by_id IS NULL) AS rescued,
+      (SELECT count(*) FROM access_keys WHERE used_at IS NOT NULL) AS used`).one();
+  }
+  // Only for the single, isolated expiry scenario. No other request runs in this isolate.
+  async expired(token, when) {
+    const site = this.env.MOOT_URL;
+    const message = { site, origin: site, op: 'auth.use_link', address: '192.0.2.9',
+      content_type: 'application/json', body: JSON.stringify({ token }) };
+    const now = Date.now;
+    try {
+      Date.now = () => when;
+      return JSON.parse(await this.request(JSON.stringify(message)))[0];
+    } finally { Date.now = now; }
+  }
+  earlier() { this.ctx.storage.sql.exec('UPDATE accounts SET created_at = created_at - ? WHERE id = 1', day); }
+  operatorKeyCounts() {
+    return this.ctx.storage.sql.exec('SELECT count(*) AS total, sum(active) AS active FROM access_keys').one();
+  }
+  rescueActive() {
+    return this.ctx.storage.sql.exec("SELECT count(*) AS n FROM access_keys WHERE purpose = 'rescue' AND active").one().n;
+  }
+  staleOwner() { this.ctx.storage.sql.exec('UPDATE sessions SET verified_at = ? WHERE account_id = 1', Date.now() - day); }
+  ageUnusedToken(id) { this.ctx.storage.sql.exec('UPDATE tokens SET created_at = ? WHERE id = ?', Date.now() - 90 * day, id); }
+  async matchesToken(id, secret) {
+    return this.ctx.storage.sql.exec('SELECT hash = ? AS matches FROM tokens WHERE id = ?', await hash(secret), id).one().matches;
+  }
+  approvalActions() {
+    return JSON.stringify(this.ctx.storage.sql.exec(`SELECT op, by_id, key, token_id, asked_by, target_id
+      FROM actions WHERE asked_by IS NOT NULL ORDER BY seq`).raw().toArray());
+  }
+  accountActions() {
+    return JSON.stringify(this.ctx.storage.sql.exec(`SELECT op, by_id, key, token_id, asked_by, "on", target_id, owner_id, role
+      FROM actions WHERE op IN ('account.set_admin', 'account.create_token', 'account.revoke_token') ORDER BY seq`).raw().toArray());
+  }
+  async link(token, expires) {
+    this.ctx.storage.sql.exec(`INSERT INTO links (kind, hash, account_id, created_at, expires_at) VALUES ('sign_in', ?, 1, ?, ?)`,
+      await hash(token), Date.now(), expires);
+  }
+  // Reads throw to roll back. Interrupt the first matching write, on either side of commit.
+  failCommit(when, deleting = null) {
+    const storage = this.ctx.storage;
+    const transact = storage.transactionSync.bind(storage);
+    const exec = storage.sql.exec.bind(storage.sql);
+    let admission;
+    storage.sql.exec = (statement, ...args) => {
+      if (statement.includes('INSERT INTO rate_buckets')) admission = true;
+      return exec(statement, ...args);
+    };
+    storage.transactionSync = work => {
+      admission = false;
+      const skipped = transact(() => {
+        work();
+        if (admission) return true;
+        // Skip the heartbeat before workspace.delete, not the deletion itself.
+        if (deleting && !storage.sql.exec('SELECT deleted_at FROM workspaces WHERE address = ?', deleting).one().deleted_at) return true;
+        delete storage.sql.exec;
+        delete storage.transactionSync;
+        if (when === 'unknown') {
+          storage.transactionSync = () => { delete storage.transactionSync; throw Error('Readback failed'); };
+        }
+        if (when !== 'after') throw Error('Rollback');
+      });
+      if (skipped) return true;
+      throw Error('Lost reply');
+    };
+  }
+  faultAt(fault, at) {
+    this.fault = fault;
+    this.faultTime = at;
+    if (fault === 'expire deletion requester') {
+      this.ctx.storage.sql.exec('UPDATE tokens SET manage_until = ? WHERE account_id = 11 AND manage_until > ?', at, Date.now());
+    }
+  }
+  swapApprovalTargets() {
+    const sql = this.ctx.storage.sql;
+    // Swap only the public names; keep both original identities intact.
+    for (const [table, column, a, b] of [['accounts', 'handle', 'ana', 'cal'], ['workspaces', 'address', 'first', 'spare']]) {
+      for (const [from, to] of [[a, 'temporary'], [b, a], ['temporary', b]]) {
+        sql.exec(`UPDATE ${table} SET ${column} = ? WHERE ${column} = ?`, to, from);
+      }
+    }
   }
   syntheticClock(on) { this.synthetic = on; }
   async publicLimits(resumed) {
@@ -888,7 +1124,6 @@ export class CheckServer extends Server {
   async changeReplayAccess() { await this.env.WORKSPACES.getByName('1').changeReplayAccess(); }
   async trimEvents() { await this.env.WORKSPACES.getByName('1').trimEvents(); }
   async revokeToken() { await this.env.WORKSPACES.getByName('1').revokeToken(); }
-  faultAt(fault) { this.fault = fault; }
   held = [];
   stallBodies(count) { this.holdBodies = count; }
   stallGets(count) { this.holdGets = count; }
@@ -920,6 +1155,18 @@ export class CheckServer extends Server {
     this.release();
     return this.join;
   }
+  watchRefreshBudget(size) {
+    const sql = this.ctx.storage.sql, exec = sql.exec.bind(sql);
+    sql.exec = (statement, ...args) => {
+      if (statement.startsWith('UPDATE sessions SET last_used_at')) {
+        delete sql.exec;
+        // Probe while the session update is executing, not after returning the answer.
+        this.refreshReserved = this.fits(50 * 1024 * 1024 - size + 1).then(fits => !fits);
+      }
+      return exec(statement, ...args);
+    };
+  }
+  refreshInBudget() { return this.refreshReserved; }
   holdBuffers(size) { return withUploadBuffers(size, () => this.hold()); }
   async fits(size) {
     try { return await withUploadBuffers(size, () => true); } catch { return false; }
@@ -930,6 +1177,7 @@ export class CheckServer extends Server {
     const sql = this.ctx.storage.sql;
     const [row] = sql.exec(`SELECT id, ready, dirty, purging, files_gone, incarnation, generation,
       (SELECT count(*) FROM actions WHERE op = 'workspace.create' AND target_id = w.id) AS actions,
+      (SELECT count(*) FROM actions WHERE op = 'workspace.delete' AND target_id = w.id) AS deletions,
       (SELECT count(*) FROM memberships WHERE workspace_id = w.id) AS memberships
       FROM workspaces w WHERE address = ?`, address).toArray();
     return row;
@@ -942,15 +1190,18 @@ export class CheckServer extends Server {
   }
   arms = 0;
   armAttempts() { return this.arms; }
-  async arm() {
-    if (this.fault === 'repair arm') {
+  async arm(access) {
+    if (this.fault === 'before arm') throw Error('Interrupted');
+    if (this.fault === 'repair arm' || (!access && this.fault === 'fail deletion arm')) {
       this.arms++;
       throw new Error('Alarm unavailable');
     }
-    await super.arm();
+    const wake = await super.arm(access);
+    if (!access && this.fault === 'expire deletion requester') Date.now = () => this.faultTime;
     if (this.fault === 'expire on arm') {
       this.ctx.storage.sql.exec('UPDATE sessions SET last_used_at = ? WHERE id = ?', Date.now() - 90 * day, this.extra);
     }
+    return wake;
   }
   async disarm() {
     await this.ctx.storage.put('repairAt', null);
@@ -961,19 +1212,16 @@ export class CheckServer extends Server {
   }
   failCopy(read) {
     const { storage } = this.ctx;
-    const current = this.db;
     const before = read();
-    this.db = open({
-      sql: storage.sql,
-      transactionSync: work => storage.transactionSync(() => {
-        const result = work();
-        if (read() !== before) {
-          this.db = current;
-          throw new Error('Interrupted directory copy');
-        }
-        return result;
-      }),
-    }, 'server');
+    const transact = storage.transactionSync;
+    storage.transactionSync = work => transact.call(storage, () => {
+      const result = work();
+      if (read() !== before) {
+        storage.transactionSync = transact;
+        throw new Error('Interrupted directory copy');
+      }
+      return result;
+    });
   }
   async lateOpen(address) {
     const { id, incarnation: stamp, generation } = this.info(address);
@@ -983,13 +1231,11 @@ export class CheckServer extends Server {
     return Object.hasOwn(JSON.parse(result), 'Ok');
   }
   async remove(address) {
-    return this.ctx.blockConcurrencyWhile(async () => {
-      const site = this.env.MOOT_URL;
-      const message = { site, origin: site, op: 'workspace.delete', cookie: '__Host-moot_session=not-a-real-session-ana',
-        content_type: 'application/json', body: JSON.stringify({ address }) };
-      const [status, body] = JSON.parse(await this.withActions(db => db.approved_delete(JSON.stringify(message), this.sequence(), () => this.arm())));
-      return [status, JSON.parse(body)];
-    });
+    const site = this.env.MOOT_URL;
+    const message = { site, origin: site, op: 'workspace.delete', cookie: '__Host-moot_session=not-a-real-session-ana',
+      content_type: 'application/json', body: JSON.stringify({ address }) };
+    const [status, body] = JSON.parse(await this.request(JSON.stringify(message)));
+    return [status, JSON.parse(body)];
   }
   age(address, days, jumped) {
     const sql = this.ctx.storage.sql, now = Date.now();
@@ -1117,14 +1363,126 @@ export class CheckServer extends Server {
     await this.arm();
     const kept = await storage.getAlarm() === earlier && await storage.get('repairAt') === earlier;
     const clock = Date.now;
-    Date.now = () => earlier;
-    try { await super.alarm(); } finally { Date.now = clock; }
+    // A heartbeat, then an access deadline, both before the old directory repair.
+    const expires = earlier - 2000, heartbeat = expires - 2000;
+    this.keepHandle('old', expires);
+    await this.streams.wakeAt(heartbeat, { access: expires });
+    const deliver = async at => {
+      if (await storage.getAlarm() !== at) throw new Error('Lost earlier alarm');
+      await storage.deleteAlarm();
+      Date.now = () => at;
+      try { await super.alarm(); } finally { Date.now = clock; }
+    };
+    for (const at of [heartbeat, expires]) {
+      await deliver(at);
+      if (this.info('harbour').ready || await storage.get('repairAt') !== earlier) throw new Error('Early repair');
+      const kept = storage.sql.exec("SELECT 1 FROM old_handles WHERE handle = 'old'").toArray().length;
+      if (kept !== Number(at < expires)) throw new Error('Wrong access deadline');
+    }
+    await deliver(earlier);
     const repaired = this.info('harbour').ready === 1;
     await storage.delete('repairAt');
     await storage.deleteAlarm();
     await this.streams.wakeAt(earlier);
     await this.arm();
     return [kept, repaired, await storage.getAlarm() === earlier && await storage.get('repairAt') > earlier];
+  }
+  async wakeAt() { return this.ctx.storage.getAlarm(); }
+  accessWake() { return this.ctx.storage.get('accessAt'); }
+  async accessTurn(at, action, fault) {
+    const storage = this.ctx.storage;
+    const now = Date.now;
+    try {
+      Date.now = () => at;
+      if (action === 'alarm' || action === 'delivery') {
+        // Delivery consumes the old wake before the handler runs.
+        await storage.deleteAlarm();
+        if (fault) this.failCommit(fault);
+        if (action === 'delivery') return await super.alarm();
+        return await this.runRepair();
+      }
+      const site = this.env.MOOT_URL;
+      const message = { site, origin: site, op: action, address: '192.0.2.9',
+        content_type: 'application/json', body: action === 'auth.use_link' ? '{"token":"wrong"}' : '{}' };
+      if (action === 'account.list_tokens') message.authorization = 'Bearer moot_server_not-a-real-token';
+      const [status, reply] = JSON.parse(await this.request(JSON.stringify(message)));
+      return [status, JSON.parse(reply).error?.retry_after ?? null];
+    } finally { Date.now = now; }
+  }
+  tokenTimes() {
+    return this.ctx.storage.sql.exec('SELECT created_at, last_used_at FROM tokens WHERE id = 1').raw().toArray();
+  }
+  fillExpiryBatch(at) {
+    const sql = this.ctx.storage.sql;
+    const old = at - 90 * day;
+    for (let id = 1; id <= 63; id++) {
+      const key = new Uint8Array(32).fill(id).buffer;
+      sql.exec('INSERT INTO sessions (account_id, hash, created_at, verified_at, last_used_at) VALUES (13, ?, 0, 0, ?)', key, old);
+      sql.exec("INSERT INTO tokens (account_id, hash, name, may, created_at) VALUES (13, ?, 'Test', 'read', ?)", key, old);
+    }
+  }
+  expiryRows(at) {
+    const sql = this.ctx.storage.sql;
+    sql.exec(`INSERT INTO access_keys VALUES (zeroblob(32), 'rescue', zeroblob(32), NULL, 0, 1);
+      INSERT INTO links (kind, hash, created_at) VALUES ('setup', zeroblob(32), 0)`);
+    for (let id = 1; id <= 68; id++) {
+      const due = at + (id === 67 ? 1 : id === 68 ? 2000 : 0);
+      const last = due - 90 * day;
+      const key = new Uint8Array(32).fill(id).buffer;
+      sql.exec('INSERT INTO accounts (id, uid, handle, name, created_at) VALUES (?, ?, ?, ?, 0)',
+        id, key.slice(0, 16), `user${id}`, 'Test');
+      sql.exec('INSERT INTO old_handles VALUES (?, ?, ?)', `old${id}`, id, due);
+      sql.exec('INSERT INTO sessions (account_id, hash, verified_at, created_at, last_used_at) VALUES (?, ?, 0, 0, ?)', id, key, last);
+      sql.exec(`INSERT INTO tokens (account_id, hash, name, may, created_at, last_used_at) VALUES (?, ?, 'Test', 'read', ?, ?)`,
+        id, key, id % 2 ? last : 0, id % 2 ? null : last);
+      sql.exec(`INSERT INTO links (kind, hash, account_id, created_at, expires_at) VALUES ('sign_in', ?, ?, 0, ?)`, key, id, due);
+      sql.exec('INSERT INTO link_limits VALUES (?, ?, ?)', key, due, at - 1000);
+    }
+  }
+  expiryReads() {
+    const sql = this.ctx.storage.sql, exec = sql.exec.bind(sql), reads = [];
+    sql.exec = (...args) => {
+      const cursor = exec(...args);
+      reads.push(cursor);
+      return cursor;
+    };
+    try {
+      this.db.next_wake(false);
+      return reads.reduce((n, cursor) => n + cursor.rowsRead, 0);
+    } finally { delete sql.exec; }
+  }
+  extendAccess(at) {
+    const sql = this.ctx.storage.sql;
+    sql.exec('UPDATE old_handles SET until = ? WHERE account_id = 66', at);
+    sql.exec('UPDATE sessions SET last_used_at = ? WHERE account_id = 66', at - 90 * day);
+    sql.exec('UPDATE tokens SET last_used_at = ? WHERE account_id = 66', at - 90 * day);
+    sql.exec('UPDATE links SET expires_at = ? WHERE account_id = 66', at);
+    sql.exec('UPDATE link_limits SET full_at = ? WHERE rowid = 66', at);
+  }
+  accessCounts() {
+    const sql = this.ctx.storage.sql;
+    return sql.exec(`SELECT (SELECT count(*) FROM old_handles), (SELECT count(*) FROM sessions),
+      (SELECT count(*) FROM tokens), (SELECT count(*) FROM links WHERE kind = 'sign_in'),
+      (SELECT count(*) FROM link_limits), (SELECT count(*) FROM links WHERE kind = 'setup'),
+      (SELECT count(*) FROM access_keys WHERE purpose = 'rescue' AND NOT active AND used_at = 1)`)
+      .raw().toArray()[0];
+  }
+  linkDebt() { return this.ctx.storage.sql.exec('SELECT full_at, charged_at FROM link_limits').raw().toArray(); }
+  reverseBuckets(at) {
+    const sql = this.ctx.storage.sql;
+    for (let id = 1; id <= 66; id++) {
+      sql.exec('INSERT INTO link_limits VALUES (?, ?, ?)', new Uint8Array(32).fill(id).buffer,
+        id === 1 ? at : at + 95_000, id === 1 ? at - 1000 : at + 90_000);
+    }
+  }
+  ageAccess(at, token) {
+    const sql = this.ctx.storage.sql;
+    if (token) sql.exec('UPDATE tokens SET last_used_at = ? WHERE id = 3', at - 90 * day);
+    else sql.exec('UPDATE sessions SET last_used_at = ? WHERE account_id = 11', at - 90 * day);
+  }
+  retainWorkspace(at) {
+    const sql = this.ctx.storage.sql;
+    sql.exec(`INSERT INTO workspaces (address, name, ready, created_at, deleted_at) VALUES ('gone','Gone',1,0,?)`, at);
   }
   async armNow() {
     await this.ctx.storage.put('repairAt', 0);
@@ -1731,6 +2089,105 @@ export class CheckWorkspace extends Workspace {
     sql.exec('INSERT INTO invites (hash, created_by, created_at, expires_at) VALUES (?, 1, ?, ?)',
       await hash('not-a-real-invite'), now, now + day);
   }
+  async token(token, may) {
+    const now = Date.now();
+    return this.ctx.storage.sql.exec(`INSERT INTO tokens (user_id, hash, name, may, manage_until, created_by, created_at)
+      VALUES (1, ?, 'check', ?, ?, 1, ?) RETURNING id`, await hash(token), may, may === 'manage' ? now + day : null, now).one().id;
+  }
+  async changeGrant(id, change) {
+    const sql = this.ctx.storage.sql;
+    switch (change) {
+      case 'revoke': return void sql.exec('DELETE FROM tokens WHERE id = ?', id);
+      case 'expire': return void sql.exec('UPDATE tokens SET manage_until = ? WHERE id = ?', Date.now(), id);
+      case 'replace': return void sql.exec('UPDATE tokens SET hash = ? WHERE id = ?', await hash('moot_not-a-real-replacement'), id);
+      case 'demote': return void sql.exec("UPDATE users SET role = 'member' WHERE id = 1");
+      case 'reassign': return void sql.exec('UPDATE users SET account = ? WHERE id = 1', new Uint8Array(16).fill(12).buffer);
+      default: throw Error('Unknown fixture');
+    }
+  }
+  grantDeadline(id, which, at) {
+    const sql = this.ctx.storage.sql;
+    if (which === 'idle deadline') sql.exec('UPDATE tokens SET last_used_at = ? WHERE id = ?', at - 90 * day, id);
+    else sql.exec('UPDATE tokens SET manage_until = ? WHERE id = ?', which === 'no deadline' ? null : at, id);
+  }
+  loseWorkspaceReceipt(rollback = false) {
+    const storage = this.ctx.storage;
+    const transact = storage.transactionSync.bind(storage);
+    storage.transactionSync = work => {
+      transact(() => {
+        work(); // Reads always throw. Interrupt only a successful write.
+        delete storage.transactionSync;
+        if (rollback) throw Error('Rollback');
+      });
+      throw Error('Lost receipt');
+    };
+  }
+  tokenState() {
+    const sql = this.ctx.storage.sql;
+    // Never return a digest or a credential. Count audit rows independently to detect orphaned actions.
+    return JSON.stringify({
+      tokens: sql.exec('SELECT id, user_id, created_by, length(hash) FROM tokens ORDER BY id').raw().toArray(),
+      actions: sql.exec(`SELECT target_id, owner_id, by_id, key, token_id, asked_by FROM actions
+        WHERE op = 'token.create' ORDER BY seq`).raw().toArray(),
+    });
+  }
+  tokenTargets() {
+    const sql = this.ctx.storage.sql;
+    sql.exec(`INSERT INTO users (kind, name, handle, account, created_at) VALUES ('human', 'Ana', 'ana', ?, ?)`,
+      new Uint8Array(16).fill(11).buffer, Date.now());
+    for (const handle of ['stock', 'incoming', 'inactive']) this.bot(handle);
+    sql.exec(`INSERT INTO webhooks (kind, name, channel_id, user_id, hash, created_by, created_at)
+      VALUES ('incoming', 'Incoming', 1, 4, ?, 1, ?)`, new ArrayBuffer(32), Date.now());
+    this.deactivate(5);
+  }
+  roleTargets() {
+    this.tokenTargets();
+    const sql = this.ctx.storage.sql;
+    sql.exec(`INSERT INTO users (kind, name, handle, account, role, created_at, deactivated_at)
+      VALUES ('human', 'Cal', 'cal', ?, 'owner', ?, ?)`, new Uint8Array(16).fill(13).buffer, Date.now(), Date.now());
+  }
+  changeRoleFixture(change) {
+    const sql = this.ctx.storage.sql;
+    switch (change) {
+      case 'rename role target': return void sql.exec("UPDATE users SET handle = 'another' WHERE id = 2");
+      case 'already changed': return void sql.exec("UPDATE users SET role = 'admin' WHERE id = 2");
+      case 'only owner': return void sql.exec("UPDATE users SET role = 'member' WHERE id = 2");
+      case 'demote actor': return void sql.exec("UPDATE users SET role = 'admin' WHERE id = 1");
+      case 'restore owner': return void sql.exec("UPDATE users SET role = 'owner' WHERE id = 1");
+      case 'replace role target': case 'restore role target':
+        return void sql.exec('UPDATE users SET account = ? WHERE id = 2',
+          new Uint8Array(16).fill(change === 'replace role target' ? 12 : 11).buffer);
+      default: throw Error('Unknown fixture');
+    }
+  }
+  roleState() {
+    const sql = this.ctx.storage.sql;
+    return JSON.stringify({
+      roles: sql.exec('SELECT role FROM users WHERE id IN (1, 2) ORDER BY id').toArray().map(row => row.role),
+      grants: sql.exec('SELECT id, may, manage_until IS NOT NULL FROM tokens ORDER BY id').raw().toArray(),
+      actions: sql.exec(`SELECT target_id, owner_id, by_id, key, token_id, asked_by, role FROM actions
+        WHERE op = 'user.set_role' ORDER BY seq`).raw().toArray(),
+      events: sql.exec(`SELECT payload FROM events WHERE type = 'user.updated' AND channel_id IS NULL AND user_id IS NULL
+        ORDER BY seq`).toArray().map(row => JSON.parse(row.payload).user),
+    });
+  }
+  renameBot(id, handle) {
+    this.ctx.storage.sql.exec("UPDATE users SET handle = ? WHERE id = ? AND kind = 'bot'", handle, id);
+  }
+  invites() {
+    return JSON.stringify(this.ctx.storage.sql.exec(`SELECT i.id, length(i.hash), a.by_id, a.key, a.token_id, a.asked_by
+      FROM invites i LEFT JOIN actions a ON a.op = 'invite.create' AND a.target_id = i.id ORDER BY i.id`).raw().toArray());
+  }
+  async invitation(token) {
+    this.ctx.storage.sql.exec('INSERT INTO invites (hash, created_by, created_at, expires_at) VALUES (?, 1, ?, ?)',
+      await hash(token), Date.now(), Date.now() + day);
+  }
+  async expireInvitation(token) {
+    this.ctx.storage.sql.exec('UPDATE invites SET expires_at = ? WHERE hash = ?', Date.now(), await hash(token));
+  }
+  bot(handle) {
+    this.ctx.storage.sql.exec(`INSERT INTO users (kind, name, handle, created_at) VALUES ('bot', 'Robot', ?, ?)`, handle, Date.now());
+  }
   async seedRevocations() {
     const sql = this.ctx.storage.sql, now = Date.now();
     await this.presenceBot();
@@ -1907,7 +2364,14 @@ export class CheckWorkspace extends Workspace {
     this.db?.free();
     this.db = undefined;
   }
-  deactivate() { this.ctx.storage.sql.exec('UPDATE users SET deactivated_at = ? WHERE id = 2', Date.now()); }
+  deactivate(id = 2) { this.ctx.storage.sql.exec('UPDATE users SET deactivated_at = ? WHERE id = ?', Date.now(), id); }
+  handles(id) {
+    const sql = this.ctx.storage.sql;
+    const current = sql.exec('SELECT handle FROM users WHERE id = ?', id).one().handle;
+    const updates = sql.exec("SELECT payload FROM events WHERE type = 'user.updated' ORDER BY seq").toArray()
+      .map(row => JSON.parse(row.payload).user).filter(user => user.id === id).map(user => user.handle);
+    return JSON.stringify([current, updates]);
+  }
   reactivate() { this.ctx.storage.sql.exec('UPDATE users SET deactivated_at = NULL WHERE id = 2'); }
   replaceStamp(stamp) { this.ctx.storage.sql.exec('UPDATE workspace SET incarnation = ?', stamp); }
 }

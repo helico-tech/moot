@@ -28,6 +28,10 @@ impl Kind {
                 #[cfg(target_arch = "wasm32")]
                 include_str!("../../migrations/worker/server/0005_special_limits.sql"),
                 #[cfg(target_arch = "wasm32")]
+                include_str!("../../migrations/worker/server/0002_access.sql"),
+                #[cfg(target_arch = "wasm32")]
+                include_str!("../../migrations/worker/server/0013_access_expiry.sql"),
+                #[cfg(target_arch = "wasm32")]
                 include_str!("../../migrations/worker/server/0006_public_limits.sql"),
                 #[cfg(target_arch = "wasm32")]
                 include_str!("../../migrations/worker/server/0007_address_clock.sql"),

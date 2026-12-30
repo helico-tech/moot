@@ -161,7 +161,7 @@ export async function serverCheck(run) {
     await server.healthMode();
     await create('harbour');
     await server.faultAt('after Advance');
-    assert.equal((await server.remove('harbour'))[0], 503);
+    assert.equal((await server.remove('harbour'))[0], 200);
     assert.equal((await server.info('harbour')).dirty, 1);
     await refuse(one, 503, 0); // Closed on the Workspace, but the directory still needs the reply.
     await server.faultAt(null);

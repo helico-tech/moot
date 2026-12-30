@@ -542,6 +542,35 @@ mod age {
         assert_eq!(s.ask_server("SELECT json_group_array(id) FROM tokens").await, json!([2]));
     }
 
+    /// A request can finish after the server token it started with has expired.
+    #[tokio::test]
+    async fn a_late_touch_cannot_revive_a_server_token() {
+        use moot_server::{auth, store};
+
+        let s = TestServer::start().await;
+        let ada = s.member("ada").await;
+        let never = ada.with_server_token(May::Read).await;
+        let used = ada.with_server_token(May::Read).await;
+        used.call("account.show", nothing()).await;
+        s.clock().advance(Duration::from_millis(1));
+        let live = ada.with_server_token(May::Read).await;
+        s.clock().advance(90 * DAY - Duration::from_millis(1));
+        let now = s.clock().now();
+        let keys = [&never, &used, &live].map(|client| auth::hash(client.token()));
+        let touch = s.server.accounts.write(move |tx, _| {
+            for hash in keys {
+                store::use_account_token(tx, &hash, now, now)?;
+            }
+            Ok(())
+        });
+        touch.await.unwrap();
+        for expired in [never, used] {
+            assert_eq!(expired.fails("account.show", nothing()).await.status, 401);
+        }
+        s.clock().advance(Duration::from_millis(1));
+        live.call("account.show", nothing()).await;
+    }
+
     /// The hourly clean-up takes them away. Until then they do not work either.
     #[tokio::test]
     async fn the_clean_up() {

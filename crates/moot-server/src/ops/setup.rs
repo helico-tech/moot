@@ -4,6 +4,7 @@ use super::{Cx, account, workspace};
 use crate::auth::{Opening, Way, add_person};
 use crate::log::event;
 use crate::passkeys::{self, New, Person, What, Whose};
+use crate::session::Wanted;
 use crate::store::{self, Transaction, Uid};
 use crate::{Server, auth, text};
 
@@ -33,25 +34,6 @@ pub async fn finish(server: &Server, cx: &Cx, input: FinishPasskey) -> Result<Se
     let new = passkeys::new_one(site, &made, input.credential, called)?;
     let wanted = Wanted { workspace_name, address, name, handle };
     set_up(server, cx, token, uid, wanted, new).await
-}
-
-/// What the first person typed, checked.
-struct Wanted {
-    workspace_name: String,
-    address: String,
-    name: String,
-    handle: String,
-}
-
-impl Wanted {
-    fn of(workspace_name: &str, address: &str, name: &str, handle: &str) -> Result<Self, ApiError> {
-        Ok(Self {
-            workspace_name: text::name(workspace_name).map_err(|e| e.at("workspace_name"))?,
-            address: text::address(address).map_err(|e| e.at("workspace_address"))?,
-            name: text::name(name).map_err(|e| e.at("name"))?,
-            handle: text::handle(handle).map_err(|e| e.at("handle"))?,
-        })
-    }
 }
 
 async fn set_up(

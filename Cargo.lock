@@ -2166,7 +2166,8 @@ dependencies = [
  "tracing",
  "url",
  "web-push-native",
- "webauthn-rs",
+ "webauthn-rs 0.6.3",
+ "webauthn-rs 0.6.3 (registry+https://github.com/rust-lang/crates.io-index)",
  "webauthn-rs-proto",
 ]
 
@@ -4304,7 +4305,17 @@ dependencies = [
  "getrandom 0.4.4",
  "js-sys",
  "serde_core",
+ "uuid-rng-internal",
  "wasm-bindgen",
+]
+
+[[package]]
+name = "uuid-rng-internal"
+version = "1.30.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "d90d96a7f8195eef73b28dbfe2934da0b4c8b605407bf8c6abd58d7e00ed68cb"
+dependencies = [
+ "getrandom 0.4.4",
 ]
 
 [[package]]
@@ -4490,6 +4501,17 @@ dependencies = [
 [[package]]
 name = "webauthn-rs"
 version = "0.6.3"
+dependencies = [
+ "serde",
+ "tracing",
+ "url",
+ "uuid",
+ "webauthn-rs-core 0.6.3",
+]
+
+[[package]]
+name = "webauthn-rs"
+version = "0.6.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "34992d03c5424a5b84cf36911c6c7cc9a92cc2be21ae7627f0eb0b14cf86b532"
 dependencies = [
@@ -4497,7 +4519,31 @@ dependencies = [
  "tracing",
  "url",
  "uuid",
- "webauthn-rs-core",
+ "webauthn-rs-core 0.6.3 (registry+https://github.com/rust-lang/crates.io-index)",
+]
+
+[[package]]
+name = "webauthn-rs-core"
+version = "0.6.3"
+dependencies = [
+ "base64 0.21.7",
+ "crypto-glue",
+ "der-parser",
+ "hex",
+ "js-sys",
+ "nom",
+ "rand 0.10.5",
+ "rand_chacha 0.10.1",
+ "serde",
+ "serde_cbor_2",
+ "serde_json",
+ "serde_with",
+ "thiserror 1.0.69",
+ "tracing",
+ "url",
+ "uuid",
+ "webauthn-attestation-ca",
+ "webauthn-rs-proto",
 ]
 
 [[package]]

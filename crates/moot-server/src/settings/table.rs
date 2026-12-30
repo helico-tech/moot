@@ -1,4 +1,5 @@
 //! One row per setting. The native process reads all rows; `=>` gives the type for a Worker binding.
+//! `as` marks direct Server-only login bindings.
 
 use std::time::Duration;
 
@@ -64,12 +65,51 @@ impl Value for Slow {
     }
 }
 
+#[derive(PartialEq)]
+pub struct Name(pub String);
+#[derive(PartialEq)]
+pub struct Text(pub String);
+
+/// Not `Debug`.
+#[derive(PartialEq)]
+pub struct Secret(String);
+
+impl Secret {
+    pub fn expose(&self) -> &str {
+        &self.0
+    }
+}
+
+impl Value for Name {
+    fn read(text: &str) -> Result<Self, String> {
+        crate::oidc::name(text).map(Self)
+    }
+}
+
+impl Value for Text {
+    fn read(text: &str) -> Result<Self, String> {
+        match text.trim().is_empty() || text.contains(char::is_control) {
+            true => Err("write it on one line".into()),
+            false => Ok(Self(text.into())),
+        }
+    }
+}
+
+impl Value for Secret {
+    #[cfg(not(target_arch = "wasm32"))]
+    const SECRET: bool = true;
+
+    fn read(text: &str) -> Result<Self, String> {
+        Text::read(text).map(|text| Self(text.0)).map_err(|_| "the secret has to be one line".into())
+    }
+}
+
 macro_rules! settings {
     (@alias) => { None };
     (@alias $alias:literal) => { Some($alias) };
     ($(
         $(#[doc = $help:literal])+
-        $name:ident: $type:ty $(=> $binding:ty)?, $scope:ident, $form:literal, $default:literal, $example:literal,
+        $name:ident: $type:ty $(=> $binding:ty)? $(as $login:ty)?, $scope:ident, $form:literal, $default:literal, $example:literal,
         $values:expr, $rules:expr $(, $alias:literal)?;
     )+
     @environment $(
@@ -138,6 +178,30 @@ macro_rules! settings {
                 )?)+ })
             }
         }
+
+        // These direct bindings belong only to Server. Absence and a supplied blank differ.
+        #[cfg(any(target_arch = "wasm32", test))]
+        pub(super) struct LoginBindings { $($(pub $name: Option<$login>,)?)+ }
+
+        #[cfg(any(target_arch = "wasm32", test))]
+        impl LoginBindings {
+            #[cfg(all(target_arch = "wasm32",feature = "worker-checks"))]
+            pub(super) fn sources() -> Vec<moot_api::SettingSource> {
+                vec![$($({
+                    let _: Option<$login> = None;
+                    let name = stringify!($name);
+                    moot_api::SettingSource { name: name.into(), source: variable_name(name) }
+                },)?)+]
+            }
+            pub(super) fn read(
+                mut get: impl FnMut(&str) -> Result<Option<String>, InvalidBinding>,
+            ) -> Result<Self, InvalidBinding> {
+                Ok(Self { $($(
+                    $name: get(&variable_name(stringify!($name)))?.as_deref()
+                        .map(<$login as Value>::read).transpose().map_err(|_| InvalidBinding)?,
+                )?)+ })
+            }
+        }
     };
 }
 
@@ -159,18 +223,18 @@ settings! {
         "Units ignore case and may follow a space. Values above 1 GB still allow at most 1 GB per file. \
          Each user can have up to 1 GB of unsent files per workspace. Allow enough local space for uploads in progress, even with remote storage.";
     /// The login provider, to the letter as it writes its own address
-    oidc_issuer: Option<Issuer>, Login, "url", "", "https://id.example.com",
+    oidc_issuer: Option<Issuer> as BindingIssuer, Login, "url", "", "https://id.example.com",
         "HTTPS issuer URL. HTTP is allowed only on localhost.",
         login_rules!("Match the provider's issuer exactly, including any trailing slash.");
     /// What the login provider calls this moot
-    oidc_client_id: Option<Text>, Login, "text", "", "moot",
+    oidc_client_id: Option<Text> as Text, Login, "text", "", "moot",
         "Nonblank text on one line without control characters.",
         login_rules!("Use the client ID registered with the issuer, not the secret.");
     /// The file with the secret that the login provider gave
-    oidc_client_secret: Option<Secret>, Login, "file", "", "~/.config/moot/oidc-secret",
+    oidc_client_secret: Option<Secret> as Secret, Login, "file", "", "~/.config/moot/oidc-secret",
         SECRET_FILE, secret_rules!(login_rules!("Use the secret registered with the issuer."));
     /// What stands on the button, after "Sign in with"
-    oidc_name: Option<Name>, Login, "text", "", "Harbour ID",
+    oidc_name: Option<Name> as Name, Login, "text", "", "Harbour ID",
         "Text, 1–40 characters after trimming, without control characters.",
         login_rules!("The name is public on the sign-in page.");
     /// How much the log says: error, warn, info or debug, for all of it or for a part

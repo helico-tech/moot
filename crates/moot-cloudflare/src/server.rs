@@ -1,4 +1,10 @@
 //! The directory owns admission and the cross-object turn. Each await is outside a transaction.
+mod allow;
+mod login;
+pub(super) mod provider;
+mod workspace;
+
+use allow::Revoked;
 mod downloads;
 pub(crate) mod stream;
 mod uploads;
@@ -7,28 +13,37 @@ use js_sys::{
     futures::{JsFuture, future_to_promise},
 };
 use moot_api::{
-    AccountShown, ApiError, CreateWorkspace, DID_NOT_WORK, ErrorBody, ErrorCode, InviteLink, Limit, MyWorkspace,
-    RestoreWorkspace, Scope, Time, Who,
+    Account, AccountShown, ApiError, CreateWorkspace, DID_NOT_WORK, ErrorBody, ErrorCode, InviteLink, Limit,
+    MyWorkspace, Nothing, RestoreWorkspace, RevokeAccountToken, Scope, ServerWorkspace, Time, UpdateAccount, Who,
 };
 use moot_server::identity::{self, Asks, SignedIn, With};
 #[cfg(feature = "worker-checks")]
 use moot_server::log::{CredentialCall, CredentialEvent};
 use moot_server::store::{
-    self, AddressLimit, Kind, Store,
+    self, AddressLimit, Kind, Store, access_expiry,
     lifecycle::{self, Entry, Key, Membership, Projection},
 };
 use moot_server::{
-    ActionPage, Clock, access, attachments, directory, input, membership::Person, row, secrets,
+    ActionPage, Clock, access, approval, attachments, directory, input,
+    membership::Person,
+    passkeys, preview,
+    questions::{self, Question},
+    row, secrets,
+    store::access_keys,
+    tokens,
     workspace_tokens::Target,
 };
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use serde_json::Value;
-use std::net::{IpAddr, Ipv4Addr};
-use std::rc::Rc;
+use std::{
+    cell::OnceCell,
+    net::{IpAddr, Ipv4Addr},
+    rc::Rc,
+};
 use wasm_bindgen::prelude::*;
 
 use crate::{
-    Database,
+    Access, Database,
     workspace::{CallResult, Change, Checked, Command, CommitReply, Names, Pending, Principal, Staged, Stream},
 };
 
@@ -67,6 +82,7 @@ struct Request {
     content_type: Option<String>,
     address: Option<String>,
     max_upload: Option<u64>,
+    user_agent: Option<String>,
     body: Option<String>,
     #[serde(default)]
     oversized: bool,
@@ -87,6 +103,10 @@ pub(super) fn operation_input(content_type: Option<&str>, body: Option<&str>, ov
 }
 
 impl Request {
+    fn input(&self) -> Result<Value> {
+        operation_input(self.content_type.as_deref(), self.body.as_deref(), self.oversized)
+    }
+
     fn address(&self) -> IpAddr {
         let address = self.address.as_deref().and_then(|s| s.parse().ok()).unwrap_or(Ipv4Addr::UNSPECIFIED.into());
         identity::address_group(address)
@@ -105,20 +125,28 @@ impl Request {
         scheme.eq_ignore_ascii_case("bearer").then(|| token.trim())
     }
 
-    fn session(&self) -> Result<Option<&str>> {
-        let cookie = self
-            .cookie
+    fn check_origin(&self) -> Result<()> {
+        if self.origin.is_none() && self.fetch_site.is_none()
+            || self.origin.as_ref().is_some_and(|origin| origin != &self.site)
+            || self.fetch_site.as_deref().is_some_and(|site| site != "same-origin")
+        {
+            return Err(ApiError::new(ErrorCode::Forbidden, "This request came from another site."));
+        }
+        Ok(())
+    }
+
+    fn cookie(&self, prefix: &str) -> Option<&str> {
+        self.cookie
             .as_deref()
             .into_iter()
             .flat_map(|header| header.split(';'))
-            .find_map(|pair| pair.trim().strip_prefix("__Host-moot_session="));
-        if self.bytes.is_none()
-            && cookie.is_some()
-            && (self.origin.is_none() && self.fetch_site.is_none()
-                || self.origin.as_ref().is_some_and(|origin| origin != &self.site)
-                || self.fetch_site.as_deref().is_some_and(|site| site != "same-origin"))
-        {
-            return Err(ApiError::new(ErrorCode::Forbidden, "This request came from another site."));
+            .find_map(|pair| pair.trim().strip_prefix(prefix))
+    }
+
+    fn session(&self) -> Result<Option<&str>> {
+        let cookie = self.cookie("__Host-moot_session=");
+        if self.bytes.is_none() && cookie.is_some() {
+            self.check_origin()?;
         }
         Ok(cookie)
     }
@@ -163,6 +191,8 @@ struct CheckLog {
 mod check;
 #[cfg(feature = "worker-checks")]
 mod producers;
+#[cfg(feature = "worker-checks")]
+mod provider_log;
 
 enum Admitted {
     Done(Value),
@@ -173,11 +203,18 @@ enum Admitted {
 struct Server {
     db: Rc<Store>,
     binding: Function,
+    access: Rc<Access>,
+    // Per turn, not per object. A new session or explicit sign-out wins over a refresh.
+    cookie: OnceCell<String>,
+    tie: OnceCell<String>,
     active: Option<Function>,
     withdraw: Option<Function>,
     arm: Option<Function>,
     #[cfg(feature = "worker-checks")]
     log: Option<CheckLog>,
+    #[cfg(feature = "worker-checks")]
+    visit: provider_log::Visit,
+    defer_upload_cookie: Option<Function>,
 }
 
 /// Only a confirmed Workspace seal can authorize a prefix drain. Keep the prearmed retry
@@ -186,29 +223,38 @@ struct Server {
 struct Repairs {
     failed: bool,
     sealed: Vec<Key>,
-    delay: Option<u32>,
+    next: Option<Time>,
 }
 
 /// The flag belongs to this publication only, not to the earlier inspection RPC.
 type Publication<'a> = (Box<Staged>, &'a mut bool);
 
 impl Server {
-    fn new(db: Rc<Store>, binding: Function) -> Self {
-        Self {
-            db,
+    fn new(db: &Database, binding: Function) -> Option<Self> {
+        Some(Self {
+            db: db.0.clone(),
             binding,
+            access: db.1.clone()?,
+            cookie: OnceCell::new(),
+            tie: OnceCell::new(),
             active: None,
             withdraw: None,
             arm: None,
+            defer_upload_cookie: None,
             #[cfg(feature = "worker-checks")]
             log: None,
-        }
+            #[cfg(feature = "worker-checks")]
+            visit: Default::default(),
+        })
     }
 
     /// After admission, before the first durable repair marker. Recheck authority after this await.
-    async fn arm(&self) -> Result<()> {
+    async fn arm(&self, access: bool) -> Result<()> {
         let arm = self.arm.as_ref().ok_or_else(unavailable)?;
-        let wake = arm.call0(&JsValue::UNDEFINED).and_then(JsCast::dyn_into::<Promise>).map_err(|_| unavailable())?;
+        let wake = arm
+            .call1(&JsValue::UNDEFINED, &access.into())
+            .and_then(JsCast::dyn_into::<Promise>)
+            .map_err(|_| unavailable())?;
         JsFuture::from(wake).await.map_err(|_| unavailable())?;
         Ok(())
     }
@@ -219,7 +265,11 @@ impl Server {
     }
 
     async fn send<T: DeserializeOwned>(&self, key: &Key, command: Command, dispatched: Option<&mut bool>) -> Result<T> {
-        let body = serde_json::to_string(&(key, command)).map_err(|_| unavailable())?;
+        let lost = || match &command {
+            Command::Create { creation, .. } => creation.unconfirmed(),
+            _ => unavailable(),
+        };
+        let body = serde_json::to_string(&(key, &command)).map_err(|_| unavailable())?;
         // Even a throw from the binding can hide a successful commit.
         if let Some(dispatched) = dispatched {
             *dispatched = true;
@@ -228,9 +278,9 @@ impl Server {
             .binding
             .call2(&JsValue::UNDEFINED, &key.id.to_string().into(), &body.into())
             .and_then(JsCast::dyn_into::<Promise>)
-            .map_err(|_| unavailable())?;
-        let reply = JsFuture::from(sent).await.map_err(|_| unavailable())?.as_string().ok_or_else(unavailable)?;
-        serde_json::from_str::<Result<T>>(&reply).map_err(|_| unavailable())?
+            .map_err(|_| lost())?;
+        let reply = JsFuture::from(sent).await.map_err(|_| lost())?.as_string().ok_or_else(lost)?;
+        serde_json::from_str::<Result<T>>(&reply).map_err(|_| lost())?
     }
 
     /// A generation mismatch has the same answer whether the directory or the workspace
@@ -271,24 +321,49 @@ impl Server {
         charged.map_err(Into::into)
     }
 
-    fn touch(&self, asks: &Asks) {
+    fn touch(&self, asks: &Asks, request: &Request) {
+        self.note_use(asks, Some(request));
+    }
+
+    fn note_use(&self, asks: &Asks, request: Option<&Request>) {
         let now = Clock.now();
         if let Some(me) = &asks.account {
             let before = Time(now.0 - identity::HOUR);
             if me.used_at.is_none_or(|at| at.0 <= before.0) {
-                let _used = self.db.write(
+                let cookie =
+                    || request.and_then(|r| r.session().ok()).flatten().filter(|value| secrets::is_secret(value));
+                // A download can finish in this turn. An upload may still need R2 cleanup.
+                // Keep only a candidate until we know the final answer succeeded.
+                if request.is_some_and(|r| r.op == "file.download") {
+                    if let Some(value) = cookie() {
+                        let _ = self.cookie.set(value.into());
+                    }
+                    return;
+                }
+                if request.is_some_and(|r| r.op == "file.upload") {
+                    if let (Some(defer), Some(value)) = (&self.defer_upload_cookie, cookie()) {
+                        let _ = defer.call1(&JsValue::UNDEFINED, &value.into());
+                    }
+                    return;
+                }
+                let used = self.db.write(
                     |tx, _| match &me.with {
-                        With::Session(session) => store::use_session(tx, session.id, now, before).map(drop),
-                        With::Token(_) => store::use_account_token(tx, &me.hash, now, before),
+                        With::Session(session) => store::use_session(tx, session.id, now, before),
+                        With::Token(_) => store::use_account_token(tx, &me.hash, now, before).map(|_| false),
                     },
                     |_| {},
                 );
                 #[cfg(feature = "worker-checks")]
-                if _used.is_err() {
+                if used.is_err() {
                     self.credential(match me.with {
                         With::Session(_) => CredentialEvent::SessionNotNoted,
                         With::Token(_) => CredentialEvent::ServerTokenNotNoted,
                     });
+                }
+                if matches!(used, Ok(true))
+                    && let Some(value) = cookie()
+                {
+                    let _ = self.cookie.set(value.into());
                 }
             }
         }
@@ -319,9 +394,30 @@ impl Server {
                 return Ok(());
             }
         }
+        self.publish(key).await
+    }
+
+    async fn publish(&self, key: &Key) -> Result<()> {
         let projection = self.reconcile(key, false).await?;
         self.db.write(|tx, out| lifecycle::project(tx, out, key, &projection), |_| {})?;
         Ok(())
+    }
+
+    fn expire_access(&self, now: Time) -> store::Result<Option<Time>> {
+        let mut ended = None;
+        let result = self.db.write(
+            |tx, out| {
+                let batch = access_expiry::remove(tx, out, now)?;
+                let next = access_expiry::next(tx, now)?;
+                ended = Some(batch);
+                Ok(next)
+            },
+            |_| {},
+        );
+        if let Some(batch) = ended {
+            self.retire_after(&result, Revoked::Expired(&batch));
+        }
+        result
     }
 
     async fn repair(&self, deadline: Time) -> Result<Repairs> {
@@ -363,7 +459,7 @@ impl Server {
             previous = Some(id);
         }
         if !repairs.failed && repairs.sealed.is_empty() {
-            repairs.delay = Some(self.db.read(|tx| lifecycle::next_wake(tx, now, floor))?);
+            repairs.next = self.db.read(|tx| lifecycle::next_wake(tx, now, Some(floor)))?;
         }
         Ok(repairs)
     }
@@ -401,10 +497,11 @@ impl Server {
                     keys.push(key);
                 }
             }
+            let issuer = self.access.provider.as_ref().map(|p| p.protocol.issuer());
             Ok((
                 AccountShown {
                     account: store::account(tx, me.id)?,
-                    connected: false,
+                    connected: issuer.is_some() && store::connected_to(tx, me.id)? == issuer,
                     server_wrong: None,
                     sign_in_links: store::links_made(tx, me.id, Clock.now())?,
                     workspaces: store::deleted_workspaces_of(tx, me.id, floor)?,
@@ -419,6 +516,48 @@ impl Server {
         Ok(shown)
     }
 
+    async fn update_account(&self, me: &SignedIn, input: UpdateAccount) -> Result<Account> {
+        let handle = directory::requested_handle(input)?;
+        // The switcher omits deactivated users and can lag a committed join. Ask every open workspace.
+        let keys = self.db.read(|tx| {
+            let mut keys = Vec::new();
+            for place in store::workspaces(tx)? {
+                if !place.is_deleted
+                    && place.ready
+                    && let Some(key) = lifecycle::route(tx, &place.address)?
+                {
+                    keys.push(key);
+                }
+            }
+            Ok(keys)
+        })?;
+        let mut affected = Vec::new();
+        let mut of_a_bot = false;
+        for key in keys {
+            let check = Command::HandleOfBot { uid: me.uid, handle: handle.clone() };
+            if let Some(taken) = self.call::<Option<bool>>(&key, check).await? {
+                of_a_bot |= taken;
+                affected.push(key);
+            }
+        }
+        self.arm(false).await?;
+        let account = self.db.write(
+            |tx, _| {
+                let account = directory::update_account(tx, me, &handle, of_a_bot, Clock.now())?;
+                for key in &affected {
+                    lifecycle::mark(tx, key, true)?;
+                }
+                Ok(account)
+            },
+            |_| {},
+        )?;
+        // The account is final. A failed copy or lost reply leaves its marker for the alarm.
+        for key in affected {
+            let _ = self.publish(&key).await;
+        }
+        Ok(account)
+    }
+
     async fn invite(&self, url: &str, site: &str, asks: &Asks, join: bool) -> Result<Value> {
         let (_, address, secret) = directory::invite_link(Some(site), None, url)?;
         let hash = secrets::hash(&secret);
@@ -428,7 +567,7 @@ impl Server {
             return self.call(&key, Command::Invite { hash, uid }).await;
         }
         let me = asks.account()?;
-        self.arm().await?;
+        self.arm(false).await?;
         let person = self.db.write(
             |tx, _| {
                 identity::still_there(tx, me, Clock.now())?;
@@ -437,47 +576,69 @@ impl Server {
             },
             |_| {},
         )?;
+        json(self.join(&key, hash, person).await?)
+    }
+
+    async fn join(&self, key: &Key, hash: [u8; 32], person: Person) -> Result<MyWorkspace> {
         let (joined, projection): (MyWorkspace, Projection) =
-            self.call(&key, Command::Join { hash, person, names: self.names()? }).await?;
+            self.call(key, Command::Join { hash, person, names: self.names()? }).await?;
         // A confirmed join is final even if copying the directory fails. A full projection also
         // repairs any earlier join whose reply was lost. On storage failure dirty stays set.
         let copy = self.db.write(
             |tx, out| {
-                if !lifecycle::current(tx, &key)?.active() {
+                if !lifecycle::current(tx, key)?.active() {
                     return Err(identity::no_workspace().into());
                 }
-                lifecycle::project(tx, out, &key, &projection)
+                lifecycle::project(tx, out, key, &projection)
             },
             |_| {},
         );
         if let Err(store::Error::Api(error)) = copy {
             return Err(error);
         }
-        json(joined)
+        Ok(joined)
     }
 
-    async fn delete(&self, address: &str, me: &SignedIn, actor: store::Actor) -> Result<Value> {
+    async fn delete(
+        &self,
+        address: &str,
+        question: Option<&Question>,
+        me: &SignedIn,
+        actor: store::Actor,
+    ) -> Result<Value> {
         let now = Clock.now();
-        let (one, changed, floor) = self.db.write(
+        let (one, _) = self.write_credentials(
             |tx, out| {
+                // The alarm prearm can outlast the grant even under the Server gate.
+                if let Some(one) = question
+                    && !approval::may_still_ask(tx, one.by, now)?
+                {
+                    return Err(questions::page_over().into());
+                }
+                let target_id = question.and_then(|one| one.target_id);
                 let floor = lifecycle::heartbeat(tx, now)?;
-                let (one, changed) = directory::delete(tx, out, me, actor, address, now, floor)?;
-                let entry = if changed {
-                    let key = lifecycle::transition(tx, one.id)?;
-                    lifecycle::current(tx, &key)?
-                } else {
-                    lifecycle::by_id(tx, one.id)?
-                };
-                Ok((one, entry.dirty.then_some(entry), floor))
+                let (one, changed) = directory::delete(tx, out, me, actor, (address, target_id), now, floor)?;
+                let closed = changed.then(|| lifecycle::transition(tx, one.id)).transpose()?;
+                Ok((one, closed))
             },
-            |_| {},
+            |(_, closed)| closed.clone().map(Revoked::Closed),
         )?;
-        if let Some(entry) = changed {
-            self.sync(&entry).await?;
-            // Closing may also have recovered an earlier join whose reply was lost.
-            return json(self.db.read(|tx| directory::there(tx, address, floor))?);
+        json(self.sync_deleted(one).await)
+    }
+
+    /// The deletion and its audit are final. A failed handoff leaves the dirty marker for a retry
+    /// or the alarm, not a refusal for Allow to cache. Closing may also recover an earlier join.
+    async fn sync_deleted(&self, committed: ServerWorkspace) -> ServerWorkspace {
+        if let Some(deadline) = committed.gone_at
+            && let Ok(entry) = self.db.read(|tx| lifecycle::by_id(tx, committed.id))
+            && entry.deleted.is_some()
+            && entry.dirty
+            && self.sync(&entry).await.is_ok()
+            && let Ok(updated) = self.db.read(|tx| directory::there(tx, &committed.address, deadline))
+        {
+            return updated;
         }
-        json(one)
+        committed
     }
 
     fn still_here(
@@ -552,7 +713,7 @@ impl Server {
         // Pre-mark even for a no-op: a previous write may have lost its reply.
         let mut dirty = false;
         if copy.is_some() {
-            self.arm().await?;
+            self.arm(false).await?;
             dirty = self.db.write(
                 |tx, _| {
                     Self::still_here(tx, key, asks, principal, Clock.now())?;
@@ -643,6 +804,9 @@ impl Server {
                 Ok(_) => "keep",
                 Err(_) => self.probe_departure(key, target).await,
             };
+            if phase == "ended" {
+                self.retire_departure(key, target);
+            }
             self.departure(key, target, phase)?;
         }
         reply?.answer // A lost reply is never success, regardless of the probe.
@@ -680,7 +844,7 @@ impl Server {
         publication: Option<Publication<'_>>,
         grant: Option<Grant>,
     ) -> Result<Value> {
-        match self.operation(request, false, publication, grant).await? {
+        match self.operation(request, publication, grant).await? {
             Admitted::Done(value) => Ok(value),
             #[cfg(feature = "worker-checks")]
             Admitted::Files(_) => Err(unavailable()),
@@ -689,30 +853,47 @@ impl Server {
 
     async fn operation(
         &mut self,
-        request: Request,
-        approved: bool,
+        mut request: Request,
         publication: Option<Publication<'_>>,
         grant: Option<Grant>,
     ) -> Result<Admitted> {
-        let (site, workspace) = (request.site.clone(), request.workspace.clone());
-        self.admit(request, approved, publication, grant)
-            .await
-            .map_err(|e| identity::way_in(e, Some(site), workspace.as_deref()))
+        // A Worker never runs the demo. Treat its step as unknown before browser admission.
+        let op =
+            row::find(&request.op).filter(|op| op.id != "auth.demo").ok_or_else(|| row::no_operation(&request.op))?;
+        match self.admit(op, &mut request, publication, grant).await {
+            // An unknown passkey is not a missing token.
+            Err(e) if op.who != Who::Anyone => {
+                Err(identity::way_in(e, Some(request.site), request.workspace.as_deref()))
+            }
+            answer => answer,
+        }
     }
 
     async fn admit(
         &mut self,
-        request: Request,
-        approved: bool,
+        op: row::Row,
+        request: &mut Request,
         publication: Option<Publication<'_>>,
         grant: Option<Grant>,
     ) -> Result<Admitted> {
-        let op = row::find(&request.op).ok_or_else(|| row::no_operation(&request.op))?;
         let now = Clock.now();
         let initial = request.checked_workspace.is_none() && publication.is_none();
         let direct = initial && grant.is_none();
         let from = request.address();
         let bearer = request.bearer().is_some();
+        // Registration belongs to a workspace, but a browser without an account must be able to
+        // start it. Only Server handles the credential and opens the session.
+        let registration = matches!(op.id, "invite.start" | "invite.finish" | "invite.use_provider");
+        let step = op.scope == Scope::Server && op.right.is_none();
+        if step || (registration && (request.origin.is_some() || request.fetch_site.is_some())) {
+            if let Err(error) = request.check_origin() {
+                self.db.charge_address(AddressLimit::WrongSite, from, now)?;
+                return Err(error);
+            }
+            if step && bearer {
+                return Err(identity::browsers_only());
+            }
+        }
         let asks = match grant.as_ref().map(|one| one.login) {
             Some(Login::Session(hash)) => {
                 let me =
@@ -720,7 +901,7 @@ impl Server {
                 Asks { account: Some(me), caller: None }
             }
             Some(Login::Bearer(_)) => Asks::default(),
-            None => Self::identify(&self.db, &request, now).map_err(|error| {
+            None => Self::identify(&self.db, request, now).map_err(|error| {
                 if direct
                     && error.code == ErrorCode::Forbidden
                     && let Err(limited) = self.db.charge_address(AddressLimit::WrongSite, from, now)
@@ -738,6 +919,13 @@ impl Server {
             self.begin_producers(op.id, bearer, now);
             if op.who != Who::Anyone && asks.account.is_none() {
                 if bearer && request.workspace.is_none() {
+                    // A finished answer can survive its own grant. An exact match is not a bad key.
+                    if op.needs_a_person()
+                        && let Ok(body) = request.input()
+                        && let Some(answer) = self.requester(&asks, request).answered(&op, Some(&body))
+                    {
+                        return answer.map(Admitted::Done);
+                    }
                     self.wrong_key(AddressLimit::WrongToken, from, now)?;
                 } else if !bearer && request.session()?.is_some() {
                     self.wrong_key(AddressLimit::WrongSession, from, now)?;
@@ -749,7 +937,9 @@ impl Server {
                 self.db.charge(&asks, op.limit, now)?;
             }
         }
-        if let Some(address) = &request.workspace {
+        if let Some(address) = &request.workspace
+            && !registration
+        {
             let principal = if let Some(me) = &asks.account {
                 Principal::Session { uid: me.uid, id: me.session()?.id, used_at: me.used_at }
             } else if let Some(Login::Bearer(hash)) = grant.as_ref().map(|g| g.login) {
@@ -758,6 +948,9 @@ impl Server {
                 Principal::Bearer(secrets::hash(request.bearer().ok_or_else(identity::sign_in_first)?))
             };
             let key = self.db.read(|tx| lifecycle::route(tx, &address.to_lowercase()))?.unwrap_or_else(Key::nowhere);
+            if crate::workspace::Preview::handles(op.id) {
+                return self.ask_workspace(&asks, op, request, key, principal).await.map(Admitted::Done);
+            }
             // Never forward the original credentials or body to a replacement workspace.
             let (staged, dispatched) = publication.unzip();
             if grant.as_ref().is_some_and(|g| g.key != key)
@@ -766,20 +959,23 @@ impl Server {
             {
                 return Err(Self::changed_workspace(&asks, grant.is_some()));
             }
-            let touch = initial && request.bytes.is_none() && grant.is_none();
+            let touch = match op.id {
+                "file.download" => !initial && request.bytes.is_none(),
+                _ => initial && grant.is_none(),
+            };
             let raw = direct && matches!(request.stream.as_deref(), Some(Stream::Start { .. }));
             let command = Command::Call {
                 principal,
-                site: request.site,
-                op: request.op,
-                content_type: request.content_type,
-                body: request.body,
+                site: request.site.clone(),
+                op: request.op.clone(),
+                content_type: request.content_type.clone(),
+                body: request.body.take(),
                 oversized: request.oversized,
                 max_upload: request.max_upload.ok_or_else(unavailable)?,
-                bytes: request.bytes.map(|bytes| crate::workspace::ByteAccess { id: bytes.id.parse().ok() }),
+                bytes: request.bytes.take().map(|bytes| crate::workspace::ByteAccess { id: bytes.id.parse().ok() }),
                 initial,
                 granted: grant.as_ref().map(|g| g.membership),
-                stream: request.stream,
+                stream: request.stream.take(),
                 staged,
             };
             let reply = self.send::<crate::workspace::CallReply>(&key, command, dispatched).await;
@@ -825,7 +1021,7 @@ impl Server {
                 Err(error) => Err(error),
             };
             if touch {
-                self.touch(&asks);
+                self.touch(&asks, request);
             }
             // Presence lives on Server. Only collect it after Workspace admits this reader.
             let mut answer = answer?;
@@ -854,7 +1050,12 @@ impl Server {
                 call.account = account;
             }
         }
-        let body = operation_input(request.content_type.as_deref(), request.body.as_deref(), request.oversized);
+        let body = request.input();
+        if op.needs_a_person()
+            && let Some(answer) = self.requester(&asks, request).answered(&op, body.as_ref().ok())
+        {
+            return answer.map(Admitted::Done);
+        }
         access::admit(&asks, op.who).map_err(|mut e| {
             if op.id == "invite.join" {
                 e.open_url = body
@@ -866,35 +1067,65 @@ impl Server {
             }
             e
         })?;
+        if op.limit == moot_api::Limit::Links {
+            let refusal = self.db.write(
+                |tx, _| {
+                    self.access.keys.expire(tx, now)?;
+                    access_keys::charge(tx, request.address(), now)
+                },
+                |_| {},
+            )?;
+            if let Some(error) = refusal {
+                return Err(error);
+            }
+        }
         access::key_opens(&asks, &op, body.as_ref().ok())?;
-        let input = Value::Object(input::fields(&op, body?)?);
+        let fields = body.and_then(|v| input::fields(&op, v)).map(Value::Object);
         #[cfg(feature = "worker-checks")]
         if op.id == "server.check" {
-            let answer = self.check(asks.account()?, request.site).await;
+            fields?;
+            let answer = self.check(asks.account()?, request.site.clone()).await;
             if !matches!(answer, Ok(Admitted::Files(_))) {
-                self.touch(&asks);
+                self.touch(&asks, request);
             }
             return answer;
         }
-        let answer = self.handle(&asks, op, input, &request.site, approved).await;
-        self.touch(&asks);
+        let answer = if registration {
+            let address = request.workspace.as_deref().ok_or_else(unavailable)?.to_lowercase();
+            let key = self.db.read(|tx| lifecycle::route(tx, &address))?.unwrap_or_else(Key::nowhere);
+            if let Some(token) = request.bearer() {
+                let check = Command::Registration {
+                    hash: secrets::hash(token),
+                    site: request.site.clone(),
+                    op: request.op.clone(),
+                    valid: fields.is_ok(),
+                };
+                self.call::<()>(&key, check).await?;
+            }
+            self.registration(&asks, op, fields?, request, &key).await
+        } else {
+            self.handle(&asks, op, fields?, request).await
+        };
+        // Prearm before recording a first use, which can move expiry earlier. Touch is
+        // best effort: a failure here must not lose the reply to a committed operation.
+        if asks.account.as_ref().is_some_and(|me| me.token().is_some() && me.used_at.is_none())
+            && self.arm(true).await.is_err()
+        {
+            return answer.map(Admitted::Done);
+        }
+        self.touch(&asks, request);
         answer.map(Admitted::Done)
     }
 
-    async fn handle(&mut self, asks: &Asks, op: row::Row, input: Value, site: &str, approved: bool) -> Result<Value> {
-        // Never run an approval-only operation until its passkey step has succeeded.
-        if op.needs_a_person() && !approved {
-            return Err(ApiError::new(ErrorCode::NeedsPerson, "A person must approve this in the browser."));
-        }
-        if matches!(op.id, "workspace.create" | "workspace.restore" | "workspace.delete") {
-            self.arm().await?;
-        }
+    async fn handle(&mut self, asks: &Asks, op: row::Row, input: Value, request: &Request) -> Result<Value> {
+        let site = || passkeys::sites(Some(&request.site), None).pop().ok_or_else(unavailable);
+        #[cfg(feature = "worker-checks")]
         let now = Clock.now();
-        let actor = || asks.actor(op.id, op.noting().ok_or_else(unavailable)?, None);
         match op.id {
             // These are private until all problem producers feed the same history.
             #[cfg(feature = "worker-checks")]
             "server.set_log" => {
+                let actor = || asks.actor(op.id, op.noting().ok_or_else(unavailable)?, None);
                 let check = self.log.as_mut().ok_or_else(unavailable)?;
                 let me = asks.account()?;
                 let change = moot_server::LogChange::of(&input::read(input)?).map_err(|mut error| {
@@ -915,7 +1146,7 @@ impl Server {
                 if let Some(line) = changed.line(now, run.effective(check.base, now).levels, check.number, how) {
                     let _ = check.inspect.call1(&JsValue::UNDEFINED, &line.into());
                 }
-                json(effective)
+                return json(effective);
             }
             #[cfg(feature = "worker-checks")]
             "client.report" => {
@@ -935,14 +1166,41 @@ impl Server {
                         let _ = check.inspect.call1(&JsValue::UNDEFINED, &line.into());
                     }
                 }
-                json(moot_api::Done {})
+                return json(moot_api::Done {});
             }
             #[cfg(feature = "worker-checks")]
             "server.list_problems" if self.log.as_ref().is_some_and(|check| check.run.is_some()) => {
                 let page = moot_server::ProblemPage::of(input::read(input)?)?;
                 let me = asks.account()?;
-                json(self.db.read(|tx| page.server(tx, me, now, || store::problems(tx)))?)
+                return json(self.db.read(|tx| page.server(tx, me, now, || store::problems(tx)))?);
             }
+            _ if op.needs_a_person() => return self.meant(asks, op, input, request).await,
+            "allow.show" => return json(self.show(asks, &site()?, input::read(input)?).await?),
+            "allow.answer" => return json(self.answer(asks, &site()?, input::read(input)?, request).await?),
+            "passkey.start" | "provider.start" => self.fresh(asks.account()?, &[site()?], Clock.now())?,
+            _ => {}
+        }
+        self.run(asks, op, input, request, None).await
+    }
+
+    /// Run an admitted operation. Allow executes as the proving session, noting which token asked.
+    async fn run(
+        &self,
+        asks: &Asks,
+        op: row::Row,
+        input: Value,
+        request: &Request,
+        question: Option<&Question>,
+    ) -> Result<Value> {
+        let asked_by = question.and_then(|one| one.asked_by());
+        let target_id = question.and_then(|one| one.target_id);
+        let site = &request.site;
+        if matches!(op.id, "workspace.create" | "workspace.restore" | "workspace.delete") {
+            self.arm(false).await?;
+        }
+        let now = Clock.now();
+        let actor = || asks.actor(op.id, op.noting().ok_or_else(unavailable)?, asked_by);
+        match op.id {
             "server.list_actions" => {
                 let page = ActionPage::of(input::read(input)?)?;
                 let me = asks.account()?;
@@ -968,7 +1226,7 @@ impl Server {
             }
             "workspace.delete" => {
                 let which: moot_api::DeleteWorkspace = input::read(input)?;
-                self.delete(&which.address, asks.account()?, actor()?).await
+                self.delete(&which.address, question, asks.account()?, actor()?).await
             }
             "workspace.restore" => {
                 let RestoreWorkspace { address } = input::read(input)?;
@@ -1002,6 +1260,44 @@ impl Server {
                 self.sync(&self.db.read(|tx| lifecycle::current(tx, &key))?).await?;
                 json(restored)
             }
+            "account.list" => {
+                let (me, input) = (asks.account()?, input::read(input)?);
+                json(self.db.read(|tx| directory::list_accounts(tx, me, input, now))?)
+            }
+            "account.update" => json(self.update_account(asks.account()?, input::read(input)?).await?),
+            "account.set_admin" => {
+                let (me, input, actor) = (asks.account()?, input::read(input)?, actor()?);
+                // Both direct and approved no-ops returned the preview's `already` before run.
+                json(self.write_credentials(
+                    |tx, out| directory::set_admin(tx, out, me, input, target_id, actor, now),
+                    |changed| Some(Revoked::Management { account: changed.id, admin: changed.server_admin }),
+                )?)
+            }
+            "account.create_token" => {
+                let make = tokens::create_account_token(asks.account()?.clone(), input::read(input)?, now)?;
+                json(self.db.write(make, |_| {})?)
+            }
+            "account.list_tokens" => {
+                input::read::<Nothing>(input)?;
+                let me = asks.account()?;
+                json(self.db.read(|tx| tokens::list_account_tokens(tx, me, now))?)
+            }
+            "account.revoke_token" => {
+                let me = asks.account()?;
+                let which: RevokeAccountToken = input::read(input)?;
+                let sure = which.sure;
+                let found = self.db.read(|tx| tokens::ask_revoke(tx, me, which, now))?;
+                if !sure && let Some(lines) = found.lines {
+                    return Err(preview::sure_first(preview::about(None, &op, lines, &found.input)));
+                }
+                let input: RevokeAccountToken = input::read(found.input)?;
+                let id = input.token_id.ok_or_else(unavailable)?;
+                self.db.charge_destroys(asks, now)?;
+                json(self.write_credentials(
+                    |tx, _| tokens::revoke_account_token(tx, me, input, now),
+                    |_| Some(Revoked::AccountToken { account: me.id, id }),
+                )?)
+            }
             "account.show" => {
                 let floor = self.db.write(|tx, _| lifecycle::heartbeat(tx, now), |_| {})?;
                 json(self.mine(asks.account()?, floor).await?)
@@ -1010,7 +1306,7 @@ impl Server {
                 let InviteLink { url } = input::read(input)?;
                 self.invite(&url, site, asks, op.id == "invite.join").await
             }
-            _ => Err(unavailable()),
+            _ => self.login(asks, op, input, request, asked_by).await,
         }
     }
 }
@@ -1024,7 +1320,7 @@ impl Server {
         });
         #[cfg(not(feature = "worker-checks"))]
         let (extra, context) = (None, None);
-        response_with_log(result, extra, context)
+        encode(result, self.cookie.get(), self.tie.get(), extra, context)
     }
 }
 
@@ -1032,16 +1328,15 @@ impl Database {
     fn dispatch(
         &self,
         message: &str,
-        mut server: Server,
-        approved_delete: bool,
+        server: Option<Server>,
         staged: Option<String>,
         content: Option<js_sys::Uint8Array>,
     ) -> Promise {
-        let addresses = self.1.clone();
+        let addresses = self.2.clone();
         let request = serde_json::from_str::<Request>(message);
         future_to_promise(async move {
-            match request {
-                Ok(mut request) if server.db.kind() == Kind::Server => {
+            match (server, request) {
+                (Some(mut server), Ok(mut request)) if server.db.kind() == Kind::Server => {
                     if let Some(raw) = request.raw.take() {
                         if request.op != "file.upload" || request.bytes.is_some() || staged.is_some() {
                             return response(Err(unavailable()));
@@ -1054,13 +1349,17 @@ impl Database {
                             Ok(plan) if preparing => {
                                 Ok(js_sys::Array::of2(&"download".into(), &plan.to_string().into()).into())
                             }
-                            other => response(other),
+                            Ok(answer) => {
+                                // Encode once, before releasing the inline transfer reservation.
+                                let cookie = server.cookie.get().filter(|value| refresh_file(&server.db, value));
+                                encode(Ok(answer), cookie, None, None, None)
+                            }
+                            Err(error) => response(Err(error)),
                         };
                     }
                     if request.bytes.is_some() {
                         return response(Err(unavailable()));
                     }
-                    let approved = approved_delete && request.op == "workspace.delete";
                     if request.op == "file.upload" {
                         let Some(value) = staged else {
                             return uploads::prepare(&mut server, request, addresses).await;
@@ -1071,7 +1370,7 @@ impl Database {
                     if staged.is_some() {
                         return response(Err(unavailable()));
                     }
-                    let result = match server.operation(request, approved, None, None).await {
+                    let result = match server.operation(request, None, None).await {
                         Ok(Admitted::Done(value)) => Ok(value),
                         #[cfg(feature = "worker-checks")]
                         Ok(Admitted::Files(plan)) => return Ok(check::CheckFiles::new(server, *plan).into()),
@@ -1085,8 +1384,22 @@ impl Database {
     }
 }
 
+/// Only after a successful file operation, including any R2 cleanup. The browser
+/// may have signed out or rotated this session while Server released its turn.
+fn refresh_file(db: &Store, cookie: &str) -> bool {
+    let now = Clock.now();
+    db.write(
+        |tx, _| {
+            let Some(me) = store::session(tx, &secrets::hash(cookie), now)? else { return Ok(false) };
+            store::use_session(tx, me.session()?.id, now, Time(now.0 - identity::HOUR))
+        },
+        |_| {},
+    )
+    .unwrap_or(false)
+}
+
 fn response(result: Result<Value>) -> std::result::Result<JsValue, JsValue> {
-    response_with_log(result, None, None)
+    encode(result, None, None, None, None)
 }
 
 /// Refuse a known operation at the entry point, without calling an object.
@@ -1097,8 +1410,10 @@ pub fn wrong_method(id: &str, workspace: bool) -> std::result::Result<JsValue, J
     response(Err(error))
 }
 
-fn response_with_log(
+fn encode(
     result: Result<Value>,
+    cookie: Option<&String>,
+    tie: Option<&String>,
     extra: Option<(String, String, Time)>,
     context: Option<String>,
 ) -> std::result::Result<JsValue, JsValue> {
@@ -1107,10 +1422,8 @@ fn response_with_log(
         Ok(value) => (200, serde_json::to_string(&value)),
         Err(error) => (error.code.status(), serde_json::to_string(&ErrorBody { error })),
     };
-    body.and_then(|body| match (extra, context) {
-        (extra, Some(context)) => serde_json::to_string(&(status, body, extra, context)),
-        (Some(extra), None) => serde_json::to_string(&(status, body, extra)),
-        (None, None) => serde_json::to_string(&(status, body)),
+    body.and_then(|body| {
+        serde_json::to_string(&(status, body, cookie, None::<String>, tie.filter(|_| status == 200), extra, context))
     })
     .map(JsValue::from)
     .map_err(|_| JsValue::UNDEFINED)
@@ -1133,6 +1446,25 @@ pub fn upload_refusal(active: usize) -> std::result::Result<JsValue, JsValue> {
 
 #[wasm_bindgen]
 impl Database {
+    pub fn needs_access_alarm(&self, op: &str) -> bool {
+        matches!(op, "account.create_token" | "account.sign_in_link" | "account.update")
+            || row::find(op).is_some_and(|op| op.limit == moot_api::Limit::Links)
+    }
+
+    /// Discover an upgraded directory separately from idle credential cleanup.
+    pub fn next_wake(&self, directory: bool) -> std::result::Result<Option<f64>, JsValue> {
+        let now = Clock.now();
+        self.0
+            .read(|tx| if directory { lifecycle::next_wake(tx, now, None) } else { access_expiry::next(tx, now) })
+            .map(|next| next.map(|t| t.0 as f64))
+            .map_err(|_| JsValue::UNDEFINED)
+    }
+
+    pub fn expire_access(&self, binding: Function) -> std::result::Result<Option<f64>, JsValue> {
+        let server = Server::new(self, binding).ok_or(JsValue::UNDEFINED)?;
+        server.expire_access(Clock.now()).map(|next| next.map(|t| t.0 as f64)).map_err(|_| JsValue::UNDEFINED)
+    }
+
     pub fn request(
         &self,
         message: &str,
@@ -1140,12 +1472,20 @@ impl Database {
         active: Function,
         withdraw: Function,
         arm: Function,
+        defer_upload_cookie: Function,
     ) -> Promise {
-        let mut server = Server::new(self.0.clone(), binding);
-        server.active = Some(active);
-        server.withdraw = Some(withdraw);
-        server.arm = Some(arm);
-        self.dispatch(message, server, false, None, None)
+        let server = Server::new(self, binding).map(|mut server| {
+            server.active = Some(active);
+            server.withdraw = Some(withdraw);
+            server.arm = Some(arm);
+            server.defer_upload_cookie = Some(defer_upload_cookie);
+            server
+        });
+        self.dispatch(message, server, None, None)
+    }
+
+    pub fn refresh_file(&self, cookie: &str) -> bool {
+        refresh_file(&self.0, cookie)
     }
 
     pub fn finish_file(
@@ -1155,7 +1495,7 @@ impl Database {
         plan: String,
         content: Option<js_sys::Uint8Array>,
     ) -> Promise {
-        self.dispatch(message, Server::new(self.0.clone(), binding), false, Some(plan), content)
+        self.dispatch(message, Server::new(self, binding), Some(plan), content)
     }
 
     /// Private workerd sink. Neither the record nor its grouping key goes in the response.
@@ -1169,7 +1509,7 @@ impl Database {
         inspect: Function,
         callbacks: js_sys::Array,
     ) -> Promise {
-        let mut server = Server::new(self.0.clone(), binding);
+        let Some(mut server) = Server::new(self, binding) else { return Promise::reject(&JsValue::UNDEFINED) };
         let callback = |i| callbacks.get(i).dyn_into::<Function>().ok();
         let measure = callback(0);
         server.arm = callback(1);
@@ -1191,6 +1531,9 @@ impl Database {
         {
             let base = moot_server::log::Policy { levels: settings.log, slow: settings.log_slow };
             let context = run.as_ref().filter(|_| http).map(store::LogRun::http_context);
+            if measure.is_some() && server.access.provider.is_some() {
+                sources.extend(moot_server::settings::Login::sources());
+            }
             server.log = Some(CheckLog {
                 number,
                 base,
@@ -1206,7 +1549,7 @@ impl Database {
                 call: None,
             });
         }
-        self.dispatch(message, server, false, None, None)
+        self.dispatch(message, Some(server), None, None)
     }
 
     /// A positive decision lets the entry emit its filtered individual line. None means no commit.
@@ -1232,21 +1575,18 @@ impl Database {
         Ok(next.into_iter().chain(run.expires()).min().map(|time| time.0 as f64))
     }
 
-    /// Local tests start at the approval boundary. No request parameter can supply approval.
-    #[cfg(feature = "worker-checks")]
-    pub fn approved_delete(&self, message: &str, binding: Function, arm: Function) -> Promise {
-        let mut server = Server::new(self.0.clone(), binding);
-        server.arm = Some(arm);
-        self.dispatch(message, server, true, None, None)
-    }
-
     /// Recheck a departure interrupted before Server could clean up socket attachments.
     pub fn probe_departure(&self, source: &str, binding: Function) -> Promise {
-        let server = Server::new(self.0.clone(), binding);
+        let server = Server::new(self, binding);
         let target = serde_json::from_str::<(Key, Departure)>(source);
         future_to_promise(async move {
+            let server = server.ok_or(JsValue::UNDEFINED)?;
             let (key, target) = target.map_err(|_| JsValue::UNDEFINED)?;
-            Ok(server.probe_departure(&key, target).await.into())
+            let phase = server.probe_departure(&key, target).await;
+            if phase == "ended" {
+                server.retire_departure(&key, target);
+            }
+            Ok(phase.into())
         })
     }
 
@@ -1268,8 +1608,9 @@ impl Database {
     }
 
     pub fn repair(&self, binding: Function, deadline: f64) -> Promise {
-        let server = Server::new(self.0.clone(), binding);
+        let server = Server::new(self, binding);
         future_to_promise(async move {
+            let server = server.ok_or(JsValue::UNDEFINED)?;
             if server.db.kind() != Kind::Server {
                 return Err(JsValue::UNDEFINED);
             }
@@ -1281,9 +1622,10 @@ impl Database {
     /// Only after the last page. Recheck the entire key and the purging flag in the same
     /// write that authorizes Forget, before the next RPC can reach the Workspace.
     pub fn files_removed(&self, binding: Function, sealed: &str) -> Promise {
-        let server = Server::new(self.0.clone(), binding);
+        let server = Server::new(self, binding);
         let key = serde_json::from_str::<Key>(sealed);
         future_to_promise(async move {
+            let server = server.ok_or(JsValue::UNDEFINED)?;
             let key = key.map_err(|_| JsValue::UNDEFINED)?;
             if server.db.kind() != Kind::Server {
                 return Err(JsValue::UNDEFINED);

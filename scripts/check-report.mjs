@@ -81,7 +81,8 @@ export async function reports(run) {
     // Even in this test build the ordinary dispatch cannot activate the incomplete sink.
     await send(sample, 503);
     await server.reportMode('info');
-    await send(sample, 401, {});
+    await send(sample, 403, {});
+    await send(sample, 401, { origin: site });
     const expired = await server.expiredBrowser();
     assert.ok(expired <= Date.now() - 90 * 86_400_000);
     await send(sample, 401, browser('expired'));
@@ -337,7 +338,8 @@ async function recovery(run) {
     assert.deepEqual(lines.map(line => [line.kind, line.count]), [['crash', 1], ['asset', 1]]);
     assert.doesNotMatch(JSON.stringify(lines), /not-a-real/);
     const idle = await alarm(server, 600_000);
-    assert.deepEqual([idle.keys, idle.lines, idle.elapsed, idle.wake], [0, null, null, null]);
+    assert.deepEqual([idle.keys, idle.lines, idle.elapsed], [0, null, null]);
+    assert.equal(idle.wake, await server.accessWake()); // The seeded sessions still expire.
     assert.deepEqual(await counts(server), []);
   });
   console.log('PASS: malformed repeats are discarded in bounded batches without blocking valid counts or idle cleanup');

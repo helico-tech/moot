@@ -242,7 +242,7 @@ export async function httpProblems(run) {
     const rejected = await unavailable({ 'x-check-observation': 'reject' });
     assert.deepEqual(rejected.lines, []);
     assert.equal((await lookup(rejected.number))[0].count, 1);
-    const late = await call('server.info', 503, {}, { 'x-check-observation': 'late' });
+    const late = await call('server.check', 503, {}, { 'x-check-observation': 'late' });
     assert.equal(late.lateAfterResponse, true);
     assert.deepEqual(late.lines, []);
     assert.equal((await lookup(late.number))[0].count, 1);

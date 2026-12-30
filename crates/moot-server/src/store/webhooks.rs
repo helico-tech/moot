@@ -70,11 +70,6 @@ pub fn remove_webhook(tx: &Transaction, id: i64) -> Result<()> {
     Ok(())
 }
 
-/// Whether this is the bot that the messages of an incoming webhook are from.
-pub fn is_bot_of_webhook(tx: &Transaction, user_id: i64) -> Result<bool> {
-    Ok(tx.prepare_cached("SELECT 1 FROM webhooks WHERE user_id = ?1")?.exists([user_id])?)
-}
-
 /// Takes somebody out of every channel. In a direct message the people never change.
 pub fn leave_channels(tx: &Transaction, user_id: i64) -> Result<()> {
     let sql = "DELETE FROM members WHERE user_id = ?1 AND channel_id IN (SELECT id FROM channels WHERE kind <> 'dm')";

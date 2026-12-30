@@ -229,6 +229,7 @@ pub use messages::*;
 pub struct Out {
     pub events: Vec<Sent>,
     pub check: Vec<i64>,
+    pub trimmed: Vec<i64>,
 }
 
 impl Out {

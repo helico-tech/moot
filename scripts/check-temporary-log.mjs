@@ -115,7 +115,7 @@ export async function temporary(run) {
     assert.deepEqual([reset.lines, reset.extra], [[], null]);
     const actions = (await call('server.list_actions')).body.items.filter(item => item.op === 'server.set_log');
     assert.deepEqual(actions.map(a => [a.key, a.by_id, a.token_id, a.on]), [
-      ['session', 11, null, 'server'], ['session', 11, null, 'server'], ['session', 13, null, 'server'], ['token', 11, 2, 'server'],
+      ['session', 11, null, 'server'], ['session', 11, null, 'server'], ['session', 13, null, 'server'], ['token', 11, 7, 'server'],
     ]);
     await change(wishes, 15);
     await change(wishes, 15);

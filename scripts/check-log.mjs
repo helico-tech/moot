@@ -111,7 +111,7 @@ export async function capture(request, env) {
       if (fault === 'binding') entry.SERVER.getByName = () => { throw Error('not-a-real-secret'); };
       const tuple = JSON.parse(reply);
       if (tuple[0] === 200) wire = tuple[1];
-      extra = tuple[2] ?? null;
+      extra = tuple[5] ?? null;
       if (extra && request.headers.has('x-check-stale')) {
         extra[2] = Date.now() - 1;
         return JSON.stringify(tuple);

@@ -13,12 +13,16 @@ pub mod access;
 mod actions;
 pub use actions::ActionPage;
 pub mod addresses;
+#[path = "ops/approval.rs"]
+pub mod approval;
 #[path = "ops/attachments.rs"]
 pub mod attachments;
 mod bucket;
 #[path = "ops/chat.rs"]
 pub mod chat;
 pub mod counts;
+#[path = "ops/credentials.rs"]
+pub mod credentials;
 #[path = "ops/directory.rs"]
 pub mod directory;
 #[path = "ops/download.rs"]
@@ -46,6 +50,7 @@ pub mod input;
 #[path = "ops/invitations.rs"]
 pub mod invitations;
 pub mod mentions;
+pub mod oidc;
 #[path = "ops/preview.rs"]
 pub mod preview;
 #[path = "ops/problems.rs"]
@@ -60,6 +65,7 @@ pub mod report;
 #[path = "ops/row.rs"]
 pub mod row;
 pub mod secrets;
+pub mod session;
 pub mod text;
 pub mod time;
 #[path = "ops/tokens.rs"]
@@ -73,6 +79,12 @@ pub use text::{OURS, unseen};
 #[cfg(target_arch = "wasm32")]
 #[path = "log/worker.rs"]
 pub mod log;
+#[cfg(target_arch = "wasm32")]
+extern crate worker_webauthn as webauthn_rs;
+#[cfg(target_arch = "wasm32")]
+pub mod passkeys;
+#[cfg(target_arch = "wasm32")]
+pub mod questions;
 #[cfg(target_arch = "wasm32")]
 #[path = "settings/worker.rs"]
 pub mod settings;

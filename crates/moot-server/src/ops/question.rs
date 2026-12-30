@@ -9,30 +9,22 @@ use serde_json::{Map, Value};
 use super::{Cx, Place, Row, elsewhere};
 use crate::{App, Server, store};
 
-pub use crate::preview::{Asked, sure_first, thousands};
+pub use crate::preview::{Asked, sure_first};
 
 type Look<'a> = Pin<Box<dyn Future<Output = Result<Asked, ApiError>> + Send + 'a>>;
 
 /// The function `asks::<verb>` beside a handler. It makes the checks of the handler, and writes nothing.
 #[derive(Clone, Copy)]
-pub enum Asker {
+pub enum Second {
     Server(for<'a> fn(&'a Server, &'a Cx, Value) -> Look<'a>),
     Workspace(for<'a> fn(&'a App, &'a Cx, Value) -> Look<'a>),
 }
 
-/// What a row has beside its handler when somebody is asked first.
-#[derive(Clone, Copy)]
-pub struct Second {
-    pub asks: Asker,
-    /// The input with its defaults filled in.
-    pub in_full: fn(Value) -> Result<Value, ApiError>,
-}
-
 impl Second {
     pub async fn look(&self, place: &Place, cx: &Cx, op: &Row, input: Value) -> Result<Asked, ApiError> {
-        match (self.asks, place) {
-            (Asker::Server(asks), Place::Server(server)) => asks(server, cx, input).await,
-            (Asker::Workspace(asks), Place::Workspace(app)) => asks(app, cx, input).await,
+        match (self, place) {
+            (Self::Server(asks), Place::Server(server)) => asks(server, cx, input).await,
+            (Self::Workspace(asks), Place::Workspace(app)) => asks(app, cx, input).await,
             _ => Err(elsewhere(op)),
         }
     }

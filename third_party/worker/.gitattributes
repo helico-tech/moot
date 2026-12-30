@@ -1,0 +1,5 @@
+# Keep these files byte-for-byte as published upstream.
+* text eol=lf
+/MPL-2.0.txt whitespace=-blank-at-eol
+/webauthn-rs/README.md whitespace=-blank-at-eol
+/webauthn-rs-core/src/proto.rs whitespace=-blank-at-eof

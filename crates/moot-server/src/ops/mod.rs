@@ -48,7 +48,7 @@ use serde_json::Value;
 use crate::access::{self, ADMINS};
 use crate::auth::{Address, Asks, Browser, Caller, SignedIn, browsers_only, touch, wrong_key};
 pub use crate::input::invalid;
-use crate::input::{self, Page, read};
+use crate::input::{self, read};
 use crate::log::{self, Request, via};
 use crate::passkeys::{self, Site};
 use crate::row::Slot;
@@ -160,12 +160,9 @@ macro_rules! second {
         second!(@@ Workspace, $($rest)*)
     };
     (@@ $place:ident, $noun:ident . $verb:ident, $in:ty) => {
-        Some(Second {
-            asks: question::Asker::$place(|place, cx, input| {
-                Box::pin(async move { $noun::asks::$verb(place, cx, read::<$in>(input)?).await })
-            }),
-            in_full: |input| Ok(serde_json::to_value(read::<$in>(input)?).map_err(crate::store::Error::from)?),
-        })
+        Some(Second::$place(|place, cx, input| {
+            Box::pin(async move { $noun::asks::$verb(place, cx, read::<$in>(input)?).await })
+        }))
     };
 }
 
@@ -338,11 +335,14 @@ mod tests {
             browser: Browser::default(),
         };
         let page = || ListActions { user: None, cursor: None, limit: 1 };
+        let accounts = || ListAccounts { cursor: None, limit: 1 };
         let (here, there) = (cx(None), cx(Some(caller)));
+        account::list(&server, &here, accounts()).await.unwrap();
         server::list_actions(&server, &here, page()).await.unwrap();
         workspace::list_actions(&app, &there, page()).await.unwrap();
         server.accounts.write(move |tx, _| store::set_server_admin(tx, account, false)).await.unwrap();
         app.store.write(move |tx, _| store::set_role(tx, user, Role::Member)).await.unwrap();
+        assert_eq!(account::list(&server, &here, accounts()).await.unwrap_err().code, ErrorCode::Forbidden);
         assert_eq!(server::list_actions(&server, &here, page()).await.unwrap_err().code, ErrorCode::Forbidden);
         assert_eq!(workspace::list_actions(&app, &there, page()).await.unwrap_err().code, ErrorCode::Forbidden);
     }

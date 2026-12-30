@@ -92,9 +92,9 @@ pub use passkeys::{
     use_passkey,
 };
 pub use people::{
-    NewUser, add_user, deactivate, demo_people, handle_changes, is_deactivated, is_handle_of_bot, is_handle_taken,
-    is_last_owner, known_here, me, people, reactivate, set_handles, set_profile, set_role, uid_of, user,
-    user_of_account, users,
+    NewUser, add_user, deactivate, demo_people, handle_changes, is_bot_of_webhook, is_deactivated, is_handle_of_bot,
+    is_handle_taken, is_last_owner, known_here, me, people, reactivate, set_handles, set_profile, set_role, uid_of,
+    user, user_of_account, users,
 };
 pub use push::{
     Subscription, add_subscription, end_subscription, end_subscriptions, push_key, remove_subscription,
@@ -108,8 +108,8 @@ pub use tokens::{
 };
 pub(crate) use webhooks::webhook_queues;
 pub use webhooks::{
-    Delivery, Due, Hook, Way, add_webhook, delivered, is_bot_of_webhook, leave_channels, next_for, outgoing,
-    passed_over, remove_webhook, waiting_for, webhook, webhook_behind, webhook_failed, webhooks,
+    Delivery, Due, Hook, Way, add_webhook, delivered, leave_channels, next_for, outgoing, passed_over, remove_webhook,
+    waiting_for, webhook, webhook_behind, webhook_failed, webhooks,
 };
 pub use workspaces::{
     Place, add_membership, add_workspace, all_workspaces, call_workspace, delete_workspace, deleted_workspaces,

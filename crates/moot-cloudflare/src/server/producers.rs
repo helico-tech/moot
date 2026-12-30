@@ -40,6 +40,26 @@ impl Server {
             actions(&self.db, check.inspect.clone(), check.base, check.run.as_ref(), now, Some((check.number, how)));
     }
 
+    pub(super) fn signed_in(&self, account: i64, with: &'static str) {
+        let Some(check) = &self.log else { return };
+        let (Some(call), Some(run)) = (&check.call, &check.run) else { return };
+        let now = Clock.now();
+        let signed_in = moot_server::log::event::auth::signed_in { account, with };
+        if let Some(line) = signed_in.line(now, run.effective(check.base, now).levels, Some(call)) {
+            let _ = check.inspect.call1(&JsValue::UNDEFINED, &line.into());
+        }
+    }
+
+    pub(super) fn refused_passkey(&self, reason: &'static str) {
+        use moot_server::log::{AuthFailure, event::auth};
+        let Some(check) = &self.log else { return };
+        let (Some(call), Some(run)) = (&check.call, &check.run) else { return };
+        let failure = AuthFailure::Refused(auth::not_signed_in { with: "passkey", reason });
+        if let Ok(Some(line)) = self.db.record_auth(run, check.base, failure, Some(call), Clock.now()) {
+            let _ = check.inspect.call1(&JsValue::UNDEFINED, &line.into());
+        }
+    }
+
     pub(super) fn credential(&self, event: CredentialEvent) {
         let Some(check) = &self.log else { return };
         let (Some(call), Some(run)) = (&check.call, &check.run) else { return };
@@ -53,10 +73,10 @@ impl Server {
 impl Database {
     /// A repair or a fixture approval has no HTTP request number. Use the same guarded store.
     pub fn check_actions(&self, env: &JsValue, sink: Function) -> Database {
-        let Ok(settings) = crate::config(env) else { return Database(self.0.clone(), self.1.clone()) };
+        let Ok(settings) = crate::config(env) else { return Database(self.0.clone(), self.1.clone(), self.2.clone()) };
         let now = Clock.now();
         let base = Policy { levels: settings.log, slow: settings.log_slow };
         let run = self.0.log_run(deployment(env), now).ok().flatten();
-        Database(actions(&self.0, sink, base, run.as_ref(), now, None), self.1.clone())
+        Database(actions(&self.0, sink, base, run.as_ref(), now, None), self.1.clone(), self.2.clone())
     }
 }

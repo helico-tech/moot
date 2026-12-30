@@ -72,6 +72,59 @@ impl Config {
     }
 }
 
+#[derive(PartialEq)]
+pub(super) struct BindingIssuer(openidconnect::IssuerUrl);
+
+impl table::Value for BindingIssuer {
+    fn read(text: &str) -> Result<Self, String> {
+        let issuer = crate::oidc::issuer(text)?;
+        let url = issuer.url();
+        let authority = text.strip_prefix("https://").unwrap_or_default().split('/').next().unwrap_or_default();
+        if url.scheme() != "https"
+            || authority.is_empty()
+            || authority.contains('@')
+            || text.contains('\\')
+            || text.contains(char::is_whitespace)
+            || text.contains(char::is_control)
+            || !url.username().is_empty()
+            || url.password().is_some()
+            || url.query().is_some()
+            || url.fragment().is_some()
+        {
+            return Err("Use the provider's HTTPS issuer.".into());
+        }
+        Ok(Self(issuer))
+    }
+}
+
+/// Read once in Server, never on a request or in a Workspace. No file or environment fallback.
+pub struct Login {
+    pub issuer: openidconnect::IssuerUrl,
+    pub client_id: String,
+    pub secret: table::Secret,
+    pub name: String,
+}
+
+impl Login {
+    #[cfg(all(target_arch = "wasm32", feature = "worker-checks"))]
+    pub fn sources() -> Vec<moot_api::SettingSource> {
+        table::LoginBindings::sources()
+    }
+
+    pub fn read(
+        get: impl FnMut(&str) -> Result<Option<String>, InvalidBinding>,
+    ) -> Result<Option<Self>, InvalidBinding> {
+        let b = table::LoginBindings::read(get)?;
+        match (b.oidc_issuer, b.oidc_client_id, b.oidc_client_secret, b.oidc_name) {
+            (None, None, None, None) => Ok(None),
+            (Some(issuer), Some(id), Some(secret), Some(name)) => {
+                Ok(Some(Self { issuer: issuer.0, client_id: id.0, secret, name: name.0 }))
+            }
+            _ => Err(InvalidBinding),
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -179,5 +232,40 @@ mod tests {
         for size in ["", " ", "0", "-1", "1.5MB", "1024KiB", "18446744073709551616", "18446744073709551615GB"] {
             assert!(read(Some(SITE), Some(size)).is_err(), "{size:?}");
         }
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn server_reads_only_the_four_direct_login_variables() {
+    let mut names = Vec::new();
+    let login = Login::read(|name| {
+        names.push(name.to_owned());
+        Ok(Some(
+            match name {
+                "MOOT_OIDC_ISSUER" => "https://id.example/tenant/",
+                "MOOT_OIDC_CLIENT_ID" => "moot",
+                "MOOT_OIDC_CLIENT_SECRET" => "/not-a-real-secret",
+                "MOOT_OIDC_NAME" => "  Harbour ID  ",
+                _ => panic!("Not a direct login setting"),
+            }
+            .into(),
+        ))
+    })
+    .unwrap()
+    .unwrap();
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        let native: Vec<_> =
+            super::of_the_provider().map(|one| one.direct().unwrap_or_else(|| one.variable())).collect();
+        assert_eq!(native, names);
+    }
+    assert_eq!(login.issuer.as_str(), "https://id.example/tenant/");
+    assert_eq!(login.client_id, "moot");
+    assert!(login.secret.expose() == "/not-a-real-secret");
+    assert_eq!(login.name, "Harbour ID");
+    assert!(Login::read(|_| Ok(None)).unwrap().is_none());
+    for omitted in names {
+        assert!(Login::read(|name| Ok((name != omitted).then(|| "https://id.example".to_string()))).is_err());
     }
 }

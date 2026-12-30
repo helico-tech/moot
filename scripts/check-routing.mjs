@@ -1966,7 +1966,7 @@ async function liveUploads(_, mf) {
     await call('harbour/workspace.update', name, who, status);
   }
   await call('workspace.create', { ...name, address: 'other' }, member, 403);
-  await call('workspace.delete', { address: 'harbour' }, admin, 403);
+  await call('workspace.delete', { address: 'harbour' }, member, 403);
   await call('harbour/user.deactivate', { user: 2 }, admin, 400);
   assert.equal(await server.armAttempts(), 0);
   await call('harbour/workspace.update', name, admin, 503);
@@ -2304,10 +2304,293 @@ async function upgradedAlarm(_, mf) {
   await server.at(null);
   assert.deepEqual(await server.legacyAlarm(), [true, true, true]);
   assert.equal((await server.info('harbour')).ready, 1);
-  console.log('PASS: cumulative handoff deadline, unmarked repair survives a new arm, heartbeat alone creates no repair');
+  console.log('PASS: cumulative handoff deadline, unmarked repair survives earlier heartbeat and access expiry, heartbeat alone creates no repair');
+}
+
+const handles = async (team, id) => JSON.parse(await team.handles(id));
+
+async function accounts(server, call, team) {
+  const token = grant => ({ authorization: `Bearer moot_server_not-a-real-token-${grant}` });
+  // The token works at admission, then expires while account.show waits for a workspace.
+  await server.faultAt('expire server token');
+  await call('account.show', {}, token('idle'));
+  await server.faultAt(null);
+  await call('account.show', {}, token('idle'), 401);
+  for (const op of ['account.list', 'account.update']) {
+    await call(op, {}, {}, 401);
+    await call(op, {}, { ...admin, ...workspaceToken }, 401);
+    await call(op, {}, { ...admin, ...serverToken }, 403);
+    await call(`harbour/${op}`, {}, admin, 404);
+  }
+  for (const who of [member, token('member'), token('write'), token('expired')]) {
+    await call('account.list', { cursor: 'bad' }, who, 403);
+  }
+  const first = await call('account.list', { limit: 2 }, token('manage'));
+  assert.deepEqual([first.count, first.truncated, first.next_cursor], [2, true, '12']);
+  assert.deepEqual(first.items.map(a => [a.handle, a.workspace_addresses]),
+    [['ana', ['bikes', 'harbour']], ['ben', ['harbour']]]);
+  const ben = (await call('account.show', {}, member)).account;
+  assert.deepEqual(first.items[1], { ...ben, last_used_at: ben.created_at, workspace_addresses: ['harbour'] });
+  const last = await call('account.list', { cursor: first.next_cursor });
+  assert.deepEqual([last.count, last.limit, last.truncated, last.next_cursor, last.items[0].handle], [1, 200, false, null, 'cal']);
+  assert.equal((await call('account.list', { limit: 5000 })).limit, 1000);
+  assert.equal((await call('account.list', { cursor: '9223372036854775807' })).count, 0);
+  for (const cursor of ['0', '-1', 'x', '9223372036854775808']) {
+    assert.equal((await call('account.list', { cursor }, admin, 400)).error.field, 'cursor');
+  }
+  await call('account.list', { limit: 0 }, admin, 400);
+  const rename = (handle, who, status) => call('account.update', { handle }, who, status);
+  for (const handle of ['@all', '123', 'x'.repeat(33)]) {
+    assert.equal((await rename(handle, member, 400)).error.field, 'handle');
+  }
+  await call('account.update', { account: 'ben', handle: 'other' }, admin, 400);
+  await team(2).bot('robot');
+  for (const handle of ['@Ben', '@Robot']) {
+    const { error } = await rename(handle, token('write'), 409);
+    assert.deepEqual([error.field, error.message], ['handle', 'That handle is taken.']);
+  }
+  // The account has no user in bikes, so the bot there keeps its handle and does not block this change.
+  assert.equal((await rename('robot', { ...admin, ...token('member') })).id, 12);
+  assert.deepEqual((await call('account.list', {})).items.map(a => a.handle), ['ana', 'robot', 'cal']);
+  assert.deepEqual(await handles(team(2), 3), ['robot', []]);
+  await rename('ben', member);
+  await server.faultAt('after HandleOfBot');
+  await rename('never', admin, 503);
+  assert.equal((await call('account.show', {})).account.handle, 'ana');
+  assert.equal((await server.info('harbour')).dirty, 0);
+  await server.disarm();
+  await server.faultAt('before Reconcile');
+  assert.equal((await rename(' @Ana-L ', token('write'))).handle, 'ana-l');
+  assert.equal(await server.armed(), true);
+  for (const address of ['harbour', 'bikes']) assert.equal((await server.info(address)).dirty, 1);
+  assert.deepEqual(await handles(team(1), 1), ['ana', []]);
+  await server.faultAt(null);
+  // An existing member retrying a join must not clear the pending handle repair without copying it.
+  await call('invite.join', link, member);
+  assert.equal((await server.info('harbour')).dirty, 0);
+  assert.deepEqual(await handles(team(1), 1), ['ana-l', ['ana-l']]);
+  assert.equal(await server.runRepair(), true);
+  await rename('ana', member, 409);
+  await server.faultAt('after Reconcile');
+  await rename('ana-m', token('expired')); // A former manage grant can still write.
+  await server.faultAt(null);
+  for (const address of ['harbour', 'bikes']) assert.equal((await server.info(address)).dirty, 1);
+  assert.equal(await server.runRepair(), true);
+  await rename('ana-m');
+  for (const id of [1, 2]) assert.deepEqual(await handles(team(id), 1), ['ana-m', ['ana-l', 'ana-m']]);
+  for (const handle of ['a'.repeat(32), 'ana-4', 'ana-5']) await rename(handle);
+  assert.match((await rename('ana-6', admin, 409)).error.message, /5 times this month/);
+  await rename('ana-l');
+  await rename('ana-6', admin, 409);
+  console.log('PASS: account pages, roles, token grants, handle conflicts and retention, armed repair before and after a lost copy');
+}
+
+async function renew(mf, who, link) {
+  const response = await mf.dispatchFetch(`${site}/api/v1/auth.use_link`, { method: 'POST',
+    headers: { ...who, 'content-type': 'application/json' },
+    body: JSON.stringify({ token: new URL(link.url).hash.slice(1) }) });
+  assert.equal(response.status, 200);
+  await response.json();
+  return { origin: site, cookie: response.headers.get('set-cookie').split(';')[0] };
+}
+
+async function fileCookies(_, mf) {
+  const { server, call, create } = await fixture(mf);
+  await server.seed();
+  await create('harbour');
+  let browser = await renew(mf, admin, await call('account.sign_in_link', {}));
+  const age = () => server.providerSession(browser.cookie, true);
+  const send = async (path, body, refresh, status = 200) => {
+    const raw = path.startsWith('https:');
+    const url = raw ? path : `${site}/harbour/api/v1/${path}`;
+    const response = await mf.dispatchFetch(url, { method: 'POST', headers: { ...browser,
+      'content-type': raw ? 'text/plain' : 'application/json' }, body: raw ? body : JSON.stringify(body) });
+    assert.equal(response.status, status);
+    const set = response.headers.get('set-cookie');
+    if (refresh) assert.ok(set === `${browser.cookie}; Path=/; HttpOnly; SameSite=Lax; Max-Age=7776000; Secure`, 'Missing file refresh');
+    else assert.ok(!set, 'Unexpected file cookie');
+    return response.json();
+  };
+  await age();
+  const address = await send('file.upload', { name: 'first.txt' }, true);
+  await send('file.upload', { name: 'second.txt' }, false);
+  await age();
+  const file = await send(address.upload_url, 'keyed', false);
+  const read = await mf.dispatchFetch(site + file.url, { headers: browser });
+  assert.equal(read.headers.has('set-cookie'), false);
+  assert.equal(await read.text(), 'keyed');
+  await send('file.download', { file_id: file.id, inline: true }, true);
+  await age();
+  await send('file.download', { file_id: file.id }, true);
+  const picture = Buffer.alloc(1_000_000);
+  picture.write('\x89PNG\r\n\x1a\n', 'latin1');
+  const frame = await send(`${files}?name=frame.png`, picture, false);
+  const text = await send(`${files}?name=long.txt`, 'a'.repeat(40_001), false);
+  await age();
+  // Inline validation can still fail after the final Workspace check. Keep the refresh due.
+  await send('file.download', { file_id: text.id, inline: true }, false, 400);
+  await server.watchRefreshBudget(12 * picture.length);
+  const answer = await send('file.download', { file_id: frame.id, inline: true }, true);
+  assert.equal(await server.refreshInBudget(), true, 'Cookie refresh outlived the inline reservation');
+  assert.equal(answer.content, picture.toString('base64'));
+  assert.equal(await server.fits(50 * 1024 * 1024), true);
+  console.log('PASS: maximum inline picture refreshes its cookie before releasing the transfer budget');
+  await age();
+  await send('file.upload', { name: 'inline.txt', content: 'aGk=' }, true);
+  const direct = `${files}?name=direct.txt`;
+  await age();
+  await send(direct, 'raw', true);
+  await send(direct, 'raw', false);
+  await age();
+  await held(server, 'hold put', () => send(direct, 'pending', false),
+    () => send('file.upload', { name: 'first-refresh.txt' }, true));
+  for (const [fault, path, body] of [['hold put', 'file.upload', { name: 'held.txt', content: 'eA==' }],
+    ['hold get', 'file.download', { file_id: file.id, inline: true }], ['hold put', direct, 'held']]) {
+    const link = await call('account.sign_in_link', {}, browser);
+    await age();
+    await held(server, fault, () => send(path, body, false, 401), async () => { browser = await renew(mf, browser, link); });
+  }
+  await age();
+  await held(server, 'hold discard', () => send(direct, 'raw', false), () => call('auth.logout', {}, browser));
+  console.log('PASS: hourly file cookies on issuance and completion, no refresh for keys, direct reads or credentials lost during R2');
+}
+
+async function credentialChanges(_, mf) {
+  const { server, call, create, team } = await fixture(mf);
+  await server.seed();
+  await create('harbour');
+  await team(1).seed();
+  await call('invite.join', link, member);
+  const make = async who => {
+    const made = await call('harbour/token.create', { name: 'Approver', may: 'manage' }, who);
+    return { authorization: `Bearer ${made.secret}` };
+  };
+  const ask = async who => {
+    const { error } = await call('harbour/invite.create', {}, who, 403);
+    assert.equal(error.code, 'needs_person');
+    return { page: { secret: new URL(error.open_url).hash.slice(1) }, question: error.question, end: error.expires_at };
+  };
+  const before = await server.allowances(true);
+  const manager = await make(admin);
+  assert.equal((await server.allowances(false)).session - before.session, 50); // No charge for proof or confirmation.
+  const done = await ask(manager);
+  await call('allow.answer', { ...done.page, allow: false });
+  const kept = await server.memoryUntil();
+  await wait(5);
+  const open = await ask(manager);
+  assert.ok(open.end > kept);
+  const approver = async () => (await call('harbour/token.list', {})).items.find(t => t.name === 'Approver');
+  const { id, last_hour } = await approver();
+  assert.equal(last_hour, 2);
+  const poll = status => call('harbour/invite.create', { question: done.question }, manager, status);
+  const debt = await team(1).primeAllowance('token', id, 5000);
+  assert.equal((await poll(403)).error.code, 'forbidden');
+  assert.equal((await team(1).tokenAllowances(id, false)).token - debt, 50);
+  assert.equal((await approver()).last_hour, 3);
+  await team(1).primeAllowance('token', id, 30_000);
+  await poll(429);
+  assert.equal((await approver()).last_hour, 3);
+  await team(1).primeAllowance('token', id, 0);
+  await team(1).changeGrant(id, 'expire');
+  assert.equal((await poll(403)).error.code, 'forbidden');
+  assert.equal((await approver()).last_hour, 4);
+  await server.faultAt('before Commit');
+  await call('harbour/token.revoke', { sure: true }, manager, 503);
+  assert.equal(await server.memoryUntil(), open.end);
+  await server.faultAt('after Commit');
+  await call('harbour/token.revoke', { sure: true }, manager, 503);
+  await server.faultAt(null);
+  assert.equal(await server.memoryUntil(), kept);
+  await call('allow.show', open.page, admin, 410);
+  assert.equal((await poll(403)).error.code, 'forbidden');
+  console.log('PASS: a completed poll counts once for a live token, obeys the ordinary limit and survives revocation');
+
+  const other = await make(member);
+  const leaving = await ask(other);
+  await call('harbour/user.deactivate', { user: 2, sure: true });
+  assert.equal(await server.memoryUntil(), kept);
+  await call('harbour/user.reactivate', { user: 2 });
+  await call('allow.show', leaving.page, member, 410);
+  // Even an unchanged grant and role cannot approve for an earlier membership.
+  const returning = await ask(await make(member));
+  await team(1).deactivate();
+  await team(1).reactivate();
+  await call('allow.show', returning.page, member, 410);
+  assert.equal(await server.memoryUntil(), kept);
+  console.log('PASS: confirmed departure retires only pending approvals; collection survives, returning members cannot reuse a question');
+
+  const grant = who => call('harbour/file.upload', { name: 'note.txt' }, who);
+  const signed = await call('account.sign_in_link', {});
+  await wait(5);
+  const upload = await grant(admin);
+  assert.equal(await server.memoryUntil(), upload.expires_at);
+  let fresh;
+  await held(server, 'hold put', () => post(mf, upload.upload_url, 'old', {}, 410), async () => {
+    fresh = await renew(mf, admin, signed);
+  });
+  await post(mf, upload.upload_url, 'old', fresh, 410);
+  const next = await grant(fresh);
+  const file = await post(mf, next.upload_url, 'new');
+  assert.equal(await server.memoryUntil(), upload.expires_at); // Released the later claim, not the earlier one.
+  const download = await call('harbour/file.download', { file_id: file.id }, fresh);
+  const get = async () => (await mf.dispatchFetch(download.download_url)).status;
+  await held(server, 'hold get', async () => assert.equal(await get(), 410), () => call('auth.logout', {}, fresh));
+  assert.equal(await get(), 410);
+  assert.equal(await server.memoryUntil(), download.expires_at);
+  console.log('PASS: one lease for answers and file grants, real renewal during R2 PUT and logout during GET end old URLs');
 }
 
 export async function routing(run) {
+  await run(fileCookies, 'file-cookies');
+  await run(credentialChanges, 'credential-changes');
+  // Keep the handle and active-member fixtures independent of the channel and bot histories.
+  await run(async (_, mf) => {
+    const { server, call, create, team } = await fixture(mf);
+    await server.seed();
+    await create('harbour');
+    await create('bikes');
+    await team(1).seed();
+    await call('invite.join', link, member);
+    await team(2).seed();
+    await call('invite.join', { url: link.url.replace('/harbour/', '/bikes/') }, session('cal'));
+  }, 'accounts');
+  await run(async (_, mf) => {
+    const { server, call, team } = await fixture(mf);
+    await accounts(server, call, team);
+    await call('workspace.delete', { address: 'harbour' });
+    assert.deepEqual((await call('account.list', {})).items[1].workspace_addresses, []);
+    await call('account.update', { handle: 'ben-closed' }, member);
+    assert.equal((await handles(team(1), 2))[0], 'ben');
+    await call('harbour/channel.show', general, admin, 404);
+    await call('harbour/channel.show', general, workspaceToken, 401);
+    await call('invite.show', link, member, 404);
+    assert.ok((await call('account.show', {}, member)).workspaces[0].deleted_at);
+    await server.age('harbour', 13, false);
+    assert.equal(await server.runRepair(), true);
+    await server.faultAt('before Advance');
+    await call('workspace.restore', { address: 'harbour' }, admin, 503);
+    await server.faultAt(null);
+    await call('account.update', { handle: 'ben-opening' }, member);
+    assert.deepEqual((await call('account.list', {})).items[1].workspace_addresses, []);
+    assert.equal((await server.info('harbour')).dirty, 1);
+    assert.ok((await call('account.show', {})).workspaces.some(w => w.address === 'bikes'));
+    await call('harbour/channel.show', general, serverToken, 401);
+    assert.equal(await server.lastLookup(), '0:Call');
+    const absent = await call('invite.show', { url: link.url.replace('/harbour/', '/absent/') }, {}, 404);
+    assert.equal(await server.lastLookup(), '0:Invite');
+    assert.deepEqual(await call('invite.show', link, {}, 404), absent);
+    await call('workspace.restore', { address: 'harbour' });
+    await call('harbour/channel.show', general, member);
+    await call('harbour/channel.show', general, workspaceToken);
+    assert.equal((await handles(team(1), 2))[0], 'ben-opening');
+    await team(1).deactivate();
+    await team(1).bot('keeper');
+    await team(1).deactivate(3);
+    await call('account.update', { handle: 'ben-out' }, member);
+    assert.equal((await handles(team(1), 2))[0], 'ben-out');
+    assert.deepEqual((await call('account.list', {})).items[1].workspace_addresses, []);
+    await call('account.update', { handle: 'keeper' }, member, 409);
+  }, 'accounts');
   await run(rawCalls, 'raw-calls');
   await run(upgradedAlarm, 'upgraded-alarm');
   await run(handoffFence, 'handoff-fence');
@@ -2363,7 +2646,7 @@ export async function routing(run) {
     await call('account.show', {}, serverToken);
     await call('workspace.create', { name: 'Never', address: 'never' }, serverToken, 403);
     await call('workspace.list', {}, member, 403);
-    await call('workspace.delete', { address: 'harbour' }, admin, 403);
+    await call('workspace.delete', { address: 'harbour', question: 'not-a-real-question' }, admin, 410);
     for (const path of ['/receive', '/server', '/workspaces/1', '/api/internal/receive']) {
       assert.equal((await mf.dispatchFetch(site + path, { method: 'POST', headers: admin })).status, 404);
     }
@@ -4101,7 +4384,7 @@ async function actions(call, harbour) {
     ['workspace.restore', 13, 2], ['workspace.delete', 11, 2], ['workspace.create', 11, 2], ['workspace.create', 11, 1],
   ]);
   const created = history.items[2];
-  assert.deepEqual([created.key, created.token_id, created.sentence], ['token', 2, '“ana” created “Team bikes”, with the token “operator”.']);
+  assert.deepEqual([created.key, created.token_id, created.sentence], ['token', 7, '“ana” created “Team bikes”, with the token “operator”.']);
   const visible = await call(workspace, {});
   assert.deepEqual(visible.items.map(a => [a.channel_id, a.target_id, a.sentence]), [
     [2, 2, '“ana” took “Ben Today” out of #plans.'],
@@ -4240,7 +4523,7 @@ export async function admission(run) {
     await call('account.show', {}, serverToken);
     await call('workspace.create', { name: 'Never', address: 'never' }, serverToken, 403);
     await call('workspace.list', {}, member, 403);
-    await call('workspace.delete', { address: 'harbour' }, admin, 403);
+    await call('workspace.delete', { address: 'harbour' }, serverManager, 403); // Needs a person's approval.
     for (const path of ['/receive', '/server', '/workspaces/1', '/api/internal/receive']) {
       assert.equal((await mf.dispatchFetch(site + path, { method: 'POST', headers: admin })).status, 404);
     }
@@ -4396,19 +4679,22 @@ export async function admission(run) {
     await server.faultAt('after Probe');
     const start = await server.seedCorrections();
     assert.deepEqual(await repairAlarm(server), failed);
-    const [remaining, armed, saved] = await server.corrections();
+    const [remaining, beforeReply, saved] = await server.corrections();
+    const { cleanup: armed, access, alarm } = beforeReply;
     assert.equal(remaining, 1);
+    assert.equal(alarm, Math.min(armed, access ?? Infinity));
     assert.ok(armed >= start + 1000 && armed <= Date.now() + 1000, `correction retry: ${armed - start} ms`);
-    assert.equal(saved, armed);
+    assert.equal(saved, Math.min(armed, await server.accessWake() ?? Infinity));
     // Let the correction alarm run by itself. It must not repeat a failed directory
     // handoff early or delay the original minute retry.
     const until = Date.now() + 5000;
     while ((await server.corrections())[0] && Date.now() < until) await wait(25);
     const [left, probe, wake] = await server.corrections();
     assert.equal(left, 0);
-    assert.equal(probe, armed);
-    assert.ok(wake >= start + 60_000 && wake <= armed + 60_000);
-    assert.equal(wake, await server.repairWake());
+    assert.deepEqual(probe, beforeReply);
+    const kept = await server.repairWake();
+    assert.ok(kept >= start + 60_000 && kept <= armed + 60_000);
+    assert.equal(wake, Math.min(kept, await server.accessWake() ?? Infinity));
     await server.faultAt(null);
     const repaired = await repairAlarm(server);
     assert.deepEqual([repaired.id, repaired.ready, repaired.memberships, repaired.actions], [failed.id, 1, 1, 1]);
