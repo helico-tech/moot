@@ -25,6 +25,7 @@ An implementation-ready specification and phased plan for one message model, fro
 - [Who can act on a message and see each answer?](issues/05-audience.md): Eligible members answer privately to the author. Moot enforces submission rules; the author publishes results and the integration checks external permissions.
 - [Where, if anywhere, should moot use OpenUI?](issues/06-technology.md): Rust validates one versioned JSON tree for scripts and models. Moot renders it directly, without OpenUI.
 - [How should writers update one live message?](issues/07-live-writes.md): Writers stream through revision-checked, retry-safe operations. Readers recover the latest state, not every tick.
+- [How does an answer reach the right integration?](issues/08-delivery.md): Private events point to submissions kept with the message. Authors can acknowledge receipt and report an outcome separately.
 
 ## Not yet specified
 

@@ -12,4 +12,4 @@ Blocked by: 04, 05
 
 ## Question
 
-Can someone follow a pipeline, approve or cancel it and understand failure without losing their place in surrounding chat? Try rapid ticks, a stalled stage and a second viewer approving first. Compare layouts built from general components, including the ordinary Markdown message beside them. Follow the map's review conditions; link the throwaway prototype and record the human's verdict.
+Can someone follow a pipeline, approve or cancel it and understand failure without losing their place in surrounding chat? Try rapid ticks, a stalled stage and a second viewer approving first. Can the respondent distinguish [submission, receipt and a private decline](08-delivery.md) from the shared deployment result? Check what the other viewer sees. Compare layouts built from general components, including the ordinary Markdown message beside them. Follow the map's review conditions; link the throwaway prototype and record the human's verdict.

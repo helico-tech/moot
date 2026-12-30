@@ -45,3 +45,12 @@ An answer a person or bot sends during a **Question attempt**. Choosing Approve 
 
 **Respondent**:
 The person or bot whose answer a **Submission** records.
+
+**Submission revision**:
+One version of a **Submission**, including a change of answer or a withdrawal. It is independent of the **Document revision**.
+
+**Submission acknowledgement**:
+The message author's confirmation that they received a particular **Submission revision**. It does not mean they accepted the answer or acted on it.
+
+**Submission outcome**:
+The message author's report that they accepted, declined or failed to process a particular **Submission revision**.
