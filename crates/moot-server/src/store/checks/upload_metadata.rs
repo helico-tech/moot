@@ -149,7 +149,7 @@ pub fn step(tx: &Transaction, out: &mut Out, step: &str) -> Result<bool> {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, not(target_arch = "wasm32")))]
 #[tokio::test]
 async fn upload_metadata_survives_reopen() -> Result<()> {
     let dir = tempfile::tempdir()?;
