@@ -1,5 +1,5 @@
 // Local fixtures only. No external requests or persistent test installation.
-import { fileDelete, messageDelete, profileRetry, profileUpdate, routing, uploadCleanup, uploadLimits, workspacePurge } from './check-routing.mjs';
+import { fileDelete, filePages, messageDelete, profileRetry, profileUpdate, routing, uploadCleanup, uploadLimits, workspacePurge } from './check-routing.mjs';
 import assert from 'node:assert/strict';
 import { mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -50,6 +50,31 @@ const worker = `
         }, { highWaterMark: 0 }));
         const retry = await send(new Response('one').body);
         return withUploadBuffers(50 * 1024 * 1024, () => Response.json([large, counted, short, stalled, retry]));
+      }
+      if (request.headers.has('slow-assets')) {
+        const cancelled = [];
+        const stall = () => new Promise(() => {});
+        const late = Promise.withResolvers();
+        const asset = (name, status = 200) => new Response(new ReadableStream({
+          pull: stall, cancel() { cancelled.push(name); return stall(); },
+        }), { status, headers: { 'content-type': 'text/html' } });
+        const call = async fetch => {
+          const url = env.MOOT_URL + '/harbour/files/1/a';
+          const response = await worker.fetch(new Request(url, { headers: { accept: 'text/html' } }),
+            { MOOT_URL: env.MOOT_URL, SERVER: env.SERVER, ASSETS: { fetch } }, ctx);
+          return [response.status, (await response.json()).error.code];
+        };
+        const results = await Promise.all([
+          call(() => { throw new Error('unavailable'); }), call(() => asset('rejected', 503)),
+          call(() => late.promise), call(async () => {
+            // A second deadline after acquisition would overrun the test client's 40 seconds.
+            await new Promise(resolve => setTimeout(resolve, 15_000));
+            return asset('slow');
+          }),
+        ]);
+        late.resolve(asset('late'));
+        await new Promise(resolve => setTimeout(resolve, 0));
+        return withUploadBuffers(50 * 1024 * 1024, () => Response.json([results, cancelled.sort()]));
       }
       if (request.headers.has('slow-json')) {
         const budget = 50 * 1024 * 1024;
@@ -121,9 +146,10 @@ async function bindings(mf) {
 }
 
 const dir = mkdtempSync(join(tmpdir(), 'moot-sql-'));
-async function run(check, root = dir) {
+async function run(check, root = dir, assets) {
+  const env = assets ? { ...config.env, ASSETS: { type: 'fetcher', handler: assets } } : config.env;
   const mf = new Miniflare({ host: '127.0.0.1', port: 0, cf: false, enableDevRegistry: false,
-    resourcePersistencePath: root, workers: [{ config }] });
+    resourcePersistencePath: root, workers: [{ config: { ...config, env } }] });
   try {
     const objects = await mf.getDurableObjectNamespace('OBJECTS');
     await check(name => objects.getByName(name), mf);
@@ -236,5 +262,8 @@ try {
   await messageDelete(check => run(check, join(dir, 'message-delete')));
   await profileRetry(check => run(check, join(dir, 'profile-retry')));
   await profileUpdate(check => run(check, join(dir, 'profile-update')));
+  // Same contract value that the native pages_have_the_policy test checks against the built shell.
+  const page = readFileSync('../../docs/design/contract.md', 'utf8').split('| `Content-Security-Policy` | `')[1].split('`')[0];
+  await filePages((check, assets) => run(check, join(dir, 'file-pages'), assets), page);
   await routing(run);
 } finally { rmSync(dir, { recursive: true, force: true }); }

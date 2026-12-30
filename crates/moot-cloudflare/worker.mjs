@@ -6,7 +6,7 @@ import {
   stageInline, upload, withUploadBuffers,
 } from './r2.mjs';
 import { empty as isEmpty, open } from './storage.mjs';
-import { download_refusal, initSync, missing_download, upload_refusal } from './moot_cloudflare.js';
+import { download_refusal, initSync, missing_download, page_policy, upload_refusal } from './moot_cloudflare.js';
 import wasm from './moot_cloudflare_bg.wasm';
 initSync({ module: wasm });
 
@@ -41,13 +41,15 @@ function decode(buffer) {
   }
 }
 
-// One deadline for the entire JSON body, not the idle interval for streamed files.
+// One deadline for the whole body, including acquisition of the app shell.
 // A fixed buffer avoids keeping an arbitrary number of tiny chunks alive.
-async function timedText(request) {
-  const reader = request.body?.getReader();
-  if (!reader) return '';
-  let timer;
+async function timedText(source) {
+  let timer, reader, ended = false;
   const read = async () => {
+    const body = (await source())?.body;
+    if (!body) return '';
+    if (ended) { body.cancel().catch(() => {}); return; }
+    reader = body.getReader();
     const bytes = new Uint8Array(limit);
     let used = 0;
     for (;;) {
@@ -64,10 +66,33 @@ async function timedText(request) {
     return await Promise.race([read(), deadline]);
   } catch { return undefined; }
   finally {
+    ended = true;
     clearTimeout(timer);
-    reader.cancel().catch(() => {});
-    reader.releaseLock();
+    reader?.cancel().catch(() => {});
+    reader?.releaseLock();
   }
+}
+
+// The assets binding sees only the configured root, never the file URL or credentials.
+async function appShell(env) {
+  const root = env.MOOT_URL + '/';
+  const asset = await env.ASSETS.fetch(new Request(root, { redirect: 'manual' }));
+  if (asset.status === 200 && !asset.redirected && (!asset.url || asset.url === root) &&
+      !asset.headers.has('location') && !asset.headers.has('content-range') &&
+      /^text\/html(?:\s*;|$)/i.test(asset.headers.get('content-type'))) return asset;
+  asset.body?.cancel().catch(() => {});
+}
+
+async function filePage(env, policy, status, head) {
+  try {
+    if (!env.ASSETS) return;
+    const html = await withUploadBuffers(limit, () => timedText(() => appShell(env)));
+    if (!html?.trim() || html.includes('\0')) return;
+    return new Response(head ? null : html, { status, headers: {
+      'content-type': 'text/html; charset=utf-8', 'content-security-policy': policy,
+      'cache-control': 'no-store', 'x-content-type-options': 'nosniff', 'referrer-policy': 'same-origin',
+    } });
+  } catch { /* A missing or broken asset must not change the original denial. */ }
 }
 
 // A client disconnect must not strand reservations or end an admitted transfer early.
@@ -95,6 +120,11 @@ export default {
           authorization: key === undefined ? get('authorization') : null, cookie: key === undefined ? get('cookie') : null });
         const result = await env.SERVER.getByName('server').request(message);
         const response = typeof result === 'string' ? answer(...JSON.parse(result)) : result;
+        if (response.status === 401 || response.status === 404) {
+          const policy = page_policy(get('sec-fetch-mode'), get('accept'));
+          const page = policy && await finish(ctx, filePage(env, policy, response.status, head));
+          if (page) return page;
+        }
         return head ? new Response(null, response) : response;
       }
       if (!match || request.method !== 'POST') return new Response(null, { status: 404 });
@@ -110,7 +140,7 @@ export default {
       }
       const fileWrite = match[2] === 'file.upload' || match[2] === 'user.update' || removesFiles(match[2]);
       const fileCall = fileWrite || match[2] === 'file.download';
-      const body = fileCall ? await finish(ctx, withUploadBuffers(limit, () => timedText(request))) : await text(request);
+      const body = fileCall ? await finish(ctx, withUploadBuffers(limit, () => timedText(() => request))) : await text(request);
       // Defer file write input errors until admission. Send only the overflow flag, never a partial body.
       if (body === null && !fileWrite) return failure(413, 'too_large', 'The request is too large.');
       const message = JSON.stringify({ site: env.MOOT_URL, workspace: match[1], op: match[2],

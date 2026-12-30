@@ -686,6 +686,126 @@ async function idleFileAddresses(_, mf) {
   console.log('PASS: idle upload retry and download survive sleep intervals, last use releases Server and never extends a grant');
 }
 
+export async function filePages(run, policy) {
+  const html = '<!doctype html><title>moot fixture</title><div id="root"></div>';
+  const opened = [{ accept: 'text/html,application/xhtml+xml,*/*;q=0.8' }, { accept: '*/*', 'sec-fetch-mode': 'navigate' }];
+  const denied = site + '/harbour/files/1/private.txt?detail=not-a-real-secret';
+  const headers = { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'public, max-age=3600',
+    'content-security-policy': "default-src *", 'set-cookie': 'private=not-real', etag: 'private', 'x-asset': 'private' };
+  let calls = 0, clean = true, asset = () => new Response(html, { headers });
+  const fetch = request => {
+    calls++;
+    clean &&= request.method === 'GET' && request.url === site + '/' && !request.body &&
+      [...request.headers.keys()].every(name => name === 'host');
+    return asset();
+  };
+  const original = async (response, status, method) => {
+    assert.equal(response.status, status);
+    assert.equal(response.headers.get('content-type'), 'application/json');
+    assert.equal(response.headers.get('cache-control'), 'no-store');
+    if (method === 'HEAD') assert.equal(await response.text(), '');
+    else return (await response.json()).error;
+  };
+  await run(async (_, mf) => {
+    const { call, create, team, server } = await fixture(mf);
+    await server.seed();
+    await create('harbour');
+    await team(1).seed();
+    await call('invite.join', link, member);
+    const { file } = await call('harbour/file.upload', { name: 'private.txt', content: 'aGk=' });
+    await team(1).attachFiles(1, [file.id], '', null, 2);
+    const { download_url: keyed } = await call('harbour/file.download', { file_id: file.id });
+    const get = (url, headers, method) => mf.dispatchFetch(url, { method, headers, redirect: 'manual' });
+    const page = async (url, who, status, method) => {
+      const before = calls;
+      const response = await get(url, { range: 'bytes=1-2', 'if-none-match': '*', ...who,
+        referer: 'https://other.example/private', 'x-moot-user': 'private' }, method);
+      assert.equal(response.status, status);
+      assert.equal(await response.text(), method === 'HEAD' ? '' : html);
+      assert.equal(calls, before + 1);
+      assert.ok(clean, 'the asset request included a caller-controlled value');
+      assert.deepEqual(Object.fromEntries([...response.headers].filter(([name]) => name !== 'content-length')), {
+        'cache-control': 'no-store', 'content-security-policy': policy, 'content-type': 'text/html; charset=utf-8',
+        'referrer-policy': 'same-origin', 'x-content-type-options': 'nosniff',
+      });
+    };
+    for (const method of ['GET', 'HEAD']) {
+      for (const open of opened) {
+        for (const [who, status] of [[{}, 401], [session('cal'), 404], [member, 404], [{ ...admin, ...serverToken }, 401]]) {
+          for (const url of [denied, site + '/harbour/files/999/none', site + '/nowhere/files/1/none',
+            site + '/harbour/files/9223372036854775807/none', site + '/harbour/files/18446744073709551616/none']) {
+            await page(url, { ...open, ...who }, status, method);
+          }
+        }
+      }
+    }
+    console.log('PASS: GET and HEAD file pages for signed-out, nonmember, hidden, missing and oversized ids use only the trusted root and native policy');
+
+    const before = calls;
+    for (const method of ['GET', 'HEAD']) {
+      for (const within of [{}, { accept: '*/*' }, { accept: 'image/avif,image/webp,*/*;q=0.8', 'sec-fetch-mode': 'no-cors' }]) {
+        await original(await get(denied, within, method), 401, method);
+        await original(await get(denied, { ...member, ...within }, method), 404, method);
+      }
+      await original(await get(denied + '&key=not-a-real-key', { ...admin, ...opened[0] }, method), 410, method);
+      for (const [url, who] of [[denied, admin], [keyed, {}]]) {
+        const direct = await get(url, { ...who, ...opened[0] }, method);
+        assert.equal(direct.status, 200);
+        assert.ok(direct.headers.get('content-security-policy').endsWith('; sandbox'));
+        assert.equal(await direct.text(), method === 'HEAD' ? '' : 'hi');
+        for (const [ranges, status] of [[{ range: 'bytes=1-' }, 206], [{ 'if-none-match': '*' }, 304], [{ range: 'bytes=99-' }, 416]]) {
+          const bytes = await get(url, { ...who, ...opened[1], ...ranges }, method);
+          assert.equal(bytes.status, status);
+          assert.ok(!bytes.headers.get('content-type')?.includes('html'));
+          await bytes.arrayBuffer();
+        }
+      }
+      for (const url of [site + '/files/1/a', site + '/harbour/files/1', site + '/harbour/files/1/a/b',
+        site + '/harbour/api/v1/file.download', site + '/worker.mjs', site + '/moot_cloudflare_bg.wasm',
+        site + '/assets/worker.mjs', site + '/index.html', 'https://other.example/harbour/files/1/a']) {
+        const response = await get(url, opened[0], method);
+        assert.equal(response.status, 404);
+        assert.equal(await response.text(), '');
+      }
+    }
+    await call('harbour/file.download', { file_id: file.id }, { ...member, ...opened[0] }, 404);
+    assert.equal((await get(denied, opened[0], 'POST')).status, 404);
+    await server.faultAt('get');
+    await original(await get(denied, { ...admin, ...opened[0] }, 'GET'), 503, 'GET');
+    await server.faultAt(null);
+    assert.equal(calls, before);
+    const bucket = await mf.getR2Bucket('FILES');
+    await bucket.delete((await bucket.list()).objects[0].key);
+    await page(keyed, { ...opened[0], 'if-none-match': '"miss"' }, 404, 'GET'); // A real key must not reach the binding either.
+    console.log('PASS: no shell for API, pictures, programs, successful files, ranges, failed storage, ended keys, other origins or Worker sources; no key forwarded on missing bytes');
+
+    const plain = await original(await get(denied, member, 'GET'), 404, 'GET');
+    for (const broken of [() => new Response('private', { status: 404, headers }),
+      () => new Response('private', { headers: { 'content-type': 'text/htmlx' } }),
+      () => new Response('private', { headers: { ...headers, 'content-range': 'bytes 0-6/100' } }),
+      () => new Response('private', { status: 302, headers: { ...headers, location: site + '/elsewhere' } }),
+      () => new Response('', { headers }), () => new Response(Uint8Array.of(255), { headers }),
+      () => new Response('x'.repeat(256 * 1024 + 1), { headers })]) {
+      asset = broken;
+      const before = calls;
+      assert.deepEqual(await original(await get(denied, { ...member, ...opened[0] }, 'GET'), 404, 'GET'), plain);
+      await original(await get(denied, opened[1], 'HEAD'), 401, 'HEAD');
+      assert.equal(calls, before + 2, 'never follow an asset redirect');
+    }
+  }, fetch);
+  await run(async (_, mf) => {
+    await original(await mf.dispatchFetch(denied, { headers: opened[0] }), 401, 'GET');
+    console.log('PASS: missing, redirected, invalid, oversized and failed assets preserve the original file refusal');
+    const start = performance.now();
+    const result = await mf.dispatchFetch('http://127.0.0.1/', {
+      headers: { 'slow-assets': 'yes' }, signal: AbortSignal.timeout(40_000),
+    });
+    assert.deepEqual(await result.json(), [Array(4).fill([401, 'unauthorized']), ['late', 'rejected', 'slow']]);
+    assert.ok(performance.now() - start >= 29_000);
+    console.log('PASS: one shell deadline covers fetch and body, cancels even late bodies and releases buffers without waiting for cancellation');
+  });
+}
+
 export async function routing(run) {
   await run(async (_, mf) => {
     const { server, call, create, team } = await fixture(mf);

@@ -1,6 +1,9 @@
 //! Private bindings called by the Worker, not HTTP routes. Native workspace builds need no JS tools.
 #![cfg(all(target_arch = "wasm32", target_os = "unknown"))]
 
+// Compile just the page rules. The native router and embedded assets do not belong in Wasm.
+#[path = "../../moot-web/src/page.rs"]
+mod page;
 mod server;
 mod workspace;
 
@@ -129,6 +132,12 @@ impl Database {
         let frames: js_sys::Array = page.frames.into_iter().map(|(_, text)| JsValue::from(text)).collect();
         Ok(js_sys::Array::of3(&(page.seq as f64).into(), &page.more.into(), &frames))
     }
+}
+
+/// A program or an embedded picture must get the original error, not the web app.
+#[wasm_bindgen]
+pub fn page_policy(mode: Option<String>, accept: Option<String>) -> Option<String> {
+    page::is_opened(mode.as_deref(), accept.as_deref()).then(|| page::POLICY.to_owned())
 }
 
 /// Which object owns this operation or browser step. Not an admission decision.
