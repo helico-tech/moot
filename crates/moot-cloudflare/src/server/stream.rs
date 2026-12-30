@@ -192,7 +192,6 @@ fn event(seq: Option<i64>, body: EventBody) -> Result<String> {
 
 impl Server {
     async fn listen(&self, request: Request, since: Vec<String>) -> Result<Batch> {
-        #[cfg(feature = "worker-checks")]
         self.transport_keys("/{workspace}/api/v1/events", request.how(), None);
         let address = request.workspace.as_deref().ok_or_else(unavailable)?.to_lowercase();
         let (reader, login) = if let Some(bearer) = request.bearer() {

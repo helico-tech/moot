@@ -60,7 +60,6 @@ impl Store {
 
     /// Admission or the failed use write has already finished. Only a committed observation
     /// can send a line. Unlike warnings, wrong-key info lines never enter problem history.
-    #[cfg(feature = "worker-checks")]
     pub fn record_credential(
         &self,
         run: &super::LogRun,
@@ -85,7 +84,6 @@ impl Store {
 
     /// Count wrong keys after lookup, even when the kind's admission bucket was empty.
     /// A failed diagnostic write must not change the result of that admission.
-    #[cfg(feature = "worker-checks")]
     pub fn record_address(
         &self,
         run: &super::LogRun,
@@ -120,7 +118,6 @@ impl Store {
     }
 
     /// Redirects have no numbered HTTP operation. Never save a URL, identity or provider response.
-    #[cfg(feature = "worker-checks")]
     pub fn record_auth(
         &self,
         run: &super::LogRun,
@@ -151,7 +148,6 @@ impl Store {
 
     /// One committed prefix, at most one observation per affected webhook. Never accept a
     /// report delayed across a workspace closure or replacement.
-    #[cfg(feature = "worker-checks")]
     pub fn record_lost(
         &self,
         run: &super::LogRun,
@@ -290,7 +286,6 @@ const DROP_GUESSES: &str = "DELETE FROM diagnostic_guesses WHERE rowid IN
     (SELECT rowid FROM diagnostic_guesses WHERE ends <= ?1 ORDER BY ends LIMIT ?2)";
 
 /// Start at the first wrong key, not at a wall-clock boundary. Never pool excess addresses.
-#[cfg(feature = "worker-checks")]
 fn guess(tx: &Transaction, digest: &[u8; 32], elapsed: i64) -> Result<Option<u32>> {
     let ends = elapsed + 10 * MINUTE;
     if let Some(tries) = tx
@@ -344,7 +339,6 @@ fn hold(tx: &Transaction, row: &log::Row, digest: &[u8; 32], fields: &str, now: 
     };
     if full || !reserve(tx, row, elapsed)? {
         // Unlike a general flood, an address warning can never stand for several addresses.
-        #[cfg(feature = "worker-checks")]
         if row.event == "auth.guessing" || row.event == "http.limited" {
             return Ok(false);
         }

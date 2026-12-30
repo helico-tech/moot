@@ -1,4 +1,4 @@
-// A real server.check, enabled only by the local private fixture. No HTTP request supplies a size.
+// Exercise server.check under isolated clocks and faults. No HTTP request supplies a size.
 import assert from 'node:assert/strict';
 import { setTimeout as wait } from 'node:timers/promises';
 import { fixture, renew } from './check-routing.mjs';
@@ -29,7 +29,7 @@ export async function serverCheck(run) {
   let first, changed;
   await run(async mf => {
     const { server, check, call } = await installation(mf, true);
-    await check(503); // Even a fixture build has no public dispatch.
+    await check(503); // This fixture withholds the numbered context until healthMode.
     const before = Date.now();
     await server.healthMode();
     first = await check(200, { ...admin, 'x-database-size': '42', 'x-setup-key': 'not-a-real-secret' });

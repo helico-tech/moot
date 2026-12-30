@@ -349,13 +349,13 @@ fn refused(reason: &'static str) -> ApiError {
     did_not_work()
 }
 
-#[cfg(all(target_arch = "wasm32", feature = "worker-checks"))]
+#[cfg(target_arch = "wasm32")]
 thread_local! {
     static REFUSAL: std::cell::Cell<Option<&'static str>> = const { std::cell::Cell::new(None) };
 }
 
 /// The private Worker sink sees only this synchronous passkey check, never another turn.
-#[cfg(all(target_arch = "wasm32", feature = "worker-checks"))]
+#[cfg(target_arch = "wasm32")]
 pub fn observed<T>(check: impl FnOnce() -> T) -> (T, Option<&'static str>) {
     let previous = REFUSAL.take();
     let value = check();
@@ -365,10 +365,8 @@ pub fn observed<T>(check: impl FnOnce() -> T) -> (T, Option<&'static str>) {
 fn failed(reason: &'static str) {
     #[cfg(not(target_arch = "wasm32"))]
     event::auth::not_signed_in { with: "passkey", reason }.log();
-    #[cfg(all(target_arch = "wasm32", feature = "worker-checks"))]
+    #[cfg(target_arch = "wasm32")]
     REFUSAL.set(Some(reason));
-    #[cfg(all(target_arch = "wasm32", not(feature = "worker-checks")))]
-    let _ = reason;
 }
 
 /// What the library has against an answer.

@@ -27,17 +27,15 @@ pub mod credentials;
 pub mod directory;
 #[path = "ops/download.rs"]
 pub mod download;
-#[cfg(any(not(target_arch = "wasm32"), feature = "worker-checks"))]
 #[path = "health/report.rs"]
 mod health_report;
 #[path = "ops/history.rs"]
 pub mod history;
-#[cfg(all(target_arch = "wasm32", feature = "worker-checks"))]
+#[cfg(target_arch = "wasm32")]
 pub use health_report::text as check_text;
 pub mod identity;
 #[path = "ops/log_change.rs"]
 mod log_change;
-#[cfg(any(not(target_arch = "wasm32"), feature = "worker-checks"))]
 #[path = "health/timings.rs"]
 mod timings;
 pub use log_change::LogChange;

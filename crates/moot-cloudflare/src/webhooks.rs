@@ -65,7 +65,6 @@ struct Arrivals {
     hooks: BTreeMap<i64, Minutes>,
 }
 
-#[cfg(feature = "worker-checks")]
 pub(super) fn recent(kv: &Function, owner: [u8; 32]) -> store::Result<BTreeMap<i64, Minutes>> {
     let value = kv.call0(&JsValue::UNDEFINED).map_err(|_| store::Error::Value)?;
     if value.is_undefined() {

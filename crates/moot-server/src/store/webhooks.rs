@@ -329,7 +329,6 @@ fn backlog(tx: &Transaction, id: i64) -> Result<(i64, Option<i64>)> {
     Ok(tx.prepare_cached(&sql)?.query_row([id], |r| Ok((r.get(0)?, r.get(1)?)))?)
 }
 
-#[cfg(any(not(target_arch = "wasm32"), feature = "worker-checks"))]
 pub struct WebhookQueue {
     pub id: i64,
     pub failing: bool,
@@ -338,7 +337,6 @@ pub struct WebhookQueue {
 }
 
 /// Only ids and counts, never names, addresses or the contents of events.
-#[cfg(any(not(target_arch = "wasm32"), feature = "worker-checks"))]
 pub fn webhook_queues(tx: &Transaction) -> Result<Vec<WebhookQueue>> {
     // Bound the combined scans, including private events filtered out of the totals.
     #[cfg(target_arch = "wasm32")]

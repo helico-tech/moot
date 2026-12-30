@@ -3,8 +3,8 @@ import { DurableObject } from 'cloudflare:workers';
 import { Pushes } from './push.mjs';
 import { MemoryLease } from './memory.mjs';
 import {
-  StageRefused, discardFresh, downloadInline, downloadStream, present, purgePage, removeUploads, shareable,
-  stageInline, upload, withUploadBuffers,
+  StageRefused, checkReads, discardFresh, downloadInline, downloadStream, present, purgePage, removeUploads, shareable,
+  stageInline, upload, uploadSizes, withUploadBuffers,
 } from './r2.mjs';
 import { empty as isEmpty, open } from './storage.mjs';
 import { Streams } from './streams.mjs';
@@ -493,7 +493,7 @@ export class Server extends DurableObject {
 
   #cold = true;
 
-  constructor(ctx, env, sendProvider) {
+  constructor(ctx, env, sendProvider, keySink = [() => env, publish]) {
     super(ctx, env);
     this.deployment = env.VERSION?.id ?? '';
     this.site = settings(env).site;
@@ -501,6 +501,7 @@ export class Server extends DurableObject {
     this.db = open(ctx.storage, 'server');
     this.pushes = new Pushes(this, turn);
     this.db.configure(configured, this.deployment);
+    if (keySink) this.db.check_keys(...keySink);
     this.streams = new Streams(ctx, this.db, () => this.sequence());
     // Only one deactivation or token revocation can be in flight under Server's gate. On a cold start,
     // resolve it before any reader, push check or new declaration can restore a word.
@@ -671,12 +672,26 @@ export class Server extends DurableObject {
     return this.streams.wakeAt(next, { cleanup: next });
   }
 
-  async request(message, body) {
-    try { return await this.dispatch(message, body); }
+  httpProblem(observation) {
+    return turn(this.ctx, async () => {
+      try { await this.armCleanup(); } catch { return true; }
+      return this.db.check_http(observation, this.env) ?? true;
+    });
+  }
+
+  recordLost(key, rows) {
+    return turn(this.ctx, async () => {
+      await this.armCleanup();
+      this.db.check_lost(key, rows, this.env, publish);
+    });
+  }
+
+  async request(message, body, number, cli) {
+    try { return await this.dispatch(message, body, undefined, number, cli); }
     finally { if (body && !body.locked) body.cancel().catch(() => {}); }
   }
 
-  // The private diagnostic fixture changes the Rust sink, not admission, leases or cookies.
+  // One guarded turn for numbered operations, transfers and private adapters.
   requestTurn = async (message, dispatch, prepare) => {
     // Even an input refusal or a bad credential can leave committed debt.
     await this.armCleanup();
@@ -710,7 +725,7 @@ export class Server extends DurableObject {
       }
       const request = this.#check(message);
       if (this.#cold || this.db.needs_access_alarm(request.op)) await arm(true);
-      const reply = await dispatch(send, active, withdraw, arm, message);
+      const reply = await dispatch(send, active, withdraw, arm, message, request.op);
       if (request.op !== 'server.info') return reply;
       // Receipt from the object that committed the configuration, not the ingress version.
       const fields = JSON.parse(reply);
@@ -725,15 +740,43 @@ export class Server extends DurableObject {
     }
   };
 
-  // Private MCP resolves the tool inside this same turn. Only file I/O leaves the gate.
-  dispatch = async (message, body, prepare) => {
-    let uploadCookie;
-    const first = await turn(this.ctx, () => this.requestTurn(message, (send, active, withdraw, arm, resolved) => {
-      message = resolved;
-      const before = this.pushes.enabled ? this.beforeSend : undefined;
-      return this.db.request(message, send, active, before, withdraw, arm, cookie => { uploadCookie = cookie; });
-    }, prepare));
-    return this.finishRequest(message, body, first, uploadCookie);
+  // Private MCP resolves the tool inside this same turn. It never inherits HTTP context.
+  dispatch = async (message, body, prepare, number, cli) => {
+    const received = Date.now();
+    let uploadCookie, read;
+    const first = await turn(this.ctx, () => {
+      const admitted = Date.now();
+      return this.requestTurn(message, (send, active, withdraw, arm, resolved, op) => {
+        message = resolved;
+        const before = this.pushes.enabled ? this.beforeSend : undefined;
+        const defer = cookie => { uploadCookie = cookie; };
+        if (!number) return this.db.request(message, send, active, before, withdraw, arm, defer);
+        let measure;
+        if (op === 'server.check') {
+          measure = what => {
+            if (what === 'connected') return this.streams.readers().length;
+            if (what === 'pushes') return this.ctx.storage.kv.get('push-totals');
+            if (what === 'provider') return this.ctx.storage.kv.get('providerCounts');
+            return this.ctx.storage.sql.databaseSize;
+          };
+          // A read may outlive the gate. Only the raw RPC, never a stream or repair update, can outlive it.
+          read = checkReads();
+          send = (id, command) => read(async () => {
+            const deadline = Date.now() + handoffBudget;
+            return (await workspaceReply(deadline, () => this.handoff(id, command, deadline))).reply;
+          });
+        }
+        const metadata = JSON.stringify({ number, cli: !!cli, http: true, producers: true, admission: [received, admitted] });
+        return this.db.numbered_request(message, send, metadata, this.env, publish, [measure, arm, active, withdraw, defer, before]);
+      }, prepare);
+    });
+    if (!read || typeof first === 'string') return this.finishRequest(message, body, first, uploadCookie);
+    // Only the admitted Wasm continuation can supply prefixes. Recheck under the gate, even on a failed list.
+    let sizes = '';
+    try {
+      sizes = JSON.stringify(await uploadSizes(JSON.parse(first.prefixes()), options => read(() => this.env.FILES.list(options))));
+    } catch { /* No partial totals or provider errors. */ }
+    return turn(this.ctx, () => first.finish(sizes, this.env));
   };
 
   finishRequest = async (message, body, first, uploadCookie) => {
@@ -885,9 +928,19 @@ export class Server extends DurableObject {
     return this.trackPushes(pushes.map(attempt => this.pushes.attempt(attempt)));
   }
 
-  drain() { return this.db.server_expiry(true); }
+  drain() {
+    const expiry = this.db.server_expiry(true);
+    let due;
+    try { due = this.db.check_due(this.env, publish); }
+    catch { due = Date.now() + minute; } // A failed observation cannot postpone an earlier expiry.
+    return due == null ? expiry : Math.min(expiry ?? Infinity, due);
+  }
 
-  repairDirectory(deadline) { return this.db.repair(this.sequence(deadline), deadline); }
+  async repairDirectory(deadline) {
+    const view = this.db.check_actions(this.env, publish);
+    try { return await view.repair(this.sequence(deadline), deadline); }
+    finally { view.free(); }
+  }
 
   repair = async (force = true) => {
     const plan = await turn(this.ctx, async () => {
@@ -1153,6 +1206,11 @@ async function schedule(workspace, cleanup, rejected) {
 }
 
 export class Workspace extends DurableObject {
+  eventsLost = (key, rows) => {
+    // Never await Server under the Workspace gate or repeat a committed cursor change.
+    const record = async () => this.env.SERVER.getByName('server').recordLost(JSON.stringify(key), JSON.stringify(rows));
+    this.ctx.waitUntil(record().catch(() => {}));
+  };
   webhookCounts = (value, totals = false) => {
     const kv = this.ctx.storage.kv;
     const key = totals ? 'webhook-totals' : counts;

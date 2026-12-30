@@ -3,7 +3,6 @@
 
 #[cfg(feature = "worker-checks")]
 mod check_provider;
-#[cfg(feature = "worker-checks")]
 mod delivery;
 #[cfg(feature = "worker-checks")]
 mod mcp;
@@ -37,7 +36,6 @@ fn config(env: &JsValue) -> Result<Config, InvalidBinding> {
     Config::read(|name| binding(env, name))
 }
 
-#[cfg(feature = "worker-checks")]
 fn database_size(measure: &Function) -> Result<u64, moot_api::ApiError> {
     let bytes = measure.call0(&JsValue::UNDEFINED).map_err(|_| server::unavailable())?;
     if !js_sys::Number::is_safe_integer(&bytes) {
@@ -95,7 +93,6 @@ impl RequestLog {
         self.site.clone()
     }
 
-    #[cfg(feature = "worker-checks")]
     pub fn temporary(&mut self, log: &str, slow: &str, expires: f64) {
         if expires.fract() == 0.0 && expires <= 9_007_199_254_740_991.0 {
             self.request.temporary(log, slow, moot_api::Time(expires as i64));
@@ -111,7 +108,6 @@ impl RequestLog {
     }
 
     /// Only the private Server's reply can provide context for an observation.
-    #[cfg(feature = "worker-checks")]
     pub fn check_finish(
         self,
         status: u16,
@@ -131,7 +127,6 @@ pub struct Database(Rc<Store>, Option<Rc<Access>>, Rc<moot_server::addresses::Ad
 
 /// Private to a configured Server. Eviction drops every challenge, question and answer.
 struct Access {
-    #[cfg(feature = "worker-checks")]
     key_sink: std::cell::OnceCell<(Function, Function)>,
     attempts: Attempts,
     questions: Questions,
@@ -191,7 +186,6 @@ impl Database {
             .write(|tx, _| Keys::configure(tx, &setup, &rescue, version, &site, Clock.now()), |_| {})
             .map_err(|_| JsError::new("Could not check access settings."))?;
         self.1 = Some(Rc::new(Access {
-            #[cfg(feature = "worker-checks")]
             key_sink: Default::default(),
             attempts: Attempts::default(),
             questions: Questions::default(),

@@ -31,7 +31,6 @@ impl LogRun {
     }
 
     /// A check released the Server gate to list uploads. Never establish a new run on its return.
-    #[cfg(feature = "worker-checks")]
     pub fn refresh(&mut self, db: &Store, version: Option<[u8; 32]>, now: Time) -> Result<()> {
         if version != Some(self.version) {
             return Err(Error::Value);
@@ -46,7 +45,6 @@ impl LogRun {
         Ok(())
     }
 
-    #[cfg(feature = "worker-checks")]
     pub(super) fn observed_levels(&self, tx: &Transaction, base: Policy, now: Time) -> Result<crate::log::Levels> {
         current(tx, self.version, self.generation)?;
         Ok(resume(tx, now)?.map_or(base, |one| base.raised(one.extra)).levels)
@@ -163,7 +161,6 @@ pub(super) fn observe(tx: &Transaction, version: [u8; 32], generation: i64, now:
     Ok(())
 }
 
-#[cfg(feature = "worker-checks")]
 pub(super) fn observe_repair(db: &Store, version: [u8; 32], generation: i64, seen: Option<Time>) -> Result<()> {
     db.write(
         |tx, _| {

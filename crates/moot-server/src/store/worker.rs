@@ -22,7 +22,6 @@ pub mod push_expiry;
 pub mod push_queue;
 mod reactions;
 mod temporary_log;
-#[cfg(feature = "worker-checks")]
 mod timings;
 mod tokens;
 pub mod upload_cleanup;
@@ -78,10 +77,8 @@ pub(crate) use people::{bot_rename, find_user, forget_rename, no_user, remember_
 pub use push::*;
 pub use reactions::{add_reaction, remove_reaction};
 pub use temporary_log::LogRun;
-#[cfg(feature = "worker-checks")]
 pub use timings::Timing;
 pub use tokens::*;
-#[cfg(feature = "worker-checks")]
 pub use webhooks::webhook_queues;
 pub use webhooks::{
     Delivery, Due, Hook, PendingHook, Way, add_webhook, delivered, leave_channels, next_for, outgoing, passed_over,
@@ -161,11 +158,9 @@ impl From<serde_json::Error> for Error {
 
 pub struct Store {
     owner: Rc<Owner>,
-    #[cfg(feature = "worker-checks")]
     action: Option<ActionSink>,
 }
 
-#[cfg(feature = "worker-checks")]
 struct ActionSink {
     repair: Option<([u8; 32], i64)>,
     publish: Box<dyn Fn(crate::log::event::action::done) -> Option<moot_api::Time>>,
@@ -185,7 +180,6 @@ impl Store {
     pub fn open(kind: Kind, run: Function, exec: Function) -> Result<Self> {
         let store = Self {
             owner: Rc::new(Owner { kind, turn: RefCell::new(()), changes: Cell::default(), run, exec }),
-            #[cfg(feature = "worker-checks")]
             action: None,
         };
         store.transaction(false, |tx| migrate(tx, kind))?;
@@ -194,7 +188,6 @@ impl Store {
 
     /// Only this turn's writes have this sink. The SQL runner and reentry guard stay with the owner.
     /// During a repair the sink returns its observed time, or None once the override is invalid.
-    #[cfg(feature = "worker-checks")]
     pub fn with_actions(
         &self,
         repair: Option<&LogRun>,
@@ -250,7 +243,6 @@ impl Store {
             }
             other => other?,
         };
-        #[cfg(feature = "worker-checks")]
         let observation = self.action.as_ref().and_then(|sink| {
             let action = out.action.and_then(actions::Change::server_action)?;
             let seen = (sink.publish)(action);
@@ -261,7 +253,6 @@ impl Store {
             self.owner.changes.set((count.saturating_add(1), check || matches!(item, Live::Check(_))));
             publish(item);
         }
-        #[cfg(feature = "worker-checks")]
         if let Some(((version, generation), seen)) = observation {
             // Commit the observation before the next await, never inside the publication guard.
             drop(_turn);

@@ -93,7 +93,7 @@ export class CheckServer extends Server {
     if (env.TEST_PROVIDER === 'throwing-getter') {
       env = Object.create(env, { MOOT_OIDC_CLIENT_SECRET: { get() { throw Error('not-a-real-secret'); } } });
     }
-    super(ctx, env, provider?.fetch);
+    super(ctx, env, provider?.fetch, null); // keyMode installs the isolated transport sink.
     this.provider = provider;
     const storage = ctx.storage;
     const transaction = storage.transactionSync.bind(storage);
@@ -329,7 +329,7 @@ export class CheckServer extends Server {
       return reply;
     };
   }
-  // Only a private check can enable the report sink. A normal call uses the unmodified Server.
+  // Keep the synthetic run, clock and captured output separate from the deployment bindings.
   reports = [];
   counts = [];
   deliveries = 0;
@@ -340,7 +340,7 @@ export class CheckServer extends Server {
     let expiry;
     try {
       if (this.pushTime != null) Date.now = () => this.pushTime;
-      expiry = super.drain();
+      expiry = this.db.server_expiry(true);
     } finally { Date.now = clock; }
     const due = this.db.check_due(this.logEnv(), line => {
       if (this.fault === 'count sink') throw Error('not-a-real-secret');
@@ -1023,8 +1023,8 @@ export class CheckServer extends Server {
         const admission = this.health && Number.isSafeInteger(received) && Number.isSafeInteger(admitted)
           ? [received, admitted] : undefined;
         const metadata = JSON.stringify({ number, cli: !!cli, http: !!this.http, admission, producers: !!this.producers });
-        return this.db.check_report(message, send, metadata, this.logEnv(), this.inspect,
-          [measure, arm, active, withdraw, cookie => { uploadCookie = cookie; }, this.pushes.enabled ? this.beforeSend : undefined]);
+        return this.db.numbered_request(message, send, metadata, this.logEnv(), this.inspect,
+          [measure, arm, active, withdraw, cookie => { uploadCookie = cookie; }, this.pushes.enabled ? this.beforeSend : undefined, this.inspect]);
       });
     });
     if (!health) return this.finishRequest(message, undefined, result, uploadCookie);

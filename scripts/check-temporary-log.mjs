@@ -62,7 +62,7 @@ export async function temporary(run) {
   await run(async mf => {
     const { server, send, list, call, change } = await installation(mf);
     await server.seed();
-    await change(wishes, null, ana, 503); // No ordinary dispatch, even in this build.
+    await change(wishes, null, ana, 503); // No numbered context until this fixture supplies its own run.
     await server.reportMode(base.log, base.slow);
     await change(wishes, null, {}, 401);
     await change({ log: secret }, null, browser('ben'), 403);

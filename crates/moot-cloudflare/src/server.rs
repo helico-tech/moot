@@ -24,7 +24,6 @@ use moot_api::{
     MyWorkspace, Nothing, RestoreWorkspace, RevokeAccountToken, Scope, ServerWorkspace, Time, UpdateAccount, Who,
 };
 use moot_server::identity::{self, Asks, SignedIn, With};
-#[cfg(feature = "worker-checks")]
 use moot_server::log::{AddressEvent, CredentialCall, CredentialEvent};
 use moot_server::store::{
     self, AddressLimit, Kind, Store, access_expiry,
@@ -180,7 +179,6 @@ enum Departure {
     Token(Target),
 }
 
-#[cfg(feature = "worker-checks")]
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct CheckRequest {
@@ -191,7 +189,6 @@ struct CheckRequest {
     admission: Option<[Time; 2]>,
 }
 
-#[cfg(feature = "worker-checks")]
 struct CheckLog {
     producers: bool,
     call: Option<CredentialCall>,
@@ -201,22 +198,21 @@ struct CheckLog {
     run: Option<store::LogRun>,
     cli: bool,
     inspect: Function,
+    #[cfg(feature = "worker-checks")]
+    report_views: Option<Function>,
     measure: Option<Function>,
     sources: Vec<moot_api::SettingSource>,
     pending_timing: Option<(row::Row, i64)>,
     admission: Option<[Time; 2]>,
 }
 
-#[cfg(feature = "worker-checks")]
 mod check;
-#[cfg(feature = "worker-checks")]
 mod producers;
 #[cfg(feature = "worker-checks")]
 mod provider_log;
 
 enum Admitted {
     Done(Value),
-    #[cfg(feature = "worker-checks")]
     Files(Box<check::Plan>),
 }
 
@@ -231,9 +227,7 @@ struct Server {
     active: Option<Function>,
     withdraw: Option<Function>,
     arm: Option<Function>,
-    #[cfg(feature = "worker-checks")]
     log: Option<CheckLog>,
-    #[cfg(feature = "worker-checks")]
     transport: OnceCell<producers::Transport>,
     #[cfg(feature = "worker-checks")]
     visit: provider_log::Visit,
@@ -265,9 +259,7 @@ impl Server {
             withdraw: None,
             arm: None,
             defer_upload_cookie: None,
-            #[cfg(feature = "worker-checks")]
             log: None,
-            #[cfg(feature = "worker-checks")]
             transport: Default::default(),
             #[cfg(feature = "worker-checks")]
             visit: Default::default(),
@@ -342,17 +334,14 @@ impl Server {
 
     fn charge_address(&self, kind: AddressLimit, address: IpAddr, now: Time) -> Result<()> {
         let charged = self.db.charge_address(kind, address, now);
-        #[cfg(feature = "worker-checks")]
-        {
-            match kind {
-                AddressLimit::WrongToken => self.wrong_key(CredentialEvent::BadToken, address),
-                AddressLimit::WrongSession => self.wrong_key(CredentialEvent::BadSession, address),
-                AddressLimit::WrongWebhook => self.wrong_key(CredentialEvent::BadWebhook, address),
-                AddressLimit::WrongSite | AddressLimit::Anonymous => {}
-            }
-            if matches!(&charged, Err(store::Error::Api(e)) if e.code == ErrorCode::RateLimited) {
-                self.address_event(address, AddressEvent::Limited(Limit::Others));
-            }
+        match kind {
+            AddressLimit::WrongToken => self.wrong_key(CredentialEvent::BadToken, address),
+            AddressLimit::WrongSession => self.wrong_key(CredentialEvent::BadSession, address),
+            AddressLimit::WrongWebhook => self.wrong_key(CredentialEvent::BadWebhook, address),
+            AddressLimit::WrongSite | AddressLimit::Anonymous => {}
+        }
+        if matches!(&charged, Err(store::Error::Api(e)) if e.code == ErrorCode::RateLimited) {
+            self.address_event(address, AddressEvent::Limited(Limit::Others));
         }
         charged.map_err(Into::into)
     }
@@ -388,7 +377,6 @@ impl Server {
                     },
                     |_| {},
                 );
-                #[cfg(feature = "worker-checks")]
                 if used.is_err() {
                     self.credential(match me.with {
                         With::Session(_) => CredentialEvent::SessionNotNoted,
@@ -832,7 +820,6 @@ impl Server {
         }
     }
 
-    #[cfg(feature = "worker-checks")]
     fn record_timing(&self, key: &Key, op: &row::Row, workspace_wait_ms: i64) {
         let Some(check) = &self.log else { return };
         if let (Some(run), Some([received, admitted])) = (&check.run, check.admission) {
@@ -846,7 +833,6 @@ impl Server {
             self.departure(key, target, "begin")?;
         }
         let reply = self.call::<CommitReply>(key, command).await;
-        #[cfg(feature = "worker-checks")]
         if let Ok(done) = &reply {
             if let Some((op, first_wait)) = self.log.as_ref().and_then(|check| check.pending_timing)
                 && let Some(wait) = done.waited_ms
@@ -905,7 +891,6 @@ impl Server {
     ) -> Result<Value> {
         match self.operation(request, publication, grant).await? {
             Admitted::Done(value) => Ok(value),
-            #[cfg(feature = "worker-checks")]
             Admitted::Files(_) => Err(unavailable()),
         }
     }
@@ -978,9 +963,8 @@ impl Server {
             if let Some(number) = request.mcp_number {
                 // A resolved Workspace tool re-enters dispatch with a fresh Server.
                 self.transport_keys(op.id, moot_api::AskedHow::Mcp, Some(number));
-            } else {
-                self.begin_producers(op.id, bearer, now);
             }
+            self.begin_producers(op.id, bearer, now);
             if op.who != Who::Anyone && asks.account.is_none() {
                 if bearer && request.workspace.is_none() {
                     // A finished answer can survive its own grant. An exact match is not a bad key.
@@ -1054,7 +1038,6 @@ impl Server {
                 self.charge_address(AddressLimit::WrongToken, from, Clock.now())?;
             }
             let reply = reply?;
-            #[cfg(feature = "worker-checks")]
             if initial && let Some((user, wait, not_noted)) = reply.member {
                 // No workspace context on a failed lookup, failed handoff or missing membership.
                 if let Some(check) = self.log.as_mut() {
@@ -1120,7 +1103,6 @@ impl Server {
             }
             return Ok(Admitted::Done(answer));
         }
-        #[cfg(feature = "worker-checks")]
         if let Some(check) = self.log.as_mut() {
             let account = asks.account.as_ref().map(|me| me.id);
             if let Some(context) = &mut check.context {
@@ -1137,7 +1119,6 @@ impl Server {
             return answer.map(Admitted::Done);
         }
         let fields = self.server_input(&asks, op, body, request, now);
-        #[cfg(feature = "worker-checks")]
         if op.id == "server.check" {
             fields?;
             let answer = self.check(asks.account()?, request).await;
@@ -1163,7 +1144,6 @@ impl Server {
         } else {
             self.handle(&asks, op, fields?, request).await
         };
-        #[cfg(feature = "worker-checks")]
         self.link_result(op.id, &answer, from);
         self.touch_server(&asks, request).await;
         answer.map(Admitted::Done)
@@ -1197,7 +1177,6 @@ impl Server {
                 |_| {},
             )?;
             if let Some(error) = refusal {
-                #[cfg(feature = "worker-checks")]
                 self.address_event(request.address(), AddressEvent::Limited(Limit::Links));
                 return Err(error);
             }
@@ -1219,11 +1198,8 @@ impl Server {
 
     async fn handle(&mut self, asks: &Asks, op: row::Row, input: Value, request: &Request) -> Result<Value> {
         let site = || passkeys::sites(Some(&request.site), None).pop().ok_or_else(unavailable);
-        #[cfg(feature = "worker-checks")]
         let now = Clock.now();
         match op.id {
-            // These are private until all problem producers feed the same history.
-            #[cfg(feature = "worker-checks")]
             "server.set_log" => {
                 let actor = || asks.actor(op.id, op.noting().ok_or_else(unavailable)?, None);
                 let check = self.log.as_mut().ok_or_else(unavailable)?;
@@ -1248,7 +1224,6 @@ impl Server {
                 }
                 return json(effective);
             }
-            #[cfg(feature = "worker-checks")]
             "client.report" => {
                 let check = self.log.as_ref().ok_or_else(unavailable)?;
                 // An ordinary Cargo check need not have a UI. Never treat its absence as an old tab.
@@ -1260,15 +1235,21 @@ impl Server {
                 self.db.charge_report(me, now)?;
                 if let Some(run) = &check.run {
                     let record = failure.report(now, run.effective(check.base, now).levels, me.id, check.number);
-                    if let Ok(retained) = self.db.record_report(record, check.number, now)
-                        && let Ok(line) = serde_json::to_string(&retained)
-                    {
-                        let _ = check.inspect.call1(&JsValue::UNDEFINED, &line.into());
+                    if let Ok(retained) = self.db.record_report(record, check.number, now) {
+                        #[cfg(feature = "worker-checks")]
+                        if let Some(views) = &check.report_views {
+                            if let Ok(value) = serde_json::to_string(&retained) {
+                                let _ = views.call1(&JsValue::UNDEFINED, &value.into());
+                            }
+                            return json(moot_api::Done {});
+                        }
+                        if let Some(line) = retained.line {
+                            let _ = check.inspect.call1(&JsValue::UNDEFINED, &line.into());
+                        }
                     }
                 }
                 return json(moot_api::Done {});
             }
-            #[cfg(feature = "worker-checks")]
             "server.list_problems" if self.log.as_ref().is_some_and(|check| check.run.is_some()) => {
                 let page = moot_server::ProblemPage::of(input::read(input)?)?;
                 let me = asks.account()?;
@@ -1413,13 +1394,10 @@ impl Server {
 
 impl Server {
     fn reply(self, result: Result<Value>) -> std::result::Result<JsValue, JsValue> {
-        #[cfg(feature = "worker-checks")]
         let (extra, context) = self.log.map_or((None, None), |check| {
             let extra = check.run.and_then(|run| run.extra(&self.db, Clock.now()));
             (extra, check.context.and_then(|context| serde_json::to_string(&context).ok()))
         });
-        #[cfg(not(feature = "worker-checks"))]
-        let (extra, context) = (None, None);
         encode(result, self.cookie.get(), self.tie.get(), extra, context)
     }
 }
@@ -1437,7 +1415,6 @@ impl Database {
         future_to_promise(async move {
             match (server, request) {
                 (Some(mut server), Ok(mut request)) if server.db.kind() == Kind::Server => {
-                    #[cfg(feature = "worker-checks")]
                     if staged.is_none() {
                         if request.raw.is_some() {
                             server.transport_keys("/{workspace}/api/v1/files", request.how(), None);
@@ -1480,7 +1457,6 @@ impl Database {
                     }
                     let result = match server.operation(request, None, None).await {
                         Ok(Admitted::Done(value)) => Ok(value),
-                        #[cfg(feature = "worker-checks")]
                         Ok(Admitted::Files(plan)) => return Ok(check::CheckFiles::new(server, *plan).into()),
                         Err(error) => Err(error),
                     };
@@ -1629,9 +1605,8 @@ impl Database {
         self.dispatch(message, Server::new(self, binding), Some(plan), content)
     }
 
-    /// Private workerd sink. Neither the record nor its grouping key goes in the response.
-    #[cfg(feature = "worker-checks")]
-    pub fn check_report(
+    /// The entry supplies the number separately. Policy and deployment come from Server bindings.
+    pub fn numbered_request(
         &self,
         message: &str,
         binding: Function,
@@ -1664,6 +1639,7 @@ impl Database {
         {
             let base = moot_server::log::Policy { levels: settings.log, slow: settings.log_slow };
             let context = run.as_ref().filter(|_| http).map(store::LogRun::http_context);
+            #[cfg(feature = "worker-checks")]
             if measure.is_some() && server.access.provider.is_some() {
                 sources.extend(moot_server::settings::Login::sources());
             }
@@ -1672,6 +1648,8 @@ impl Database {
                 base,
                 run,
                 inspect,
+                #[cfg(feature = "worker-checks")]
+                report_views: callback(6),
                 cli,
                 context,
                 measure,
@@ -1686,14 +1664,12 @@ impl Database {
     }
 
     /// A positive decision lets the entry emit its filtered individual line. None means no commit.
-    #[cfg(feature = "worker-checks")]
     pub fn check_http(&self, observation: &str, env: &JsValue) -> Option<bool> {
         let observation = serde_json::from_str(observation).ok()?;
         self.0.record_http(observation, deployment(env)?, Clock.now()).ok()
     }
 
     /// Publish only once the entire batch has committed. A failed sink never replays a batch.
-    #[cfg(feature = "worker-checks")]
     pub fn check_due(&self, env: &JsValue, inspect: Function) -> std::result::Result<Option<f64>, JsValue> {
         let now = Clock.now();
         let Some(run) = self.0.log_run(deployment(env), now).map_err(|_| JsValue::UNDEFINED)? else {
@@ -1782,7 +1758,6 @@ impl Database {
     }
 }
 
-#[cfg(feature = "worker-checks")]
 fn check_error(error: store::Error) -> ApiError {
     match error {
         store::Error::Api(error) => error,
@@ -1791,7 +1766,6 @@ fn check_error(error: store::Error) -> ApiError {
 }
 
 /// Only the Server object has authority to identify a restart. No metadata travels in a request.
-#[cfg(feature = "worker-checks")]
 pub(super) fn deployment(env: &JsValue) -> Option<[u8; 32]> {
     let version = js_sys::Reflect::get(env, &"VERSION".into()).ok()?;
     let id = js_sys::Reflect::get(&version, &"id".into()).ok()?.as_string()?;
@@ -1803,10 +1777,8 @@ pub(super) fn deployment(env: &JsValue) -> Option<[u8; 32]> {
     .then(|| secrets::hash(&id))
 }
 
-#[cfg(feature = "worker-checks")]
 static ASSETS: &[&str] = include!(concat!(env!("OUT_DIR"), "/assets.rs"));
 
-#[cfg(feature = "worker-checks")]
 fn asset(path: &str) -> Option<&'static str> {
     ASSETS.iter().copied().find(|&file| file == path)
 }
