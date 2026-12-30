@@ -12,7 +12,7 @@ import { providerBindings, providerBrowser } from './check-provider-browser.mjs'
 import { cliLogin } from './check-cli-login.mjs';
 import { webhookAlarms } from './check-webhook-alarms.mjs';
 import { pushRefresh } from './check-push-refresh.mjs';
-import { pushQueue } from './check-push-queue.mjs';
+import { pushDeadline, pushQueue } from './check-push-queue.mjs';
 import { incoming } from './check-incoming.mjs';
 import { exact, wire } from './check-mcp-wire.mjs';
 import { admission as mcpAdmission } from './check-mcp.mjs';
@@ -697,6 +697,7 @@ try {
   await cliLogin(controlled, config, dir);
   await pushRefresh((check, name = 'default') => controlled(check, join(dir, 'push-refresh', name), name === 'automatic' ? { config } :
     name === 'provider.disconnect' ? { config: { ...config, env: { ...config.env, ...providerBindings() } } } : undefined));
+  await pushDeadline(config);
   await pushQueue(check => run(check, join(dir, 'push-queue'), { config }));
   await accessExpiry(config, join(dir, 'expiry'), history.server.slice(0, 10).map(sql));
   await providerBrowser(config, join(dir, 'provider'));
