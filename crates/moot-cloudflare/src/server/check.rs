@@ -50,7 +50,42 @@ impl Warning {
     }
 }
 
+#[wasm_bindgen]
+impl Database {
+    /// A public probe gets one bit, never the directory or any part of the admin report.
+    pub fn probe_health(&self, binding: Function) -> Promise {
+        let server = Server::new(self, binding);
+        future_to_promise(async move {
+            let server = server.ok_or(JsValue::UNDEFINED)?;
+            Ok(server.probe_health().await.is_ok().into())
+        })
+    }
+}
+
 impl Server {
+    async fn probe_health(&self) -> Result<()> {
+        let keys = self.db.write(
+            |tx, _| {
+                store::probe_write(tx)?;
+                lifecycle::check_keys(tx)
+            },
+            |_| {},
+        )?;
+        let open = keys.iter().filter(|(_, closed)| !closed);
+        if open.clone().count() > 10 {
+            return Err(unavailable());
+        }
+        for (key, _) in open {
+            if self.call::<Key>(key, Command::Health).await? != *key {
+                return Err(unavailable());
+            }
+        }
+        if self.db.read(lifecycle::check_keys)? != keys {
+            return Err(unavailable());
+        }
+        Ok(())
+    }
+
     pub(super) fn account_warning(&self) -> Option<Warning> {
         let check = self.log.as_ref()?;
         let run = check.run.as_ref()?;

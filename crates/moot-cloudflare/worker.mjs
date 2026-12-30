@@ -345,6 +345,9 @@ async function respond(request, env, url, match, ctx, mcp, hook) {
       response = answer(null, 500, { error });
     } else if (url.protocol !== 'https:' || url.origin !== log.site || ['api', 'files'].includes((mcp || hook)?.[1])) {
       response = answer(number, 404);
+    } else if (['/healthz', '/healthz/full'].includes(url.pathname) && ['GET', 'HEAD'].includes(request.method)) {
+      log.free(); // A monitoring poll is not a page request or a diagnostic observation.
+      return health(env, number, url.pathname === '/healthz/full', request.method === 'HEAD');
     } else if (url.pathname === '/api/v1/openapi.json' && ['GET', 'HEAD'].includes(request.method)) {
       response = new Response(request.method === 'HEAD' ? null : openapi(), { headers: {
         'content-type': 'application/json', 'cache-control': 'no-store', 'x-request-id': number, ...pageHeaders,
@@ -517,7 +520,19 @@ function nextOrder(kv) {
   return next;
 }
 
-async function workspaceReply(deadline, call) {
+async function health(env, number, full, head) {
+  let ok = !full;
+  if (full) {
+    const deadline = Date.now() + handoffBudget;
+    try { ok = await handoffReply(deadline, () => env.SERVER.getByName('server').health(deadline)) === true; }
+    catch { /* No verified sample. */ }
+  }
+  return new Response(head ? null : ok ? 'ok' : 'not well', { status: ok ? 200 : 503, headers: {
+    'content-type': 'text/plain; charset=utf-8', 'cache-control': 'no-store', 'x-request-id': number,
+  } });
+}
+
+async function handoffReply(deadline, call) {
   const left = handoffTime(deadline);
   if (left > handoffBudget) throw new Error('Workspace unavailable');
   let timer;
@@ -611,6 +626,7 @@ export class Server extends DurableObject {
   #purging = new Set();
 
   #cold = true;
+  #health;
 
   constructor(ctx, env, sendProvider = request => fetch(request), keySink = [() => env, publish]) {
     super(ctx, env);
@@ -670,6 +686,24 @@ export class Server extends DurableObject {
     return presence.looking(key, now, only);
   };
 
+  health(deadline) {
+    return turn(this.ctx, async () => {
+      const at = Date.now();
+      if (this.#health && at >= this.#health.at && at - this.#health.at < minute) return this.#health.ok;
+      handoffTime(deadline);
+      let ok = false;
+      try {
+        // Use the bare RPC: even a lost reply can't change a reader or settle a repair.
+        const writable = await this.db.probe_health(async (id, message) =>
+          (await handoffReply(deadline, () => this.handoff(id, message, deadline))).reply);
+        handoffTime(deadline);
+        ok = writable === true;
+      } catch { /* Cache a failed sample too, including a lost reply. */ }
+      this.#health = { at, ok };
+      return ok;
+    });
+  }
+
   handoff = (id, message, deadline, order) => this.env.WORKSPACES.getByName(id).receive(message, deadline, order);
 
   sequence = (deadline = Date.now() + handoffBudget) => (id, message) => this.send(id, message, deadline);
@@ -677,7 +711,7 @@ export class Server extends DurableObject {
   send = async (id, message, deadline) => {
     const command = JSON.parse(message)[1];
     try {
-      const result = await workspaceReply(deadline, () => {
+      const result = await handoffReply(deadline, () => {
         const order = id !== '0' && ordered(command) ? nextOrder(this.ctx.storage.kv) : undefined;
         return this.handoff(id, message, deadline, order);
       });
@@ -973,7 +1007,7 @@ export class Server extends DurableObject {
           read = checkReads();
           send = (id, command) => read(async () => {
             const deadline = Date.now() + handoffBudget;
-            return (await workspaceReply(deadline, () => this.handoff(id, command, deadline))).reply;
+            return (await handoffReply(deadline, () => this.handoff(id, command, deadline))).reply;
           });
         }
         const metadata = JSON.stringify({ number, cli: !!cli, http: true, producers: true, admission: [received, admitted] });
@@ -1592,8 +1626,8 @@ export class Workspace extends DurableObject {
       const measure = command.CheckDatabase ? () => storage.sql.databaseSize : undefined;
       try { [reply, signal] = await this.db.receive(message, this.tokenCalls, this.webhookCounts, BigInt(this.now()), prearm, measure, wait, this.reportWebhook); }
       finally { [count, check] = this.db.take_changes(); }
-      // A non-member warning read never schedules work, even after eviction.
-      if (command.DeliveryWarning) return { reply };
+      // Neither a health probe nor a non-member warning read schedules work, even after eviction.
+      if (command === 'Health' || command.DeliveryWarning) return { reply };
       const recheck = check || Object.hasOwn(command, 'Advance');
       const result = JSON.parse(reply);
       if (command === 'Probe' && result.Ok === false) this.#reservation = { key: JSON.stringify(key), order };
