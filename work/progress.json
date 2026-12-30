@@ -1,6 +1,6 @@
 {
   "project": "moot",
-  "updated": "2026-12-29T23:56:23.357Z",
+  "updated": "2026-12-30T00:30:13.661Z",
   "phase": "build",
   "now": "M5.9-05–09: local Worker checks and reviews on the five implementation branches. M5.9-04 is the latest integrated story.",
   "milestones": [
@@ -944,35 +944,35 @@
           "id": "M5.9-05",
           "title": "Passkeys, sessions, setup and recovery",
           "status": "doing",
-          "note": "lane/M5.9-05: setup, rescue, sessions, accounts, passkeys and Server browser approvals passed local checks. Testing provider sign-in with a local issuer. Provider management and Workspace approvals remain.",
+          "note": "lane/M5.9-05: local sign-in and invitation checks passed with a synthetic provider. Management and Server approvals tested; review found a pending connection can survive disconnect. Fix, Workspace approvals and trusted provider bindings remain.",
           "ui": true
         },
         {
           "id": "M5.9-06",
           "title": "Hibernating WebSockets, presence and live events",
           "status": "doing",
-          "note": "lane/M5.9-06 through 3c7faa41: reviewed hibernation, replay, typing, presence, boot, message reads, edits and reactions, channel lists and private read state. Workerd, SQLite and selected PostgreSQL checks passed. Sending, remaining operations, reconnect and load checks remain.",
+          "note": "lane/M5.9-06 through ae006ae4: reviewed creating channels and DMs, message sends, lost replies, creation limits and two-minute push suppression. Workerd, SQLite and selected PostgreSQL checks passed. Remaining operations, live revocation, reconnect and load checks pending.",
           "ui": true
         },
         {
           "id": "M5.9-07",
           "title": "Private R2 uploads and shared upload protection",
           "status": "doing",
-          "note": "lane/M5.9-07: shared quota, private R2 staging, inline uploads and simultaneous transfer checks passed locally. Downloads, streamed routes, cleanup and refill limits remain.",
+          "note": "lane/M5.9-07 through bf0184d6: reviewed private R2 downloads, byte ranges, expiring links, reactivation and late reads. Local checks passed. Streamed uploads, cleanup, avatar changes and refill integration remain.",
           "ui": false
         },
         {
           "id": "M5.9-08",
           "title": "Alarms, push notifications, webhooks and MCP",
           "status": "doing",
-          "note": "lane/M5.9-08: reviewed shared webhook protocol, retries with local fake receivers, list, deletion and hourly counts. No production delivery yet. Push, incoming hooks and integration surfaces remain.",
+          "note": "lane/M5.9-08: reviewed shared webhook and Web Push protocols, hook retries, lists, removal and counts. Testing queued notifications with local receivers. Fix retry and selection first. No production sends yet. Incoming hooks, registration and integration surfaces remain.",
           "ui": false
         },
         {
           "id": "M5.9-09",
           "title": "Configuration, logging and server diagnostics",
           "status": "doing",
-          "note": "lane/M5.9-09 through 2fda6878: both action lists, authenticated and public limits, clock reversal and populated upgrade checks passed locally. Cleanup, settings, diagnostics and connecting charges to the other stories remain.",
+          "note": "lane/M5.9-09 through 0565ea06: reviewed action lists, request limits, bounded alarm cleanup, trusted HTTPS origin and upload size. Local upgrade, backward-clock, failed repair and eviction checks passed. Logging, diagnostics and cross-story wiring remain.",
           "ui": true
         },
         {
@@ -1081,6 +1081,26 @@
   ],
   "log": [
     {
+      "at": "2026-12-30T00:30:13.661Z",
+      "text": "M5.9-09 doing: lane/M5.9-09 through 0565ea06: reviewed action lists, request limits, bounded alarm cleanup, trusted HTTPS origin and upload size. Local upgrade, backward-clock, failed repair and eviction checks passed. Logging, diagnostics and cross-story wiring remain."
+    },
+    {
+      "at": "2026-12-30T00:30:13.632Z",
+      "text": "M5.9-08 doing: lane/M5.9-08: reviewed shared webhook and Web Push protocols, hook retries, lists, removal and counts. Testing queued notifications with local receivers. Fix retry and selection first. No production sends yet. Incoming hooks, registration and integration surfaces remain."
+    },
+    {
+      "at": "2026-12-30T00:30:13.602Z",
+      "text": "M5.9-07 doing: lane/M5.9-07 through bf0184d6: reviewed private R2 downloads, byte ranges, expiring links, reactivation and late reads. Local checks passed. Streamed uploads, cleanup, avatar changes and refill integration remain."
+    },
+    {
+      "at": "2026-12-30T00:30:13.573Z",
+      "text": "M5.9-06 doing: lane/M5.9-06 through ae006ae4: reviewed creating channels and DMs, message sends, lost replies, creation limits and two-minute push suppression. Workerd, SQLite and selected PostgreSQL checks passed. Remaining operations, live revocation, reconnect and load checks pending."
+    },
+    {
+      "at": "2026-12-30T00:30:13.544Z",
+      "text": "M5.9-05 doing: lane/M5.9-05: local sign-in and invitation checks passed with a synthetic provider. Management and Server approvals tested; review found a pending connection can survive disconnect. Fix, Workspace approvals and trusted provider bindings remain."
+    },
+    {
       "at": "2026-12-29T23:56:23.357Z",
       "text": "M5.9-09 doing: lane/M5.9-09 through 2fda6878: both action lists, authenticated and public limits, clock reversal and populated upgrade checks passed locally. Cleanup, settings, diagnostics and connecting charges to the other stories remain."
     },
@@ -1179,26 +1199,6 @@
     {
       "at": "2026-12-29T15:31:03.927Z",
       "text": "M5.9-10 planned: Shared end-to-end tests and permanent CI"
-    },
-    {
-      "at": "2026-12-29T15:31:03.904Z",
-      "text": "M5.9-09 planned: Configuration, logging and server diagnostics"
-    },
-    {
-      "at": "2026-12-29T15:31:03.881Z",
-      "text": "M5.9-08 planned: Alarms, push notifications, webhooks and MCP"
-    },
-    {
-      "at": "2026-12-29T15:31:03.856Z",
-      "text": "M5.9-07 planned: Private R2 uploads and shared upload protection"
-    },
-    {
-      "at": "2026-12-29T15:31:03.832Z",
-      "text": "M5.9-06 planned: Hibernating WebSockets, presence and live events"
-    },
-    {
-      "at": "2026-12-29T15:31:03.808Z",
-      "text": "M5.9-05 planned: Passkeys, sessions, setup and recovery"
     }
   ]
 }
