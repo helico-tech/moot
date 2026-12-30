@@ -319,6 +319,16 @@ async function eventExpiry(run) {
     assert.deepEqual(await earlier.runHooks(now), []);
     assert.equal((await earlier.hookState()).alarm, now + 50);
     assert.deepEqual(ids(await earlier.runHooks(now + 50)), ['3-513']);
+    const boundary = team(103);
+    await boundary.seedHooks(103, old);
+    await boundary.expiryCase('private tail', now, 700, 513);
+    await boundary.expiryCase('later retry', now - 4750);
+    for (const elapsed of [0, 100, 200]) assert.deepEqual(await boundary.runHooks(now + elapsed), []);
+    const exposed = await boundary.hookState();
+    assert.equal(exposed.hooks[0].cursor_seq, 512);
+    assert.equal(exposed.alarm, now + 250, 'a private page must not delay its own next retry');
+    assert.deepEqual(await boundary.runHooks(now + 249), []);
+    assert.deepEqual(ids(await boundary.runHooks(now + 250)), ['2-513']);
     const hole = team(99);
     await hole.seedHooks(99, now);
     await hole.expiryCase('private tail', now, 300);

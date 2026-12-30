@@ -81,16 +81,16 @@ pub(super) fn arrivals(kv: &Function, owner: [u8; 32], update: impl FnOnce(&mut 
     }
 }
 
-fn ready_at(pending: &PendingHook, now: Time) -> Time {
+fn retry_at(pending: &PendingHook) -> Option<Time> {
     if !pending.reset
-        && pending.seq == pending.retry_seq
+        && pending.retry_seq.is_some()
         && let Some(at) = pending.failed_at
         && pending.retry_stage > 0
     {
         let delay = RETRY_SECONDS[(pending.retry_stage as usize - 1).min(RETRY_SECONDS.len() - 1)] as i64 * 1000;
-        return Time(at.0.saturating_add(delay));
+        return Some(Time(at.0.saturating_add(delay)));
     }
-    now
+    None
 }
 
 fn plan(tx: &Transaction, saved: &str, now: Time, claim: bool, active: &[i64]) -> store::Result<Plan> {
@@ -108,11 +108,17 @@ fn plan(tx: &Transaction, saved: &str, now: Time, claim: bool, active: &[i64]) -
     hooks.sort_by_key(|h| (h.id <= previous.after, h.id));
     let recovery = Time(now.0 + LEASE_MS);
     for pending in hooks {
+        let retry = retry_at(&pending);
         if pending.seq.is_none() && !pending.reset {
+            // A private page may expose this hook's retry. Keep its deadline, but
+            // never claim the event until the next scan verifies the head.
+            if more && let Some(at) = retry.filter(|at| *at > now) {
+                plan.wake = Some(plan.wake.map_or(at, |wake| wake.min(at)));
+            }
             continue;
         }
         let id = pending.id;
-        let mut due = ready_at(&pending, now);
+        let mut due = retry.filter(|_| pending.seq == pending.retry_seq).unwrap_or(now);
         if let Some(mut lease) = previous.leases.remove(&id)
             && lease.pending.same_head(&pending)
             && lease.until > now
