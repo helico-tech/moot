@@ -1,6 +1,6 @@
 {
   "project": "moot",
-  "updated": "2026-12-30T13:44:12.912Z",
+  "updated": "2026-12-30T14:37:06.436Z",
   "phase": "build",
   "now": "M5.9: 01–09 integrated. Local CI and deployment checks in progress. Hosted verification authorized on moot.helico.app with a $5 total additional budget, subject to safe preflight. Publication not authorized.",
   "milestones": [
@@ -979,14 +979,14 @@
           "id": "M5.9-10",
           "title": "Shared end-to-end tests and permanent CI",
           "status": "doing",
-          "note": "Deep links, 69 actual UI assets and OpenAPI through 1fabd7d1 on lane/M5.9-all. Integrated RPC fixture and alarm order at cb144fb5. Access and shared browser checks in progress.",
+          "note": "On lane/M5.9-all: 4,309 access cases per host, native CI (738 integration and 495 client tests) and 434 PostgreSQL cases passed. Combined Worker Chromium at c5f213ac: 494 passed, six host-only skips, two timing failures under investigation. Rechecking the combined suite after the fixture fix at 4afc08ae.",
           "ui": false
         },
         {
           "id": "M5.9-11",
           "title": "Deployment package, button and upgrades",
           "status": "doing",
-          "note": "Local repository and archive verified at 6fc1b1e6 on lane/M5.9-all. Nine mixed-version, retry and rollback groups passed on 2b6d2698. Hosted button and browser verification remain; $5 total additional cost ceiling, no release authorization.",
+          "note": "Package and local Git distribution checks passed through e2bc7a09 on lane/M5.9-all. No release or permanent publication authorized. Hosted install and upgrade on hold pending local gates and verified unused allowances: one new duration unit alone costs more than $5.",
           "ui": false
         },
         {
@@ -1080,6 +1080,14 @@
     }
   ],
   "log": [
+    {
+      "at": "2026-12-30T14:37:06.435Z",
+      "text": "M5.9-11 doing: Package and local Git distribution checks passed through e2bc7a09 on lane/M5.9-all. No release or permanent publication authorized. Hosted install and upgrade on hold pending local gates and verified unused allowances: one new duration unit alone costs more than $5."
+    },
+    {
+      "at": "2026-12-30T14:37:06.401Z",
+      "text": "M5.9-10 doing: On lane/M5.9-all: 4,309 access cases per host, native CI (738 integration and 495 client tests) and 434 PostgreSQL cases passed. Combined Worker Chromium at c5f213ac: 494 passed, six host-only skips, two timing failures under investigation. Rechecking the combined suite after the fixture fix at 4afc08ae."
+    },
     {
       "at": "2026-12-30T13:44:12.911Z",
       "text": "M5.9-11 doing: Local repository and archive verified at 6fc1b1e6 on lane/M5.9-all. Nine mixed-version, retry and rollback groups passed on 2b6d2698. Hosted button and browser verification remain; $5 total additional cost ceiling, no release authorization."
@@ -1191,14 +1199,6 @@
     {
       "at": "2026-12-30T07:44:33.107Z",
       "text": "M5.9-08 doing: Reviewed 81839251 with real message delivery fixtures, MCP files, CLI transfers and watch replay. 66 focused PostgreSQL cases passed. Corrected the manual alarm and attachment fixtures, then passed affected and remaining checks. Combining 11006b75 with push and webhook approvals in lane/M5.9-08. No production transport."
-    },
-    {
-      "at": "2026-12-30T07:44:33.081Z",
-      "text": "M5.9-06 doing: Live events, uploads and authentication integrated on lane/M5.9-all. Verified actual renewal and logout with sleeping sockets, presence and outstanding file requests in 11006b75. Native browser races passed 20 repeats. Protocol Ping decision pending."
-    },
-    {
-      "at": "2026-12-30T07:44:33.052Z",
-      "text": "M5.9-05 doing: Integrated 3ed40650 in 11006b75 on lane/M5.9-all. 165 Worker checks and eight proof checks passed. Corrected hourly file cookies, token accounting and approval checks after alarm setup. Provider transport stays off; checking the combined limits and diagnostics."
     }
   ]
 }
