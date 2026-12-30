@@ -18,8 +18,9 @@ export async function admission(mf, exact, wire) {
   const numbers = new Set();
   async function send(address, who, message, status = 200, method = 'POST') {
     const path = address ? `${address}/mcp` : 'mcp';
-    const headers = { 'content-type': 'application/json', accept: 'application/json, text/event-stream',
-      'x-request-id': '00000000', 'x-moot-user': '1', 'x-moot-account': '11', ...who };
+    const headers = [['content-type', 'application/json'], ['accept', 'application/json, text/event-stream'],
+      ['x-request-id', '00000000'], ['x-moot-user', '1'], ['x-moot-account', '11'],
+      ...(Array.isArray(who) ? who : Object.entries(who))];
     const body = typeof message === 'string' ? message : JSON.stringify(message);
     const reply = await mf.dispatchFetch(`${site}/_admit/${path}`, { method, headers, body: method === 'GET' ? undefined : body });
     const text = await reply.text();
@@ -30,7 +31,7 @@ export async function admission(mf, exact, wire) {
     assert.match(number, /^[0-9a-hjkmnp-tv-z]{8}$/);
     assert.ok(!numbers.has(number) && number !== '00000000');
     numbers.add(number);
-    assert.doesNotMatch(text, /not-a-real-(token|session|manage)|private action failure/);
+    assert.doesNotMatch(text, /not-a-real-(token|session|manage)|private (action|storage|Server) failure/);
     if (!text || status === 405) return;
     const value = exact(text);
     if (value.error?.request) assert.equal(value.error.request, number);
@@ -52,12 +53,36 @@ export async function admission(mf, exact, wire) {
   await server.seed();
   await server.seedMcp();
   await wire(mf, true);
+  assert.equal(await server.armed(), false, 'discovery and reads do not need directory repair');
   const create = { name: 'Team harbour', address: 'harbour' };
+  const mutation = invoke('workspace_create', create);
+  await server.faultAt('repair alarm');
+  await send('', serverRead, list);
+  await send('', read, mutation, 401);
+  await tool('', serverManage, 'account_show');
+  await tool('', serverManage, 'workspace_delete', { address: 'harbour' }, 'needs_person');
+  await tool('', serverManage, 'workspace_create', { ...create, approved: true }, 'invalid');
   await tool('', cookie, 'workspace_create', create, 'unauthorized');
+  assert.equal(await server.usedToken('check'), null);
   await tool('', { ...cookie, ...serverRead }, 'workspace_create', create, 'forbidden');
   assert.equal(await server.info('harbour'), undefined);
   assert.ok(await server.usedToken('check')); // a resolved server tool, even on refusal
+  async function unavailable() {
+    const { error } = await send('', serverManage, mutation, 503);
+    assert.equal(error.code, 'unavailable');
+    assert.equal(error.message, 'That didn’t work. Try again.');
+    assert.equal(await server.info('harbour'), undefined, 'no reservation before the repair alarm');
+    assert.equal(await server.armed(), false);
+  }
+  await unavailable();
+  // The same fault must still be in memory. An uncaught rejection inside the gate would reset the object.
+  await unavailable();
+  await server.faultAt('Server RPC');
+  await unavailable();
+  await server.faultAt(null);
   assert.equal((await tool('', serverManage, 'workspace_create', create)).id, 1n);
+  assert.equal(await server.armed(), true, 'admitted workspace creation needs directory repair');
+  console.log('PASS: MCP skips needless alarms, contains a rejected alarm and redacts an outer Server RPC failure');
   assert.equal((await server.info('harbour')).actions, 1);
   assert.equal((await tool('', serverRead, 'account_show')).workspaces[0].address, 'harbour');
   const workspace = team(1);
@@ -70,7 +95,11 @@ export async function admission(mf, exact, wire) {
   const tooMuch = ' '.repeat(256 * 1024 + 1);
   for (const [address, good, wrong, name] of [['', serverRead, read, 'account_show'], ['harbour', read, serverRead, 'channel_show']]) {
     const page = site + (address ? '/harbour/settings/tokens' : '/account/tokens');
-    for (const origin of ['null', site + '.evil.example', 'https://other.example']) {
+    const repeated = [['origin', 'null'], ['origin', site]];
+    await send(address, [...repeated, ...Object.entries(good)], list, 403);
+    await send(address, [...repeated, ...Object.entries(wrong)], list, 403);
+    await send(address, [...repeated, ...Object.entries(wrong)], tooMuch, 403);
+    for (const origin of ['null', site + '.evil.example', 'https://other.example', `null, ${site}`, `${site}, null`]) {
       await send(address, { ...good, origin }, list, 403);
       await send(address, { ...wrong, origin }, tooMuch, 403);
     }
@@ -84,7 +113,10 @@ export async function admission(mf, exact, wire) {
     for (const who of [cookie, {}, { ...cookie, authorization: 'Basic ignored' }]) {
       assert.equal((await tool(address, who, name, forged, 'unauthorized')).open_url, page);
     }
-    assert.ok((await send(address, { ...good, origin: 'https://MOOT.EXAMPLE' }, list)).result.tools.length > 10);
+    // Native compares host and port, not scheme: TLS can end at a proxy.
+    for (const origin of ['https://MOOT.EXAMPLE', 'http://moot.example']) {
+      assert.ok((await send(address, { ...good, origin }, list)).result.tools.length > 10);
+    }
     await send(address, good, '', 405, 'GET');
     const unknown = await send(address, good, invoke(address ? 'account_show' : 'channel_show'));
     assert.equal(unknown.error.code, -32602n);

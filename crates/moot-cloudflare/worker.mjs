@@ -52,7 +52,7 @@ export default {
 
 // A rejected turn must not reset the object and cancel unrelated requests. No workspace calls
 // back into Server. The lock spans the remote handoff, never a SQLite transaction.
-async function turn(ctx, work) {
+export async function turn(ctx, work) {
   const result = await ctx.blockConcurrencyWhile(async () => {
     try { return { value: await work() }; } catch { return {}; }
   });

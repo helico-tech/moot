@@ -1,7 +1,10 @@
 //! Local Worker MCP entry and Server turn. Neither the wire fixture nor a cookie supplies identity.
-use super::{Command, Database, Key, Principal, Result, Server, bearer, unavailable};
+use super::{Command, Database, Key, Principal, Result, Server, bearer, needs_repair_alarm, unavailable};
 use crate::mcp::{self, Reply};
-use js_sys::{Function, Promise, futures::future_to_promise};
+use js_sys::{
+    Function, Promise,
+    futures::{JsFuture, future_to_promise},
+};
 use moot_api::{ApiError, ErrorCode, Number, Scope};
 use moot_server::{Clock, identity, identity::Asks, row::Row, secrets, store, store::lifecycle};
 use serde::Deserialize;
@@ -13,15 +16,24 @@ use wasm_bindgen::prelude::*;
 pub fn mcp_begin(site: &str, origin: Option<String>) -> std::result::Result<String, JsError> {
     let number = secrets::request_number().map_err(|_| JsError::new("No request number"))?;
     let refusal = origin.and_then(|origin| {
-        let same = origin
-            .split_once("://")
-            .zip(site.split_once("://"))
-            .is_some_and(|((_, from), (_, host))| from.eq_ignore_ascii_case(host));
+        // Fetch joins repeated fields. A later origin cannot make the first one ours.
+        let same = !origin.contains(',')
+            && origin
+                .split_once("://")
+                .zip(site.split_once("://"))
+                .is_some_and(|((_, from), (_, host))| from.eq_ignore_ascii_case(host));
         (!same).then(|| {
             Reply::refused(ApiError::new(ErrorCode::Forbidden, "This request came from another site."), number)
         })
     });
     Ok(serde_json::to_string(&(number, refusal))?)
+}
+
+/// The entry still owns the request number if the Server RPC never returns a reply.
+#[wasm_bindgen]
+pub fn mcp_unavailable(number: &str) -> std::result::Result<String, JsError> {
+    let number = Number::read(number).ok_or_else(|| JsError::new("No request number"))?;
+    Ok(serde_json::to_string(&Reply::refused(unavailable(), number))?)
 }
 
 /// Only the address from the route, method and selected HTTP headers. The body stays bytes.
@@ -61,55 +73,80 @@ impl Server {
         Err(identity::sign_in_first())
     }
 
-    async fn mcp_call(&self, site: &str, access: Access, row: Row, arguments: Value) -> Result<Value> {
-        if row.scope == Scope::Workspace {
-            let (key, hash) = access.workspace.ok_or_else(identity::sign_in_first)?;
-            // Recheck the generation and the live token at the ordinary Workspace dispatch boundary.
-            let command = Command::Call {
-                principal: Principal::Bearer(hash),
-                site: site.into(),
-                op: row.id.into(),
-                content_type: Some("application/json".into()),
-                body: arguments.to_string(),
-            };
-            return self.call::<Result<Value>>(&key, command).await?;
-        }
-        let result = match Self::server_input(&access.asks, row, Ok(arguments), site) {
-            Ok(fields) => self.handle(&access.asks, row, fields, site, false).await,
-            Err(error) => Err(error),
+    async fn mcp_workspace(&self, site: &str, access: Access, row: Row, arguments: Value) -> Result<Value> {
+        let (key, hash) = access.workspace.ok_or_else(identity::sign_in_first)?;
+        // Recheck the generation and the live token at the ordinary Workspace dispatch boundary.
+        let command = Command::Call {
+            principal: Principal::Bearer(hash),
+            site: site.into(),
+            op: row.id.into(),
+            content_type: Some("application/json".into()),
+            body: arguments.to_string(),
         };
-        // Native MCP notes a resolved server tool even on input or permission refusal. On a
-        // workspace URL only server.info is in this scope and the token belongs to Workspace.
-        if let Some((key, hash)) = access.workspace {
-            let _ = self.call::<bool>(&key, Command::McpBearer { hash, touch: true }).await;
-        } else {
-            self.touch(&access.asks);
-        }
-        result
+        self.call::<Result<Value>>(&key, command).await?
     }
 
-    async fn mcp_reply(&self, site: &str, head: Head, bytes: &[u8], number: Number) -> Reply {
+    async fn mcp_reply(
+        &self,
+        site: &str,
+        head: Head,
+        bytes: &[u8],
+        number: Number,
+        arm: Function,
+    ) -> std::result::Result<Reply, JsValue> {
         let way_in = |error| identity::way_in(error, Some(site.into()), head.workspace.as_deref());
         if let Err(error) = mcp::size(bytes) {
-            return Reply::refused(error, number);
+            return Ok(Reply::refused(error, number));
         }
         let access = match self.mcp_access(site, &head).await {
             Ok(access) => access,
-            Err(error) => return Reply::refused(way_in(error), number),
+            Err(error) => return Ok(Reply::refused(way_in(error), number)),
         };
         let scope = if head.workspace.is_some() { Scope::Workspace } else { Scope::Server };
         let mut call = match mcp::prepare(scope, &head.method, &head.headers, bytes) {
             Ok(call) => call,
-            Err(reply) => return reply,
+            Err(reply) => return Ok(reply),
         };
-        let result = self.mcp_call(site, access, call.row, call.arguments.take()).await;
-        call.finish(result.map_err(way_in), number)
+        let row = call.row;
+        let arguments = call.arguments.take();
+        let result = if row.scope == Scope::Workspace {
+            self.mcp_workspace(site, access, row, arguments).await
+        } else {
+            let result = match Self::server_input(&access.asks, row, Ok(arguments), site) {
+                Ok(fields) => {
+                    // No approval can be supplied here. Arm after admission, before the first
+                    // directory write. A storage failure rejects the turn, not the tool.
+                    if !row.needs_a_person() && needs_repair_alarm(row.id) {
+                        JsFuture::from(arm.call0(&JsValue::UNDEFINED)?.dyn_into::<Promise>()?).await?;
+                    }
+                    self.handle(&access.asks, row, fields, site, false).await
+                }
+                Err(error) => Err(error),
+            };
+            // Native MCP notes a resolved server tool even on input or permission refusal. On a
+            // workspace URL only server.info is in this scope and the token belongs to Workspace.
+            if let Some((key, hash)) = access.workspace {
+                let _ = self.call::<bool>(&key, Command::McpBearer { hash, touch: true }).await;
+            } else {
+                self.touch(&access.asks);
+            }
+            result
+        };
+        Ok(call.finish(result.map_err(way_in), number))
     }
 }
 
 #[wasm_bindgen]
 impl Database {
-    pub fn mcp(&self, site: String, head: &str, bytes: Vec<u8>, number: &str, binding: Function) -> Promise {
+    pub fn mcp(
+        &self,
+        site: String,
+        head: &str,
+        bytes: Vec<u8>,
+        number: &str,
+        binding: Function,
+        arm: Function,
+    ) -> Promise {
         let server = Server { db: self.0.clone(), binding };
         let number = Number::read(number);
         let head = serde_json::from_str::<Head>(head);
@@ -117,7 +154,7 @@ impl Database {
             let number = number.ok_or(JsValue::UNDEFINED)?;
             let reply = match head {
                 Ok(head) if server.db.kind() == store::Kind::Server => {
-                    server.mcp_reply(&site, head, &bytes, number).await
+                    server.mcp_reply(&site, head, &bytes, number, arm).await?
                 }
                 _ => Reply::refused(unavailable(), number),
             };

@@ -17,7 +17,7 @@ const worker = `
   export { Fixture } from './check-storage.mjs';
   export { CheckServer, CheckWorkspace } from './check-routing-objects.mjs';
   import worker from './worker.mjs';
-  import { mcp_begin, mcp_file_case, mcp_tools, mcp_wire, openapi, scope } from './moot_cloudflare.js';
+  import { mcp_begin, mcp_file_case, mcp_tools, mcp_unavailable, mcp_wire, openapi, scope } from './moot_cloudflare.js';
   export default {
     async fetch(request, env) {
       const path = new URL(request.url).pathname;
@@ -49,15 +49,19 @@ const worker = `
         if (!match) return send(JSON.parse(mcp_wire(path === '/_wire/workspace', request.method, JSON.stringify(headers), bytes)));
         const authorization = request.headers.get('authorization');
         const head = JSON.stringify({ workspace: match[1], method: request.method, authorization, headers });
-        const response = await env.SERVER.getByName('server').mcp(head, bytes, number);
-        return send(JSON.parse(response));
+        try {
+          const response = await env.SERVER.getByName('server').mcp(head, bytes, number);
+          return send(JSON.parse(response));
+        } catch { return send(JSON.parse(mcp_unavailable(number))); }
       }
       if (path !== '/') return worker.fetch(request, env);
       const { ids, workspace, calls } = await request.json();
       if (calls) return new Response(mcp_tools(workspace, JSON.stringify(calls)));
       // Miniflare drops an empty header on its HTTP hop. Check a present, empty Origin directly.
-      const [, emptyOrigin] = JSON.parse(mcp_begin(env.MOOT_URL, ''));
-      return Response.json({ file: mcp_file_case(), document: openapi(), scopes: ids.map(id => scope(id)), emptyOrigin });
+      const origins = ['', 'null, https://moot.example', 'null,https://MOOT.EXAMPLE', 'https://moot.example, null',
+        'https://moot.example:8443', 'http://MOOT.EXAMPLE', 'https://moot.example', null];
+      const refused = origins.map(origin => JSON.parse(mcp_begin(env.MOOT_URL, origin))[1]?.status ?? null);
+      return Response.json({ file: mcp_file_case(), document: openapi(), scopes: ids.map(id => scope(id)), refused });
     }
   };
 `;
@@ -98,8 +102,8 @@ async function bindings(mf) {
     method: 'POST', body: JSON.stringify({ ids: [...ids, 'unknown.operation'] }),
   });
   assert.equal(response.status, 200);
-  const { document, scopes, file, emptyOrigin } = await response.json();
-  assert.equal(emptyOrigin.status, 403);
+  const { document, scopes, file, refused } = await response.json();
+  assert.deepEqual(refused, [403, 403, 403, 403, 403, null, null, null]);
   const { id, result } = exact(file);
   assert.equal(id, -9223372036854775808n);
   assert.equal(exact(result.content[0].text).file.id, 9223372036854775807n);

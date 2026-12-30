@@ -1,5 +1,5 @@
 // Local subclasses only. Neither fixture accounts nor failure switches exist in worker.mjs.
-import { Server, Workspace } from './worker.mjs';
+import { Server, Workspace, turn } from './worker.mjs';
 import { open } from './storage.mjs';
 
 const hash = text => crypto.subtle.digest('SHA-256', new TextEncoder().encode(text));
@@ -42,10 +42,14 @@ export class CheckServer extends Server {
     this.ctx.storage.sql.exec(`INSERT INTO tokens (account_id, hash, name, may, manage_until, created_at)
       VALUES (11, ?, 'manage', 'manage', ?, ?)`, await hash('moot_server_not-a-real-manage'), now + day, now);
   }
+  async arm() {
+    if (this.fault === 'repair alarm') throw Error('private storage failure');
+    await super.arm();
+  }
   mcp(head, bytes, number) {
-    return this.ctx.blockConcurrencyWhile(async () => {
-      await this.arm();
-      try { return await this.db.mcp(this.env.MOOT_URL, head, bytes, number, this.send); }
+    if (this.fault === 'Server RPC') throw Error('private Server failure');
+    return turn(this.ctx, async () => {
+      try { return await this.db.mcp(this.env.MOOT_URL, head, bytes, number, this.send, () => this.arm()); }
       finally { this.pushes.cancelStale(); }
     });
   }

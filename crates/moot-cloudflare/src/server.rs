@@ -452,12 +452,14 @@ fn response(result: Result<Value>) -> std::result::Result<JsValue, JsValue> {
     encoded.map(JsValue::from).map_err(|_| JsValue::UNDEFINED)
 }
 
+fn needs_repair_alarm(op: &str) -> bool {
+    matches!(op, "workspace.create" | "workspace.delete" | "workspace.restore" | "invite.join")
+}
+
 #[wasm_bindgen]
 impl Database {
     pub fn needs_repair_alarm(&self, message: &str) -> bool {
-        serde_json::from_str::<Request>(message).is_ok_and(|r| {
-            matches!(r.op.as_str(), "workspace.create" | "workspace.delete" | "workspace.restore" | "invite.join")
-        })
+        serde_json::from_str::<Request>(message).is_ok_and(|r| needs_repair_alarm(&r.op))
     }
 
     pub fn request(&self, message: &str, binding: Function) -> Promise {
