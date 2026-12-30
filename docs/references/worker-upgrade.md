@@ -35,7 +35,8 @@ it can choose the build of each. It uses the real private bindings, not simulate
   membership, read access and denials, the R2 key, byte count and content. Another origin is refused.
 - It tries entry/Server/Workspace **B/A/B** and **A/B/A**. `server.info` and `Moot-Deployment` must identify
   Server, `client.boot` the Workspace. An unfinished sign-in must start again. The old passkey still works.
-  Discarding a send result and retrying with the same nonce must leave exactly one message event.
+  After discarding a send result, read the committed message event after restart **before** retrying. The same
+  nonce must return that message ID and leave the original event as the only creation.
 - It runs **B**, rolls back to **A**, then returns to **B**. Each reads writes from the previous build. The
   upload limit, slow log threshold and configured provider remain available. A Server version change ends the
   temporary log setting. Setup stays closed. Even restoring the old binding after confirmed removal cannot

@@ -186,9 +186,14 @@ async function installation() {
   const fresh = {};
   await call('auth.finish', sign(await call('auth.start', {}, fresh)), fresh);
   assert.equal((await identity(fresh)).account.id, first.account.id);
+  const creations = async () => (await call('team/event.list', { since: team.seq })).items.filter(e => e.type === 'message.created');
+  const committed = await creations();
+  assert.equal(committed.length, 1);
+  const saved = committed[0].data.message;
+  assert.deepEqual([saved.text, saved.channel_id], [pending.text, channel.id]);
   const replay = await call('team/message.send', pending);
-  const events = (await call('team/event.list', { since: team.seq })).items;
-  assert.deepEqual(events.filter(e => e.type === 'message.created').map(e => e.data.message.id), [replay.id]);
+  assert.equal(replay.id, saved.id);
+  assert.deepEqual(await creations(), committed);
   console.log('PASS: both mixed directions, Server receipt and run reset, interrupted passkey, nonce retry and one event');
 
   await boot('upgrade', b);
