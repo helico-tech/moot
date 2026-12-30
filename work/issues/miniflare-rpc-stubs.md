@@ -1,6 +1,6 @@
 # The local Worker checks sometimes warn about an RPC stub
 
-**With M5.9-10.** `just test-cloudflare` can pass and still print `An RPC stub was not disposed properly.` Keep that warning visible. A clean run alone does not show that the cause has gone.
+**Fixed for the affected fixtures in M5.9-10.** `just test-cloudflare` could pass and still print `An RPC stub was not disposed properly.` Keep that warning visible. A clean run alone does not show that the cause has gone.
 
 ## What reproduces it
 
@@ -20,6 +20,8 @@ Use batches of 80, dropping references between batches. Run Node with `--expose-
 
 Miniflare's `workers/core/entry.worker.js` reads the `RpcProperty` for a method and awaits it to return a function to the Node proxy. Its `FREE` handler deletes the corresponding entry from its map. Reading the method alone can leave a remote function to be collected. This explains a source of warnings in the fixtures. It does not rule out an independent leak in the application.
 
-## Check the fix
+## What changed
 
-Prefer a verified upstream fix. Otherwise call the fixture methods directly from **test-only** Worker code, as the socket checks do. Keep the fixture names explicit. Do not send method names through the deployed Worker, change application access checks or suppress diagnostics. Preserve concurrent calls, faults, rollback assertions and forced eviction. Holding a Node reference can also prevent the test from evicting an object. Repeat the checks with the positive control above.
+On `lane/M5.9-all`, `cb144fb5` moved the affected fixture calls into test-only Worker code. The same upload checks warned in both runs through the old Node proxy and neither run through the new path. Direct calls and explicit disposal passed the controls above. The lifetime check exercises eviction and refuses inherited methods. The deployed Worker does not expose a fixture dispatcher.
+
+The SQLite `NOSENTRY` warnings had a separate cause. Manual and automatic alarms could compete, and two webhook directory tests left scans pending when unrelated checks reopened their storage. `482d6d88` separated those stores without separating the two sides of an intentional restart. The old setup failed both new checks for inherited work. Six runs of all 16 webhook alarm groups passed without either warning. All 340 groups in `scripts/check-worker.sh` then passed at `7c845fbc` without either warning. No diagnostics were filtered. This does not claim that every Miniflare proxy consumer is fixed.
