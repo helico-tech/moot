@@ -13,7 +13,7 @@ use moot_server::{
     questions::{self, By, Question, Seen, State},
     row::Row,
     secrets, session,
-    store::{self, Out, Transaction, lifecycle},
+    store::{self, Out, Transaction, access_expiry::Ended, lifecycle},
     tokens,
 };
 use serde_json::Value;
@@ -22,6 +22,7 @@ use serde_json::Value;
 /// ends approvals but does not revoke the token's ordinary access.
 pub(super) enum Revoked<'a> {
     Session(i64),
+    Expired(&'a Ended),
     AccountToken { account: i64, id: i64 },
     Management { account: i64, admin: bool },
     Passkey { me: &'a SignedIn, id: i64 },
@@ -34,6 +35,7 @@ impl Revoked<'_> {
     fn confirmed(&self, tx: &Transaction) -> store::Result<bool> {
         Ok(match *self {
             Self::Session(id) => !store::session_exists(tx, id)?,
+            Self::Expired(batch) => batch.confirmed(tx)?,
             Self::AccountToken { account, id } => !store::account_token_exists(tx, account, id)?,
             Self::Management { account, admin } => store::account(tx, account)?.server_admin == admin,
             Self::Passkey { me, id } => !store::passkeys(tx, me, None)?.iter().any(|key| key.id == id),
@@ -45,6 +47,7 @@ impl Revoked<'_> {
     fn session(&self, id: i64, belongs: impl FnOnce(&SignedIn) -> bool) -> bool {
         match *self {
             Self::Session(ended) => id == ended,
+            Self::Expired(batch) => batch.sessions.contains(&id),
             Self::Passkey { me, .. } | Self::Provider(me) => belongs(me) && Some(id) != me.session_id(),
             _ => false,
         }
@@ -69,6 +72,7 @@ impl Revoked<'_> {
             By::Session(id) => ended(id),
             By::AccountToken { account, id, .. } => match *self {
                 Self::AccountToken { account: owner, id: token } => account == owner && id == token,
+                Self::Expired(batch) => batch.tokens.contains(&(account, id)),
                 Self::Management { account: owner, .. } => account == owner,
                 Self::Passkey { me, .. } | Self::Provider(me) => account == me.id,
                 Self::Session(_) | Self::Closed(_) => false,
@@ -98,30 +102,37 @@ impl Server {
             |_| {},
         );
         for one in change.into_iter().chain(trimmed.into_iter().map(Revoked::Session)) {
-            let committed = match &result {
-                Ok(_) => Some(true),
-                Err(store::Error::Storage) => self.db.read(|tx| one.confirmed(tx)).ok(),
-                Err(_) => Some(false),
-            };
-            // An uncertain disconnect must still block a pending reconnection. Only
-            // a confirmed change can retire unrelated sessions and their approvals.
-            if let Revoked::Provider(me) = one
-                && committed != Some(false)
-            {
-                self.access.attempts.disconnected(me.id);
-            }
-            if committed == Some(true) {
-                self.retire(one);
-            }
+            self.retire_after(&result, one);
         }
         result
     }
 
-    /// Call synchronously after commit, before leaving this Server turn.
-    pub(super) fn retire(&self, revoked: Revoked<'_>) {
-        let links = self.access.questions.retire(Clock.now(), |one| revoked.question(one));
-        if !links.is_empty() || matches!(revoked, Revoked::Session(_) | Revoked::Passkey { .. } | Revoked::Provider(_))
+    /// Confirm synchronously before leaving this Server turn. A full expiry batch
+    /// needs just one readback on receipt loss and one retirement per collection.
+    pub(super) fn retire_after<T>(&self, result: &store::Result<T>, revoked: Revoked<'_>) {
+        let committed = match result {
+            Ok(_) => Some(true),
+            Err(store::Error::Storage) => self.db.read(|tx| revoked.confirmed(tx)).ok(),
+            Err(_) => Some(false),
+        };
+        // An uncertain disconnect must still block a pending reconnection. Only
+        // a confirmed change can retire unrelated sessions and their approvals.
+        if let Revoked::Provider(me) = revoked
+            && committed != Some(false)
         {
+            self.access.attempts.disconnected(me.id);
+        }
+        if committed != Some(true) {
+            return;
+        }
+        let sessions = match revoked {
+            Revoked::Expired(batch) if batch.sessions.is_empty() && batch.tokens.is_empty() => return,
+            Revoked::Expired(batch) => !batch.sessions.is_empty(),
+            Revoked::Session(_) | Revoked::Passkey { .. } | Revoked::Provider(_) => true,
+            _ => false,
+        };
+        let links = self.access.questions.retire(Clock.now(), |one| revoked.question(one));
+        if sessions || !links.is_empty() {
             self.access.attempts.retire(&links, |whose, id| revoked.session(id, |me| whose == Whose::Account(me.id)));
         }
     }

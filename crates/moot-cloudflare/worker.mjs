@@ -184,15 +184,11 @@ export class Server extends DurableObject {
 
   // A refusal may still commit an address charge. If the final lookup or alarm write
   // fails, leave the durable retry in place rather than losing a committed reply.
-  async #finish(wake, directory, result) {
-    const reply = await this.#remember(result);
-    if (wake) {
-      try {
-        await this.#schedule(wake, this.db.next_wake(directory || this.#cold));
-        this.#cold = false;
-      } catch { /* prearmed */ }
-    }
-    return reply;
+  async #plan(wake, directory) {
+    try {
+      await this.#schedule(wake, this.db.next_wake(directory || this.#cold));
+      this.#cold = false;
+    } catch { /* prearmed */ }
   }
 
   #check(message) {
@@ -208,15 +204,21 @@ export class Server extends DurableObject {
     if (op !== '/oidc/start' && op !== '/oidc/callback') throw Error('Wrong route');
     // Take the state once, then let other calls run during discovery and code exchange.
     const redirect = await this.#remember(this.db.provider_redirect(message, this.send));
-    if (redirect === null) return null;
+    if (redirect === null && !this.#cold) return null;
     return turn(this.ctx, async () => {
+      if (redirect === null) {
+        // A disabled provider can still be the first visit after a schema upgrade.
+        if (this.#cold) await this.#plan(await this.arm(), true);
+        return null;
+      }
       const joining = redirect.joining();
       let wake;
       if (this.#cold || op === '/oidc/callback') {
         try { wake = await this.arm(); } catch { return JSON.stringify([redirect.failed(), null]); }
       }
       const unreachable = op === '/oidc/start' ? redirect.unreachable() : null;
-      const reply = await this.#finish(wake, joining, redirect.finish());
+      const reply = await this.#remember(redirect.finish());
+      if (wake) await this.#plan(wake, joining);
       const [to] = JSON.parse(reply);
       if (op === '/oidc/start' && !https(new URL(to, this.env[address]))) {
         return JSON.stringify([unreachable, null]);
@@ -228,10 +230,13 @@ export class Server extends DurableObject {
   request(message) {
     return turn(this.ctx, async () => {
       const request = this.#check(message);
-      // Arm before the first write. A refresh only extends an existing deadline.
       const directory = this.db.needs_repair_alarm(request.op);
-      const wake = this.#cold || directory || this.db.needs_access_alarm(request.op) ? await this.arm() : null;
-      const reply = await this.#finish(wake, directory, this.db.request(message, this.send));
+      let wake = this.#cold || directory || this.db.needs_access_alarm(request.op) ? await this.arm() : null;
+      // A token's first use can precede its creation on a reversed clock. Later touches only extend it.
+      const reply = await this.#remember(this.db.request(message, this.send, async () => {
+        wake ??= await this.arm();
+      }));
+      if (wake) await this.#plan(wake, directory);
       // A receipt for configuration committed by this object, not the version serving ingress.
       if (request.op !== 'server.info') return reply;
       const fields = JSON.parse(reply);

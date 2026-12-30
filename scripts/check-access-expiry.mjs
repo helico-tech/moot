@@ -20,9 +20,14 @@ export async function accessExpiry(config, dir, migrations) {
     .map(file => readFileSync(join(migrations, folder, file), 'utf8')));
   const address = [...createHash('sha256').update('192.0.2.9').digest()];
   const full = at + 120_000;
-  await run('upgrade', async server => {
+  await run('disabled', async (server, mf) => {
+    assert.equal((await mf.dispatchFetch(`${config.env.MOOT_URL.value}/oidc/start`)).status, 404);
+    assert.equal(await server.wakeAt(), null);
+  });
+  await run('upgrade', async (server, mf) => {
+    // No provider and no other visit: the cold redirect still discovers pre-upgrade rows.
+    assert.equal((await mf.dispatchFetch(`${config.env.MOOT_URL.value}/oidc/callback`)).status, 404);
     assert.deepEqual(await server.debt(), [[full, null]]);
-    await server.accessTurn(at, 'server.info');
     assert.equal(await server.wakeAt(), full);
     assert.deepEqual(await server.accessTurn(at, 'auth.use_link'), [429, 1]);
     assert.deepEqual(await server.accessTurn(at + 750, 'auth.use_link'), [429, 1]);
@@ -39,6 +44,29 @@ export async function accessExpiry(config, dir, migrations) {
     await server.accessTurn(back + 119_250, 'alarm');
     assert.equal(await server.wakeAt(), back + 120_250);
     await server.accessTurn(back + 120_250, 'alarm');
+    assert.equal(await server.wakeAt(), null);
+  });
+
+  await run('first-use', async server => {
+    await server.seed();
+    const [[created]] = await server.tokenTimes();
+    const first = created - 10_000, idle = 90 * 86_400_000;
+    await server.accessTurn(created, 'server.info');
+    assert.equal(await server.wakeAt(), created + idle);
+    const use = time => server.accessTurn(time, 'account.list_tokens');
+    await server.faultAt('before arm');
+    assert.deepEqual(await use(first), [200, null]); // Never lose a committed reply to a failed refresh.
+    assert.deepEqual(await server.tokenTimes(), [[created, null]]);
+    await server.faultAt(null);
+    assert.deepEqual(await use(first), [200, null]);
+    assert.deepEqual(await server.tokenTimes(), [[created, first]]);
+    assert.equal(await server.wakeAt(), first + idle);
+    assert.deepEqual(await use(first + idle), [401, null]);
+    assert.deepEqual(await server.tokenTimes(), [[created, first]]);
+    await server.accessTurn(first + idle, 'alarm');
+    assert.deepEqual(await server.tokenTimes(), []);
+    assert.equal(await server.wakeAt(), created + idle);
+    await server.accessTurn(created + idle, 'alarm');
     assert.equal(await server.wakeAt(), null);
   });
 
@@ -139,6 +167,25 @@ export async function accessExpiry(config, dir, migrations) {
     await call(mf, browser, 'allow.show', { secret: pending.secret }, 410);
     const reply = await call(mf, program, 'account.create_token', { name: 'Answered', question: done.question }, 403);
     assert.equal(reply.error.code, 'forbidden');
+  });
+  await run('mixed', async (server, mf) => {
+    await server.seed();
+    const ben = { cookie: '__Host-moot_session=not-a-real-session-ben' };
+    const other = await call(mf, ben, 'passkey.create', {}, 403);
+    for (const who of [browser, program]) {
+      const pending = await call(mf, who, 'passkey.create', {}, 403);
+      assert.equal(pending.error.code, 'needs_person');
+    }
+    await call(mf, browser, 'passkey.start', {}, 200);
+    const end = Date.now() + 10_000;
+    await server.ageAccess(end, false);
+    await server.ageAccess(end, true);
+    await server.fillExpiryBatch(end);
+    await server.accessTurn(end, 'alarm', 'after'); // One lost receipt for 64 sessions and 64 tokens.
+    assert.deepEqual((await server.accessCounts()).slice(1, 3), [2, 5]);
+    assert.equal(await server.memoryUntil(), other.error.expires_at);
+    await call(mf, ben, 'auth.logout', {}, 200);
+    assert.equal(await server.memoryUntil(), 0);
   });
   await run('repair', async (server, mf) => {
     await server.seed();

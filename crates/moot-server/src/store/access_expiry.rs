@@ -1,23 +1,24 @@
 //! Server only. No dashboard key, challenge or approval belongs in these batches.
 use super::{QueryResult, Result, Transaction, access_keys, accounts::SESSION, tokens::UNUSED};
 use moot_api::Time;
+use std::collections::HashSet;
 
 const BATCH: i64 = 64;
 
 /// For retiring pending steps in this isolate, never for transport or durable storage.
 pub struct Ended {
-    pub sessions: Vec<i64>,
-    pub tokens: Vec<(i64, i64)>,
+    pub sessions: HashSet<i64>,
+    pub tokens: HashSet<(i64, i64)>,
 }
 
 impl Ended {
     /// A lost receipt follows one atomic transaction. Before yielding, one missing row
     /// from RETURNING proves the whole deletion committed. Expiry alone proves nothing.
     pub fn confirmed(&self, tx: &Transaction) -> Result<bool> {
-        if let Some(&id) = self.sessions.first() {
+        if let Some(&id) = self.sessions.iter().next() {
             return Ok(!super::session_exists(tx, id)?);
         }
-        if let Some(&(account, id)) = self.tokens.first() {
+        if let Some(&(account, id)) = self.tokens.iter().next() {
             return Ok(!super::account_token_exists(tx, account, id)?);
         }
         Ok(false)

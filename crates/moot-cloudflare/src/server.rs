@@ -215,17 +215,8 @@ impl Server {
             },
             |_| {},
         );
-        if let Some(batch) = ended
-            && (result.is_ok()
-                || matches!(result, Err(store::Error::Storage))
-                    && matches!(self.db.read(|tx| batch.confirmed(tx)), Ok(true)))
-        {
-            for id in batch.sessions {
-                self.retire(Revoked::Session(id));
-            }
-            for (account, id) in batch.tokens {
-                self.retire(Revoked::AccountToken { account, id });
-            }
+        if let Some(batch) = ended {
+            self.retire_after(&result, Revoked::Expired(&batch));
         }
         result
     }
@@ -409,12 +400,12 @@ impl Server {
         committed
     }
 
-    async fn request(&self, request: Request) -> Result<Value> {
+    async fn request(&self, request: Request, first_use: Function) -> Result<Value> {
         let (site, workspace) = (request.site.clone(), request.workspace.clone());
-        self.admit(request).await.map_err(|e| identity::way_in(e, Some(site), workspace.as_deref()))
+        self.admit(request, first_use).await.map_err(|e| identity::way_in(e, Some(site), workspace.as_deref()))
     }
 
-    async fn admit(&self, mut request: Request) -> Result<Value> {
+    async fn admit(&self, mut request: Request, first_use: Function) -> Result<Value> {
         let op = row::find(&request.op).ok_or_else(|| row::no_operation(&request.op))?;
         if (op.scope == Scope::Workspace) != request.workspace.is_some() {
             return Err(row::elsewhere(&op));
@@ -506,6 +497,16 @@ impl Server {
         } else {
             self.handle(&asks, op, fields?, &request).await
         };
+        // Prearm before recording a first use, which can move expiry earlier. Touch is
+        // best effort: a failure here must not lose the reply to a committed operation.
+        if asks.account.as_ref().is_some_and(|me| me.token().is_some() && me.used_at.is_none()) {
+            let Ok(armed) = first_use.call0(&JsValue::UNDEFINED).and_then(JsCast::dyn_into::<Promise>) else {
+                return answer;
+            };
+            if JsFuture::from(armed).await.is_err() {
+                return answer;
+            }
+        }
         self.touch(&asks, &request);
         answer
     }
@@ -643,14 +644,16 @@ impl Server {
 
 #[wasm_bindgen]
 impl Database {
-    pub fn request(&self, message: &str, binding: Function) -> Promise {
+    pub fn request(&self, message: &str, binding: Function, first_use: Function) -> Promise {
         let server = Server::new(self, binding);
         let request = serde_json::from_str::<Request>(message);
         future_to_promise(async move {
             match (server, request) {
-                (Some(server), Ok(request)) if server.db.kind() == Kind::Server => {
-                    response(server.request(request).await, server.cookie.into_inner(), server.tie.into_inner())
-                }
+                (Some(server), Ok(request)) if server.db.kind() == Kind::Server => response(
+                    server.request(request, first_use).await,
+                    server.cookie.into_inner(),
+                    server.tie.into_inner(),
+                ),
                 _ => response(Err(unavailable()), None, None),
             }
         })

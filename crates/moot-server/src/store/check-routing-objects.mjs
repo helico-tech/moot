@@ -261,9 +261,22 @@ export class CheckServer extends Server {
       const site = this.env.MOOT_URL;
       const message = { site, origin: site, op: action, address: '192.0.2.9',
         content_type: 'application/json', body: action === 'auth.use_link' ? '{"token":"wrong"}' : '{}' };
+      if (action === 'account.list_tokens') message.authorization = 'Bearer moot_server_not-a-real-token';
       const [status, reply] = JSON.parse(await this.request(JSON.stringify(message)));
       return [status, reply.error?.retry_after ?? null];
     } finally { Date.now = now; }
+  }
+  tokenTimes() {
+    return this.ctx.storage.sql.exec('SELECT created_at, last_used_at FROM tokens WHERE id = 1').raw().toArray();
+  }
+  fillExpiryBatch(at) {
+    const sql = this.ctx.storage.sql;
+    const old = at - 90 * day;
+    for (let id = 1; id <= 63; id++) {
+      const key = new Uint8Array(32).fill(id).buffer;
+      sql.exec('INSERT INTO sessions (account_id, hash, created_at, verified_at, last_used_at) VALUES (13, ?, 0, 0, ?)', key, old);
+      sql.exec("INSERT INTO tokens (account_id, hash, name, may, created_at) VALUES (13, ?, 'Test', 'read', ?)", key, old);
+    }
   }
   expiryRows(at) {
     const sql = this.ctx.storage.sql;
