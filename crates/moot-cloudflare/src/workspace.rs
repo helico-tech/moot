@@ -1,7 +1,6 @@
 //! Private messages from Server. A browser never gets to supply a principal, object id or command.
 use js_sys::futures as wasm_bindgen_futures;
 mod allow;
-#[cfg(feature = "worker-checks")]
 pub use allow::Delivery;
 pub use allow::{
     Authority, Grant, Mutation, MutationOutcome, PreparedApproval, Preview, Reviewed, RoleReceipt, RoleTarget,
@@ -10,7 +9,6 @@ pub use allow::{
 mod calls;
 mod confirm;
 mod directory;
-#[cfg(feature = "worker-checks")]
 mod incoming;
 pub use confirm::Checked;
 pub use directory::{Change, Pending};
@@ -176,19 +174,17 @@ pub enum Command {
         fields: Result<Value, ApiError>,
         commit: Option<crate::push::Refresh>,
     },
-    #[cfg(feature = "worker-checks")]
     Incoming {
         run: Option<i64>,
         hash: [u8; 32],
         body: Result<String, ApiError>,
     },
-    #[cfg(feature = "worker-checks")]
     Post {
         run: Option<i64>,
         hash: [u8; 32],
         id: i64,
         body: String,
-        looking: Option<Vec<i64>>,
+        notification: crate::server::incoming::Notification,
     },
     McpBearer {
         hash: [u8; 32],
@@ -558,7 +554,6 @@ impl Database {
                         store::user_of_account(tx, &uid)?;
                         Ok(no_membership()?)
                     }
-                    #[cfg(feature = "worker-checks")]
                     Command::Incoming { hash, .. } => {
                         store::webhook_behind(tx, &hash)?;
                         Ok(json(crate::server::incoming::Admission::Missing)?)
@@ -591,13 +586,17 @@ impl Database {
         let calls = calls::Calls { kv: &turn.counts, key: &key };
         let counts = &turn.arrivals;
         let webhook_now = turn.webhook_now;
-        #[cfg(feature = "worker-checks")]
-        let incoming = |run| incoming::Incoming { db: self, key: &key, counts, now: webhook_now, run };
+        let incoming = |_run| incoming::Incoming {
+            db: self,
+            key: &key,
+            counts,
+            now: webhook_now,
+            #[cfg(feature = "worker-checks")]
+            run: _run,
+        };
         match command {
-            #[cfg(feature = "worker-checks")]
             Command::Incoming { hash, body, run } => incoming(run).admit(hash, body, turn).await,
-            #[cfg(feature = "worker-checks")]
-            Command::Post { hash, id, body, looking, run } => incoming(run).post(hash, id, body, looking),
+            Command::Post { hash, id, body, notification, run } => incoming(run).post(hash, id, body, notification),
             #[cfg(feature = "worker-checks")]
             Command::Refresh { principal, site, fields, commit } => {
                 let row = row::find("push.keep").ok_or_else(unavailable)?;

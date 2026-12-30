@@ -60,6 +60,11 @@ impl Request {
         }
     }
 
+    pub fn incoming(&mut self) {
+        self.op = "/{workspace}/hooks/{token}";
+        self.via = "hook";
+    }
+
     pub fn mcp(&mut self, workspace: bool) {
         self.op = if workspace { "/{workspace}/mcp" } else { "/mcp" };
         self.via = via(AskedHow::Mcp);

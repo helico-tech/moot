@@ -8,7 +8,7 @@ import {
 } from './r2.mjs';
 import { empty as isEmpty, open } from './storage.mjs';
 import { Streams } from './streams.mjs';
-import { mcp_broken_body, mcp_origin, mcp_unavailable } from './moot_cloudflare.js';
+import { incoming_hash, mcp_broken_body, mcp_origin, transport_unavailable } from './moot_cloudflare.js';
 import { RequestLog, ServerSettings, worker_settings, wrong_method, download_refusal, initSync, missing_download, nothing_here, page_policy, upload_refusal } from './moot_cloudflare.js';
 import wasm from './moot_cloudflare_bg.wasm';
 initSync({ module: wasm });
@@ -126,10 +126,9 @@ export function settings(env) {
   return { site, max_upload };
 }
 
-async function route(request, env, log, url, match, number, cli) {
+async function route(request, env, log, match, number, cli) {
   const site = log.site;
-  if (!site) throw Error('Invalid Worker settings');
-  if (url.protocol !== 'https:' || url.origin !== site || !match) return [404];
+  if (!match) return [404];
   if (request.method !== 'POST') {
     const refusal = wrong_method(match[2], !!match[1]);
     return refusal ? unpack(refusal) : [404];
@@ -160,6 +159,18 @@ function withBytes(request, log, work) {
   });
 }
 
+// Axum leaves malformed percent escapes literal, but rejects invalid UTF-8. Route by the
+// original workspace spelling. Only the digest of the decoded token crosses the binding.
+const capturePart = part => decodeURIComponent(part.replace(/%(?![0-9a-f]{2})/gi, '%25'));
+function incomingRequest(request, env, log, [, workspace, token]) {
+  let decoded;
+  try { capturePart(workspace); decoded = capturePart(token); } catch { /* Not a credential. */ }
+  const hash = decoded === undefined ? null : Array.from(incoming_hash(decoded));
+  const head = JSON.stringify({ site: log.site, workspace, hash, address: request.headers.get('cf-connecting-ip') });
+  return withBytes(request, log, bytes => withUploadBuffers(2 * head.length + (bytes?.buffer.byteLength ?? 0),
+    () => env.SERVER.getByName('server').incoming(head, bytes))).then(unpack);
+}
+
 async function mcpRequest(request, env, log, workspace, number) {
   const get = name => request.headers.get(name);
   const address = get('cf-connecting-ip');
@@ -176,7 +187,7 @@ async function mcpRequest(request, env, log, workspace, number) {
   });
 }
 
-function mcpResponse(log, number, result) {
+function transportResponse(log, number, result) {
   const { status, kind, body, op } = JSON.parse(result);
   if (op) log.tool(op);
   const headers = new Headers({ ...pageHeaders, 'cache-control': 'no-store', 'x-request-id': number });
@@ -265,9 +276,10 @@ export default {
       return transfer(request, env, ctx, url, match).catch(() => failure(503, 'unavailable', didNotWork));
     }
     const mcp = /^\/(?:([a-zA-Z][^/]*)\/)?mcp$/.exec(url.pathname);
-    const response = respond(request, env, url, match, ctx, mcp);
+    const hook = request.method === 'POST' && /^\/([^/]+)\/hooks\/([^/]+)$/.exec(url.pathname);
+    const response = respond(request, env, url, match, ctx, mcp, hook);
     // Keep this one bounded read and its admission alive across a client disconnect. Never redispatch.
-    if (mcp || (match && request.method === 'POST')) ctx?.waitUntil(response);
+    if (mcp || hook || (match && request.method === 'POST')) ctx?.waitUntil(response);
     return response;
   },
 };
@@ -281,7 +293,7 @@ function interrupted(creating) {
   return didNotWork;
 }
 
-async function respond(request, env, url, match, ctx, mcp) {
+async function respond(request, env, url, match, ctx, mcp, hook) {
   let log, number, response, error, temporary, context;
   try {
     const bearer = /^bearer(?: |$)/i.test(request.headers.get('authorization') ?? '');
@@ -289,22 +301,31 @@ async function respond(request, env, url, match, ctx, mcp) {
     log = new RequestLog(env, match?.[2], !!match?.[1], request.method === 'POST', bearer, cli);
     number = log.number;
     if (mcp) log.mcp(!!mcp[1]);
+    if (hook) log.incoming();
     if (!log.site) throw Error('Invalid Worker settings');
-    if (mcp && number && url.protocol === 'https:' && url.origin === log.site && !['api', 'files'].includes(mcp[1])) {
+    if (!number) {
+      error = { code: 'internal', message: didNotWork };
+      response = answer(null, 500, { error });
+    } else if (url.protocol !== 'https:' || url.origin !== log.site || ['api', 'files'].includes((mcp || hook)?.[1])) {
+      response = answer(number, 404);
+    } else if (mcp) {
       const result = await mcpRequest(request, env, log, mcp[1], number);
-      response = mcpResponse(log, number, result);
+      response = transportResponse(log, number, result);
     } else {
-      const [status, body, session, deployment, tie, extra, trusted] = number ? await route(request, env, log, url, match, number, cli)
-        : [500, { error: { code: 'internal', message: didNotWork } }];
-      response = answer(number, status, body, session, deployment, tie);
+      const [status, body, session, deployment, tie, extra, trusted] = hook
+        ? await incomingRequest(request, env, log, hook) : await route(request, env, log, match, number, cli);
+      response = hook && status === 200
+        ? new Response('ok', { headers: { 'content-type': 'text/plain', 'cache-control': 'no-store', 'x-request-id': number } })
+        : answer(number, status, body, session, deployment, tie);
       temporary = extra;
       context = trusted;
       if (status >= 400) error = body?.error;
     }
   } catch {
     error = { code: 'unavailable', message: interrupted(match?.[1] && match[2]) };
-    response = mcp && number ? mcpResponse(log, number, mcp_unavailable(number)) : answer(number, 503, { error });
+    response = (mcp || hook) && number ? transportResponse(log, number, transport_unavailable(number)) : answer(number, 503, { error });
   }
+  if (hook) for (const [name, value] of Object.entries(pageHeaders)) response.headers.set(name, value);
   // A private Server reply may raise this request's levels. Never forward it to the browser.
   try { if (temporary) log?.temporary?.(...temporary); } catch { /* Keep the configured levels. */ }
   try {
@@ -780,6 +801,18 @@ export class Server extends DurableObject {
       } finally { this.memory.holdUntil(this.db.memory_until()); }
     }
   };
+
+  incoming(head, bytes) {
+    const { workspace, hash, address } = this.#check(head);
+    return turn(this.ctx, async () => {
+      await this.armCleanup();
+      const send = this.sequence();
+      if (this.departure) await this.recoverDeparture(send);
+      const message = JSON.stringify({ workspace, hash, address, now: this.pushNow(), run: this.deliveryRun?.() });
+      try { return await this.db.incoming(message, bytes, send, this.pushes.enabled ? this.beforeSend : undefined); }
+      finally { await this.streams.flush(); }
+    });
+  }
 
   mcpSite(site, address, number) {
     this.#checkSite(site);
@@ -1327,7 +1360,7 @@ export class Workspace extends DurableObject {
       const verified = key.id !== 0 && (command.Call || command.Join) && this.db.event_guard(message);
       const changing = key.id !== 0 && (creating || command.Advance || command.Reconcile || command.Create || command.UndoToken || command.Commit ||
         directory || command.Stage || command.Discarded || command.Call?.staged || command.Send ||
-        command.Push?.Message || command.Post?.looking || (verified && !unsubscribe));
+        command.Push?.Message || (command.Post && command.Post.notification !== 'Failed') || (verified && !unsubscribe));
       // An ordered unsubscribe must not await after the fence. Other initial calls
       // prearm after identifying the caller in Rust, without a second charge.
       const writing = changing || command.Directory || (verified && unsubscribe);
@@ -1336,7 +1369,7 @@ export class Workspace extends DurableObject {
         catch (error) {
           if (!command.Post) throw error;
           // Record the failed prearm without permitting the post to commit.
-          command.Post.looking = null;
+          command.Post.notification = 'Failed';
           message = JSON.stringify([key, command]);
         }
       }

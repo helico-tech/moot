@@ -8,7 +8,7 @@ import { seed } from './check-push-queue.mjs';
 const site = 'https://moot.example';
 const key = 'not-a-real-incoming-secret', second = 'not-a-real-second-secret';
 const wrong = 'not-a-real-wrong-secret';
-const path = (workspace, token) => `${site}/_incoming/${workspace}/hooks/${token}`;
+const path = (workspace, token) => `${site}/${workspace}/hooks/${token}`;
 const limit = 256 * 1024;
 const large = 'x'.repeat(limit + 1);
 const spoof = { authorization: 'Bearer moot_not-a-real-token', cookie: '__Host-moot_session=not-a-real-session-ana',
@@ -230,7 +230,7 @@ export async function incoming(run) {
     await seed(boats);
     await boats.seedIncoming(now);
     assert.deepEqual(await boats.runHooks(now, 204), []);
-    for (const [url, method] of [[`${site}/boats/hooks/${key}`, 'POST'], [path('boats', key), 'GET'],
+    for (const [url, method] of [[`${site}/_incoming/boats/hooks/${key}`, 'POST'], [path('boats', key), 'GET'],
       [path('boats', key).replace('moot.example', 'other.example'), 'POST']]) {
       assert.equal((await mf.dispatchFetch(url, { method })).status, 404);
     }

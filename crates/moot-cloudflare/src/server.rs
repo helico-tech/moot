@@ -1,5 +1,4 @@
 //! The directory owns admission and the cross-object turn. Each await is outside a transaction.
-#[cfg(feature = "worker-checks")]
 pub(crate) mod incoming;
 mod mcp;
 #[cfg(feature = "worker-checks")]

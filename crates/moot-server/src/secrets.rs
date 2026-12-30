@@ -11,12 +11,6 @@ fn random<const N: usize>() -> Result<[u8; N], ApiError> {
     Ok(bytes)
 }
 
-/// Local Worker admission checks, until the entry point owns a RequestLog.
-#[cfg(all(target_arch = "wasm32", feature = "worker-checks"))]
-pub fn request_number() -> Result<moot_api::Number, ApiError> {
-    Ok(moot_api::Number::of(u64::from_le_bytes(random()?)))
-}
-
 /// 32 random bytes in 43 characters: what a cookie, a token or a link holds.
 pub fn secret() -> Result<String, ApiError> {
     Ok(URL_SAFE_NO_PAD.encode(random::<32>()?))

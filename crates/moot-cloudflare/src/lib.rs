@@ -101,6 +101,10 @@ impl RequestLog {
         }
     }
 
+    pub fn incoming(&mut self) {
+        self.request.incoming();
+    }
+
     pub fn mcp(&mut self, workspace: bool) {
         self.request.mcp(workspace);
     }

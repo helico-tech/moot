@@ -450,7 +450,7 @@ export async function providerBrowser(config, resourcePersistencePath) {
     const posted = await incoming.poll();
     assert.ok(posted.post_url.startsWith(site + '/team/hooks/') && posted.secret === null);
     await server.enablePush(null, true); // Only the local synthetic receiver, with real presence.
-    const response = await mf.dispatchFetch(posted.post_url.replace(site, site + '/_incoming'), {
+    const response = await mf.dispatchFetch(posted.post_url, {
       method: 'POST', body: JSON.stringify({ text: 'Synthetic delivery' }) });
     assert.equal(response.status, 200);
     const sent = await question('webhook_create', outgoing);

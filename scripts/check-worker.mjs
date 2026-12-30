@@ -70,7 +70,7 @@ const worker = `
   export { CheckServer, CheckWorkspace } from './check-routing-objects.mjs';
   import { provider } from './check-provider.mjs';
   import { withUploadBuffers } from './r2.mjs';
-  import { incoming_begin, incoming_unavailable, mcp_origin, mcp_broken_body, mcp_file_case, mcp_tools, mcp_unavailable, mcp_wire, openapi, scope } from './moot_cloudflare.js';
+  import { mcp_origin, mcp_file_case, mcp_tools, mcp_wire, openapi, scope } from './moot_cloudflare.js';
   import worker, { settings } from './worker.mjs';
   import { checkLog, capture as captureLog } from './check-log.mjs';
   import { check_assets } from './moot_cloudflare.js';
@@ -169,43 +169,9 @@ const worker = `
       reader.releaseLock();
     }
   }
-  // Axum leaves malformed percent escapes literal, but rejects invalid UTF-8.
-  const capturePart = part => decodeURIComponent(part.replace(/%(?![0-9a-f]{2})/gi, '%25'));
-  async function post(request, env, hook) {
-    let token;
-    try {
-      capturePart(hook[1]); // Validate both captures. Route by the original spelling below.
-      token = capturePart(hook[2]);
-    } catch { token = undefined; }
-    const [number, hash] = JSON.parse(incoming_begin(token));
-    const headers = new Headers({ 'cache-control': 'no-store', 'x-request-id': number });
-    const bytes = await bounded(request).catch(() => undefined);
-    let status, result;
-    try {
-      const reply = await env.SERVER.getByName('server').incoming(hook[1], hash, bytes);
-      [status, result] = JSON.parse(reply);
-    } catch { [status, result] = JSON.parse(incoming_unavailable()); }
-    if (status === 200) {
-      headers.set('content-type', 'text/plain');
-      return new Response('ok', { headers });
-    }
-    result = JSON.parse(result);
-    result.error.request = number;
-    if (result.error.retry_after) headers.set('retry-after', String(result.error.retry_after));
-    return Response.json(result, { status, headers });
-  }
   const entry = {
-    fetch(request, env, ctx) {
-      const url = new URL(request.url);
-      const hook = /^[/]_incoming[/]([^/]+)[/]hooks[/]([^/]+)$/.exec(url.pathname);
-      if (!hook) return this.other(request, env, url.pathname, ctx);
-      if (url.origin !== env.MOOT_URL || request.method !== 'POST') return new Response(null, { status: 404 });
-      // One bounded read and admission, even when the client goes away before the reply.
-      const response = post(request, env, hook);
-      ctx.waitUntil(response);
-      return response;
-    },
-    async other(request, env, path, ctx) {
+    async fetch(request, env, ctx) {
+      const path = new URL(request.url).pathname;
       if (path === '/_wire/server' || path === '/_wire/workspace') {
         const names = ['accept', 'content-type', 'mcp-method', 'mcp-name', 'mcp-protocol-version', 'mcp-session-id'];
         const headers = Object.fromEntries(names.map(name => [name, request.headers.get(name)]));
@@ -364,7 +330,7 @@ const worker = `
     const server = { getByName: name => ({
       incoming(...args) {
         dispatches++;
-        sent = args[2]?.byteLength ?? null;
+        sent = args[1]?.byteLength ?? null;
         return env.SERVER.getByName(name).incoming(...args);
       },
       mcpSite(...args) { return env.SERVER.getByName(name).mcpSite(...args); },
@@ -380,7 +346,7 @@ const worker = `
         deadlines.push(ms);
         return timer(fn, ms === 30_000 ? 10 : ms, ...args);
       };
-      pending = entry.fetch(input, { ...env, SERVER: server }, { waitUntil(task) { tasks.push(task); } });
+      pending = worker.fetch(input, { ...env, SERVER: server }, { waitUntil(task) { tasks.push(task); } });
     } finally { globalThis.setTimeout = timer; }
     let guard;
     try {
@@ -396,7 +362,7 @@ const worker = `
   export default {
     fetch(request, env, ctx) {
       const mode = request.headers.get('x-check-stream');
-      return mode && request.method === 'POST' && /^[/](_incoming[/]|(?:[^/]+[/])?mcp$)/.test(new URL(request.url).pathname)
+      return mode && request.method === 'POST' && /^[/]([^/]+[/]hooks[/]|(?:[^/]+[/])?mcp$)/.test(new URL(request.url).pathname)
         ? capture(request, env, mode) : entry.fetch(request, env, ctx);
     }
   };

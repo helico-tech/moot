@@ -95,6 +95,11 @@ export class CheckServer extends Server {
     }
     super(ctx, env, provider?.fetch);
     this.provider = provider;
+    const before = this.beforeSend;
+    this.beforeSend = async address => {
+      if (this.fault === 'push alarm') throw Error('private push failure');
+      return before(address);
+    };
     const storage = ctx.storage;
     const transaction = storage.transactionSync.bind(storage);
     storage.transactionSync = work => {
@@ -1161,19 +1166,9 @@ export class CheckServer extends Server {
   // The trusted network group and clock are fixture inputs, never HTTP headers.
   peer = '2001:db8::1';
   setPeer(address) { this.peer = address; }
-  incoming(workspace, hash, bytes) {
+  incoming(head, bytes) {
     if (this.fault === 'Server RPC') throw Error('private Server failure');
-    return turn(this.ctx, async () => {
-      await this.armCleanup();
-      const head = JSON.stringify({ workspace, hash, address: this.peer, now: this.pushNow(), run: this.deliveryRun() });
-      const before = async address => {
-        if (this.fault === 'push alarm') throw Error('private push failure');
-        const { key, looking } = await this.pushes.before(address);
-        return JSON.stringify([key, looking]);
-      };
-      try { return await this.db.incoming(head, bytes, this.sequence(), before); }
-      finally { await this.streams.flush(); }
-    });
+    return super.incoming(JSON.stringify({ ...JSON.parse(head), address: this.peer }), bytes);
   }
   addresses() {
     return JSON.stringify(this.ctx.storage.sql.exec('SELECT kind, hex(address) AS digest, full_at, charged_at FROM address_buckets ORDER BY address').toArray());

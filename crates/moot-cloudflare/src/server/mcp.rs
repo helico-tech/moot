@@ -40,7 +40,7 @@ pub fn mcp_broken_body(number: &str) -> std::result::Result<String, JsError> {
 
 /// The entry still owns the request number if the Server RPC never returns a reply.
 #[wasm_bindgen]
-pub fn mcp_unavailable(number: &str) -> std::result::Result<String, JsError> {
+pub fn transport_unavailable(number: &str) -> std::result::Result<String, JsError> {
     refusal(number, unavailable())
 }
 
