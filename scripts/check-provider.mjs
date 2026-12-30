@@ -1,4 +1,4 @@
-// Imported only by local workerd. No requests leave this fixture, even on a redirect.
+// Local checks only. No requests leave this fixture, even on a redirect.
 import { check_provider } from './moot_cloudflare.js';
 
 const issuer = 'https://id.example', back = 'https://moot.example/oidc/callback';
@@ -76,7 +76,7 @@ export async function provider() {
   return true;
 }
 
-// A private Fetch replacement attached only to CheckServer. No URL reaches the network.
+// A private Fetch replacement for CheckServer and the Miniflare outbound interceptor.
 export class TestProvider {
   calls = [];
   codes = new Map();
@@ -102,10 +102,16 @@ export class TestProvider {
     return new Promise(resolve => { this.resume = () => { this.resume = null; resolve(); }; });
   }
 
-  fetch = async request => {
+  fetch = request => {
+    if (request.redirect !== 'manual') throw Error('redirect mode');
+    return this.answer(request);
+  };
+
+  // Miniflare reconstructs the request after the loopback hop; redirect mode isn't a wire header.
+  async answer(request) {
     const { method, url, headers, signal } = request;
     this.calls.push(new URL(url).pathname);
-    if (request.redirect !== 'manual' || headers.has('cookie') || headers.has('origin') || headers.has('referer')
+    if (headers.has('cookie') || headers.has('origin') || headers.has('referer')
       || headers.has('cf-connecting-ip') || headers.has('user-agent')) throw Error('browser headers');
     const redirect = () => Response.redirect('https://elsewhere.example/', 302);
     if (method === 'GET' && request.body === null && !headers.has('authorization')) {
@@ -154,5 +160,5 @@ export class TestProvider {
     if (asked.test === 'ahead') claims.auth_time += 86400;
     const id_token = await sign(this.pair, claims, asked.test === 'signature');
     return Response.json({ access_token: 'nothing', token_type: 'Bearer', id_token });
-  };
+  }
 }

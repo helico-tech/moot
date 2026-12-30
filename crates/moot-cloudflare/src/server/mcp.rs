@@ -60,7 +60,7 @@ type WorkspaceToken = (Key, [u8; 32]);
 
 impl Server {
     /// A bad bearer is an HTTP refusal even for discovery, malformed JSON or a wrong method.
-    async fn mcp_access(&self, site: &str, head: &Head) -> Result<Option<WorkspaceToken>> {
+    async fn mcp_access(&self, site: &str, head: &Head, _number: Number) -> Result<Option<WorkspaceToken>> {
         let Some(token) = head.authorization.as_deref().and_then(bearer) else { return Ok(None) };
         let hash = secrets::hash(token);
         if let Some(address) = &head.workspace {
@@ -76,7 +76,12 @@ impl Server {
         if self.access.questions.waits_for(&hash, Clock.now()) {
             return Ok(None);
         }
-        self.wrong_key(AddressLimit::WrongToken, super::peer(head.address.as_deref()), Clock.now())?;
+        #[cfg(feature = "worker-checks")]
+        {
+            let route = if head.workspace.is_some() { "/{workspace}/mcp" } else { "/mcp" };
+            self.transport_keys(route, moot_api::AskedHow::Mcp, Some(_number));
+        }
+        self.charge_address(AddressLimit::WrongToken, super::peer(head.address.as_deref()), Clock.now())?;
         Err(identity::sign_in_first())
     }
 
@@ -91,7 +96,7 @@ impl Server {
         if let Err(error) = mcp::size(bytes) {
             return completed(Reply::refused(error, number));
         }
-        let access = match self.mcp_access(site, &head).await {
+        let access = match self.mcp_access(site, &head, number).await {
             Ok(access) => access,
             Err(error) => return completed(Reply::refused(way_in(error), number)),
         };
@@ -111,7 +116,7 @@ impl Server {
                 return completed(Reply::refused(unavailable(), number));
             }
             let request = serde_json::from_value(serde_json::json!({"site": site, "op": row.id,
-                "address": head.address, "max_upload": head.max_upload, "mcp": true}))
+                "address": head.address, "max_upload": head.max_upload, "mcp_number": number}))
             .map_err(|_| JsValue::UNDEFINED)?;
             let asks = Asks::default();
             let result = match self.call::<bool>(&key, Command::CheckScope { hash }).await {
@@ -129,7 +134,7 @@ impl Server {
         let workspace = head.workspace.filter(|_| row.scope == Scope::Workspace);
         let request = serde_json::json!({"site": site, "workspace": workspace, "op": row.id,
             "authorization": head.authorization, "address": head.address, "max_upload": head.max_upload,
-            "mcp": true, "content_type": "application/json", "body": arguments.to_string()});
+            "mcp_number": number, "content_type": "application/json", "body": arguments.to_string()});
         let pending = PendingTool { call, number };
         Ok(js_sys::Array::of2(&request.to_string().into(), &pending.into()).into())
     }
@@ -163,10 +168,18 @@ impl PendingTool {
 #[wasm_bindgen]
 impl Database {
     /// Refuse a foreign Origin before acquiring a body buffer or looking up a bearer.
-    pub fn mcp_site(&self, address: Option<String>, number: &str) -> std::result::Result<Option<String>, JsError> {
+    pub fn mcp_site(
+        &self,
+        address: Option<String>,
+        number: &str,
+        binding: Function,
+    ) -> std::result::Result<Option<String>, JsError> {
         let address = super::peer(address.as_deref());
-        let result = self.0.charge_address(AddressLimit::WrongSite, address, Clock.now());
-        result.err().map(|error| refusal(number, error.into())).transpose()
+        let server = Server::new(self, binding).ok_or_else(|| JsError::new("No Server"))?;
+        #[cfg(feature = "worker-checks")]
+        server.transport_keys("/mcp", moot_api::AskedHow::Mcp, Number::read(number));
+        let result = server.charge_address(AddressLimit::WrongSite, address, Clock.now());
+        result.err().map(|error| refusal(number, error)).transpose()
     }
 
     pub fn mcp(&self, site: String, head: &str, bytes: Vec<u8>, number: &str, binding: Function) -> Promise {

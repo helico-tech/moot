@@ -125,6 +125,30 @@ again after the provider answers. A new proof belongs to just one question in on
 Chromium and a virtual passkey for a program's requests to connect and disconnect. There is no deployment setting or live
 provider in these checks.
 
+### Worker Fetch and HTTPS identity
+
+**The default Worker still refuses a configured provider.** A server without one works as before. The Server
+constructor supplies no transport and the default Wasm rejects even an injected one. A missing transport must not
+silently turn off sign-in.
+
+The issuer chooses the discovery host. The document can name other hosts for the signing keys and the token exchange.
+An exact issuer match does not authenticate the document or its keys. The token request carries the client secret, so
+checking a response after sending it is too late. The authorization redirect goes to the browser, not through Fetch.
+
+[Workers error 526](https://developers.cloudflare.com/support/troubleshooting/http-status-codes/cloudflare-5xx-errors/error-526/#error-526-in-the-workers-context)
+documents [Full (strict)](https://developers.cloudflare.com/ssl/origin-configuration/ssl-modes/full-strict/) for hosts
+outside the zone that Cloudflare does not proxy. That is not evidence for every route above. In
+`@cloudflare/workers-types` 5.20261217.1 neither `RequestInit` nor `RequestInitCfProperties` offers a way to require
+that class of route or strict certificate and hostname checks on every call. Accepting Cloudflare's network isolation,
+proxy and connection reuse does not settle HTTPS identity. Before enabling the provider, establish that guarantee for
+all three server calls or enforce a documented, approved set of routes before sending anything.
+
+With the [local Worker tools and packages](worker.md#local-check) installed, run `sh scripts/check-default-provider.sh`.
+It builds both Wasm variants and checks the refusal above. Only the checks build completes a signed sign-in through
+Fetch. Miniflare intercepts the requests on loopback and blocks unexpected ones. The test covers all three server
+calls, redirects, non-HTTPS destinations, a wrong issuer, an oversized answer and a stalled body. It tests no TLS
+handshake, certificate or hosted route.
+
 ## Not checked
 
 - No provider of the world outside: nobody has signed in with Google, Microsoft, Keycloak or Authentik yet. For Google its

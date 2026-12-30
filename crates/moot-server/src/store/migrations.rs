@@ -51,6 +51,8 @@ impl Kind {
                 include_str!("../../migrations/worker/server/0011_webhook_limits.sql"),
                 #[cfg(target_arch = "wasm32")]
                 include_str!("../../migrations/worker/server/0015_push_expiry.sql"),
+                #[cfg(target_arch = "wasm32")]
+                include_str!("../../migrations/worker/server/0017_guessing.sql"),
             ],
             Self::Workspace => &[
                 include_str!("../../migrations/workspace/0001_start.sql"),

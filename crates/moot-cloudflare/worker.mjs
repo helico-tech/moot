@@ -166,7 +166,7 @@ function incomingRequest(request, env, log, [, workspace, token]) {
   let decoded;
   try { capturePart(workspace); decoded = capturePart(token); } catch { /* Not a credential. */ }
   const hash = decoded === undefined ? null : Array.from(incoming_hash(decoded));
-  const head = JSON.stringify({ site: log.site, workspace, hash, address: request.headers.get('cf-connecting-ip') });
+  const head = JSON.stringify({ site: log.site, workspace, hash, number: log.number, address: request.headers.get('cf-connecting-ip') });
   return withBytes(request, log, bytes => withUploadBuffers(2 * head.length + (bytes?.buffer.byteLength ?? 0),
     () => env.SERVER.getByName('server').incoming(head, bytes))).then(unpack);
 }
@@ -374,12 +374,9 @@ async function transfer(request, env, ctx, url, match) {
     if (request.headers.get('upgrade')?.toLowerCase() !== 'websocket') {
       return failure(400, 'invalid', 'Open this address as a WebSocket.');
     }
-    if (!/^bearer(?: |$)/i.test(get('authorization') ?? '') && get('cookie') &&
-        (get('origin') !== site || (get('sec-fetch-site') && get('sec-fetch-site') !== 'same-origin'))) {
-      return failure(403, 'forbidden', 'This request came from another site.');
-    }
     // Do not forward identity, lookup or routing headers supplied by the caller.
     const headers = new Headers({ upgrade: 'websocket' });
+    if (get('cf-connecting-ip')) headers.set('x-moot-address', get('cf-connecting-ip'));
     for (const key of ['authorization', 'cookie', 'origin', 'sec-fetch-site']) {
       if (get(key) !== null) headers.set(key, get(key));
     }
@@ -651,7 +648,13 @@ export class Server extends DurableObject {
     if (!match || url.origin !== this.site || request.headers.get('upgrade')?.toLowerCase() !== 'websocket') {
       return new Response(null, { status: 404 });
     }
-    return turn(this.ctx, () => this.streams.open(request, url.origin, match[1], url.searchParams.getAll('since')));
+    return turn(this.ctx, async () => {
+      await this.armCleanup();
+      const result = await this.streams.open(request, url.origin, match[1], url.searchParams.getAll('since'));
+      if (result instanceof Response) return result;
+      if (result.status === 403) return failure(403, result.error.code, result.error.message);
+      return answer(null, result.status, { error: result.error });
+    });
   }
 
   webSocketMessage(socket, message) {
@@ -787,7 +790,7 @@ export class Server extends DurableObject {
       const request = this.#check(message);
       if (this.#cold || this.db.needs_access_alarm(request.op)) await arm(true);
       const reply = await dispatch(send, active, withdraw, arm, message);
-      if (request.mcp && failedRepair) throw Error('Alarm unavailable');
+      if (request.mcp_number && failedRepair) throw Error('Alarm unavailable');
       if (request.op !== 'server.info') return reply;
       // Receipt from the object that committed the configuration, not the ingress version.
       const fields = JSON.parse(reply);
@@ -803,12 +806,12 @@ export class Server extends DurableObject {
   };
 
   incoming(head, bytes) {
-    const { workspace, hash, address } = this.#check(head);
+    const { workspace, hash, address, number } = this.#check(head);
     return turn(this.ctx, async () => {
       await this.armCleanup();
       const send = this.sequence();
       if (this.departure) await this.recoverDeparture(send);
-      const message = JSON.stringify({ workspace, hash, address, now: this.pushNow(), run: this.deliveryRun?.() });
+      const message = JSON.stringify({ workspace, hash, address, number, now: this.pushNow(), run: this.deliveryRun?.() });
       try { return await this.db.incoming(message, bytes, send, this.pushes.enabled ? this.beforeSend : undefined); }
       finally { await this.streams.flush(); }
     });
@@ -818,7 +821,7 @@ export class Server extends DurableObject {
     this.#checkSite(site);
     return turn(this.ctx, async () => {
       await this.armCleanup();
-      return this.db.mcp_site(address, number);
+      return this.db.mcp_site(address, number, this.sequence());
     });
   }
 

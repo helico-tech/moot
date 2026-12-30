@@ -41,6 +41,7 @@ const history = {
     'worker/server/0009_diagnostics.sql', 'worker/server/0010_temporary_log.sql', 'worker/server/0012_log_run.sql',
     'worker/server/0014_timings.sql', 'worker/server/0016_rate_clock.sql',
     'worker/server/0008_push.sql', 'worker/server/0011_webhook_limits.sql', 'worker/server/0015_push_expiry.sql',
+    'worker/server/0017_guessing.sql',
   ],
   workspace: [
     'workspace/0001_start.sql', 'workspace/0002_files.sql', 'workspace/0003_push.sql',
@@ -411,13 +412,13 @@ const ids = rows.map(([, item]) => item.post.operationId);
 assert.ok(ids.includes('auth.start') && ids.includes('message.send'));
 // The directory, integrated upload and live-stream prefixes, including 0010 before 0009.
 async function upgrades(object) {
-  for (const [kind, count] of [['server', 6], ['server', 9], ['server', 11], ['server', 18],
-    ['workspace', 13], ['workspace', 21], ['workspace', 23], ['workspace', 24]]) {
+  for (const [kind, count] of [['server', 6], ['server', 9], ['server', 11], ['server', 18], ['server', 21],
+    ['workspace', 13], ['workspace', 21], ['workspace', 23], ['workspace', 24], ['workspace', 26]]) {
     const prefix = history[kind].slice(0, count);
     const db = object(`upgrade-${kind}-${prefix.length}`);
     await db.prefix(kind, prefix.map(sql));
     const before = await state(db);
-    assert.equal(before.version, prefix.length);
+    assert.equal(before.version, count);
     assert.equal(await db.migrate(kind, 'commit'), failed);
     assert.deepEqual(await state(db), before);
     const saved = [4, count >= 9 && 50, count >= 11 && 1000, count >= 11 && 100];
@@ -431,7 +432,7 @@ async function upgrades(object) {
       assert.deepEqual(JSON.parse(await db.index()), [1, 0, 0, 1, 0, 1]);
     }
   }
-  console.log('PASS: M5.9-04, 07, 06, 05 and 09 (18/24) prefixes, transactional rollback, retained invites, token kinds and FTS');
+  console.log('PASS: M5.9-04, 07, 06, 05, 09 (18/24) and 08 (21/26) prefixes, transactional rollback, retained invites, token kinds and FTS');
 }
 
 async function bindings(mf) {
@@ -471,8 +472,9 @@ async function bindings(mf) {
 }
 
 const dir = mkdtempSync(join(tmpdir(), 'moot-sql-'));
-async function run(check, root = dir, assets, manual = false) {
+async function run(check, root = dir, assets, manual = false, deployment) {
   const env = { ...config.env };
+  if (deployment) env.VERSION = { type: 'json', value: { id: deployment } };
   if (manual) env.MANUAL_REPAIR = { type: 'text', value: 'yes' };
   if (typeof assets === 'function') env.ASSETS = { type: 'fetcher', handler: assets };
   const mf = new Miniflare({ host: '127.0.0.1', port: 0, cf: false, enableDevRegistry: false,
@@ -702,7 +704,7 @@ try {
   await admission(check => run(check, join(dir, 'admission')));
   await run((_, mf) => bodyAdmission(mf), join(dir, 'bodies'));
   await workspaceExpiry(check => run((_, mf) => check(mf), join(dir, 'workspace-expiry')));
-  await temporary(check => run((_, mf) => check(mf), join(dir, 'temporary')));
+  await temporary((check, version) => run((_, mf) => check(mf), join(dir, 'temporary'), undefined, false, version));
   await producers((check, group) => run((_, mf) => check(mf), join(dir, group)));
   await checkTimings((check, group) => run((_, mf) => check(mf), join(dir, group)));
   await serverCheck((check, group) => run((_, mf) => check(mf), join(dir, group)));

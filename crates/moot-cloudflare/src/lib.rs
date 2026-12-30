@@ -142,6 +142,8 @@ pub struct Database(Rc<Store>, Option<Rc<Access>>, Rc<moot_server::addresses::Ad
 
 /// Private to a configured Server. Eviction drops every challenge, question and answer.
 struct Access {
+    #[cfg(feature = "worker-checks")]
+    key_sink: std::cell::OnceCell<(Function, Function)>,
     attempts: Attempts,
     questions: Questions,
     keys: Keys,
@@ -199,8 +201,14 @@ impl Database {
             .0
             .write(|tx, _| Keys::configure(tx, &setup, &rescue, version, &site, Clock.now()), |_| {})
             .map_err(|_| JsError::new("Could not check access settings."))?;
-        self.1 =
-            Some(Rc::new(Access { attempts: Attempts::default(), questions: Questions::default(), keys, provider }));
+        self.1 = Some(Rc::new(Access {
+            #[cfg(feature = "worker-checks")]
+            key_sink: Default::default(),
+            attempts: Attempts::default(),
+            questions: Questions::default(),
+            keys,
+            provider,
+        }));
         Ok(())
     }
 

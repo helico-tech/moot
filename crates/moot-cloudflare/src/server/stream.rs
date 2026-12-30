@@ -1,10 +1,10 @@
 //! Server owns each socket. Workspace authorizes every page, including a quiet heartbeat.
 use super::{Command, Database, Key, Request, Result, Server, unavailable};
 use js_sys::{Function, Promise, futures::future_to_promise};
-use moot_api::{Close, Event, EventBody, Time};
+use moot_api::{ApiError, Close, ErrorCode, Event, EventBody, Time};
 use moot_server::{
     Clock, VERSION, identity, secrets,
-    store::{self, Kind, Store, Uid, lifecycle},
+    store::{self, AddressLimit, Kind, Store, Uid, lifecycle},
 };
 use serde::{Deserialize, Serialize};
 use wasm_bindgen::prelude::*;
@@ -192,11 +192,29 @@ fn event(seq: Option<i64>, body: EventBody) -> Result<String> {
 
 impl Server {
     async fn listen(&self, request: Request, since: Vec<String>) -> Result<Batch> {
+        #[cfg(feature = "worker-checks")]
+        self.transport_keys("/{workspace}/api/v1/events", request.how(), None);
         let address = request.workspace.as_deref().ok_or_else(unavailable)?.to_lowercase();
         let (reader, login) = if let Some(bearer) = request.bearer() {
             (Reader::Bearer(secrets::hash(bearer)), None)
         } else {
+            // Preserve the entry's strict cookie rule. A bearer wins even with a cookie.
+            if request.cookie.as_deref().is_some_and(|s| !s.is_empty())
+                && (request.origin.as_ref() != Some(&request.site)
+                    || request.fetch_site.as_deref().is_some_and(|s| s != "same-origin"))
+            {
+                // A failed bucket write must not turn a forbidden origin into a socket.
+                if let Err(error) = self.charge_address(AddressLimit::WrongSite, request.address(), Clock.now())
+                    && error.code == ErrorCode::RateLimited
+                {
+                    return Err(error);
+                }
+                return Err(ApiError::new(ErrorCode::Forbidden, "This request came from another site."));
+            }
             let Some(me) = Self::identify(&self.db, &request, Clock.now())?.account else {
+                if request.session()?.is_some() {
+                    self.charge_address(AddressLimit::WrongSession, request.address(), Clock.now())?;
+                }
                 return Ok(end(Close::SIGNED_OUT));
             };
             let login = Login::Session { id: me.session()?.id, marker: secrets::rotation(&me.hash) };
@@ -210,8 +228,11 @@ impl Server {
         };
         // Identify the member before reserving a slot. Over-limit upgrades never read history.
         let read = Command::Listen(vec![(reader, None)]);
-        let Access::Admitted(mut page) = self.call::<Vec<Access>>(&key, read).await?.pop().ok_or_else(unavailable)?
-        else {
+        let access = self.call::<Vec<Access>>(&key, read).await?.pop().ok_or_else(unavailable)?;
+        let Access::Admitted(mut page) = access else {
+            if login.is_none() && matches!(access, Access::SignedOut) {
+                self.charge_address(AddressLimit::WrongToken, request.address(), Clock.now())?;
+            }
             return Ok(end(if login.is_some() { Close::DEACTIVATED } else { Close::SIGNED_OUT }));
         };
         let Some(cursor) = cursor else { return Ok(end(Close::BAD_SINCE)) };
@@ -296,6 +317,7 @@ impl Database {
         let input = input.to_owned();
         future_to_promise(async move {
             let server = server.ok_or(JsValue::UNDEFINED)?;
+            let opening = query.is_some();
             let batch = async {
                 if server.db.kind() != Kind::Server {
                     return Err(unavailable());
@@ -313,9 +335,16 @@ impl Database {
                     None => server.resume(serde_json::from_str(&input).map_err(|_| unavailable())?).await,
                 }
             }
-            .await
-            .map_err(|_| JsValue::UNDEFINED)?;
-            serde_json::to_string(&batch).map(JsValue::from).map_err(|_| JsValue::UNDEFINED)
+            .await;
+            match batch {
+                Ok(pages) => serde_json::to_string(&pages),
+                Err(error) if opening && matches!(error.code, ErrorCode::Forbidden | ErrorCode::RateLimited) => {
+                    serde_json::to_string(&serde_json::json!({"status": error.code.status(), "error": error}))
+                }
+                Err(_) => return Err(JsValue::UNDEFINED),
+            }
+            .map(JsValue::from)
+            .map_err(|_| JsValue::UNDEFINED)
         })
     }
 
