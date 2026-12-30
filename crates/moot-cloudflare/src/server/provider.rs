@@ -351,7 +351,6 @@ impl ProviderRedirect {
             };
             let reply = match result {
                 Ok(url) => (url, self.server.cookie.into_inner()),
-                Err(Why::Late) => (Why::Late.back("/login"), None),
                 Err(why) => (why.back(&format!("{}{}", self.site.address(), self.page)), None),
             };
             serde_json::to_string(&reply).map(JsValue::from).map_err(|_| JsValue::UNDEFINED)

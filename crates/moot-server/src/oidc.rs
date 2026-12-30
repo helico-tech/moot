@@ -158,6 +158,8 @@ pub enum Why {
 
 impl Why {
     pub fn back(self, page: &str) -> String {
+        // A late callback no longer belongs to the page that started it.
+        let page = if self == Self::Late { "/login" } else { page };
         format!("{page}{}provider={}", if page.contains('?') { '&' } else { '?' }, self.word())
     }
 

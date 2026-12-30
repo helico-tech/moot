@@ -593,7 +593,7 @@ async fn a_fresh_session_needs_the_provider_again() {
     let other = through(&small, &s.nobody(), "auth.use_provider", nothing(), "7").await.1;
     let session = other.header("cookie").split("; ").find(|c| c.starts_with("moot_session_")).unwrap().to_string();
     let (to, _) = come_back(&other.with("cookie", &format!("{session}; {tie}")), &small.sign_in(&at, "7")).await;
-    assert_eq!(to, "/test/settings/account?provider=late");
+    assert_eq!(to, "/login?provider=late");
 
     // The right one. The old cookie is worth nothing then, and what is in the future is now.
     let (at, browser) = go(&cara, "provider.again", page.clone()).await;
@@ -674,7 +674,7 @@ async fn connecting_is_for_the_session_that_began() {
             }
         };
         let (to, _) = come_back(&browser, &small.sign_in(&at, "9")).await;
-        assert_eq!(to, "/test/settings/account?provider=late", "{op}");
+        assert_eq!(to, "/login?provider=late", "{op}");
     }
     assert_eq!(count(&s).await[2], before);
 
@@ -711,7 +711,7 @@ async fn disconnect_cancels_even_the_same_sessions_pending_connections() {
         ben.call("provider.disconnect", nothing()).await;
         pause.wait().await;
     });
-    assert!(response["location"].to_str().unwrap().ends_with("/?provider=late"));
+    assert_eq!(response["location"], "/login?provider=late");
     assert!(!response.contains_key("set-cookie"));
     for (client, path) in [(&waiting, &unstarted), (&ready, &queued), (&browser, &callback)] {
         assert_eq!(come_back(client, path).await.0, "/login?provider=late");

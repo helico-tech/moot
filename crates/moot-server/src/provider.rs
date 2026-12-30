@@ -242,7 +242,10 @@ pub async fn come_back(server: &Server, cx: &Cx, mut said: HashMap<String, Strin
                 provider.success(server.clock.now());
                 finish(server, cx, aim, who, asked_at).await
             };
-            format!("{}{}", site.address(), to.await.unwrap_or_else(|why| back(&page, why)))
+            match to.await {
+                Ok(path) => format!("{}{}", site.address(), path),
+                Err(why) => back(&format!("{}{}", site.address(), page), why),
+            }
         }
         _ => back("/login", Why::Late),
     }
