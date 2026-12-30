@@ -39,9 +39,16 @@ function answer(number, status, body, session, deployment, tie) {
   return new Response(body, { status, headers });
 }
 
+// Read only the tiny private receipt, never parse a successful file body to attach it.
+function diagnostics(receipt) {
+  try { const fields = JSON.parse(receipt); return Array.isArray(fields) ? fields : []; } catch { return []; }
+}
+
 // Rust owns successful JSON all the way to the wire. Only errors need a request number added.
 function unpack(result) {
-  const [status, body, session, deployment, tie, extra, context] = JSON.parse(result);
+  const [wire, receipt] = Array.isArray(result) ? result : [result];
+  const [status, body, session, deployment, tie, override, trusted] = JSON.parse(wire);
+  const [extra, context] = receipt ? diagnostics(receipt) : [override, trusted];
   if (typeof body !== 'string') throw Error('Invalid operation response');
   return [status, status >= 400 ? JSON.parse(body) : body, session, deployment, tie, extra, context];
 }
@@ -311,6 +318,7 @@ async function respond(request, env, url, match, ctx, mcp, hook) {
       if (result.op) log.tool(result.op);
       response = transportResponse(number, result);
       refusal = result.refusal;
+      if (result.diagnostics) [temporary, context] = diagnostics(result.diagnostics);
     } else {
       const [status, body, session, deployment, tie, extra, trusted] = hook
         ? await incomingRequest(request, env, log, hook) : await route(request, env, log, match, number, cli);
@@ -840,25 +848,27 @@ export class Server extends DurableObject {
     });
   }
 
+  diagnosticBindings = () => ({ env: this.env, sink: publish });
+
   async mcp(head, bytes, number) {
     const { site, ...fields } = this.#check(head);
     let completed, pending;
     try {
       const answer = await this.dispatch(null, undefined, async send => {
-        const reply = await this.db.mcp(site, JSON.stringify(fields), bytes, number, send);
+        const reply = await this.db.mcp(site, JSON.stringify(fields), bytes, number, send, this.diagnosticBindings()?.env);
         if (typeof reply === 'string') { completed = reply; return; }
         const [message, tool] = reply;
         pending = tool;
         return message;
-      });
+      }, number);
       if (completed) return completed;
       const tool = pending;
       pending = undefined; // finish consumes the invocation, even on a malformed receipt.
-      return tool.finish(answer);
+      return Array.isArray(answer) ? tool.finish(...answer) : tool.finish(answer);
     } finally { pending?.free(); }
   }
 
-  // MCP resolves the tool inside this same turn. It never inherits HTTP context.
+  // MCP resolves the operation inside this same turn, before numbered admission.
   dispatch = async (message, body, prepare, number, cli) => {
     const received = Date.now();
     let uploadCookie, read;
@@ -868,7 +878,8 @@ export class Server extends DurableObject {
         message = resolved;
         const before = this.pushes.enabled ? this.beforeSend : undefined;
         const defer = cookie => { uploadCookie = cookie; };
-        if (!number) return this.db.request(message, send, active, before, withdraw, arm, defer);
+        const bindings = number && this.diagnosticBindings();
+        if (!bindings) return this.db.request(message, send, active, before, withdraw, arm, defer);
         let measure;
         if (op === 'server.check') {
           measure = what => {
@@ -885,7 +896,7 @@ export class Server extends DurableObject {
           });
         }
         const metadata = JSON.stringify({ number, cli: !!cli, http: true, producers: true, admission: [received, admitted] });
-        return this.db.numbered_request(message, send, metadata, this.env, publish, [measure, arm, active, withdraw, defer, before]);
+        return this.db.numbered_request(message, send, metadata, bindings.env, bindings.sink, [measure, arm, active, withdraw, defer, before]);
       }, prepare);
     });
     if (!read || typeof first === 'string') return this.finishRequest(message, body, first, uploadCookie);
@@ -898,19 +909,37 @@ export class Server extends DurableObject {
   };
 
   finishRequest = async (message, body, first, uploadCookie) => {
-    const reply = typeof first === 'string' ? first : await this.#transfer(message, body, first);
-    if (!uploadCookie) return reply;
-    const wire = JSON.parse(reply);
-    if (wire[0] !== 200) return reply;
-    // A shared upload can still wait for cleanup after publication. A failed
-    // refresh must neither lose that receipt nor restore an older credential.
-    const current = await turn(this.ctx, () => this.db.refresh_file(uploadCookie)).catch(() => false);
-    if (!current) return reply;
-    wire[2] = uploadCookie;
-    return JSON.stringify(wire);
+    // Raw streams own a different continuation. Only numbered plans have a FileLog.
+    let receipt = Array.isArray(first) && first[0] !== 'stream' ? first[2] : undefined;
+    let metadata;
+    const observe = () => {
+      if (!receipt) return;
+      try {
+        const env = this.diagnosticBindings()?.env;
+        const log = receipt;
+        receipt = undefined; // finish consumes the Wasm handle.
+        metadata = log.finish(this.db, env);
+      } catch { /* A diagnostic cannot change a committed receipt. */ }
+    };
+    try {
+      const reply = typeof first === 'string' ? first : await this.#transfer(message, body, first, observe);
+      // A shared upload can still wait for cleanup after publication. Only refresh
+      // after success, in the same terminal turn that observes the current policy.
+      const wire = uploadCookie && JSON.parse(reply);
+      const refresh = wire?.[0] === 200;
+      if (receipt || refresh) {
+        const current = await turn(this.ctx, () => {
+          observe();
+          return refresh && this.db.refresh_file(uploadCookie);
+        }).catch(() => false);
+        if (current) wire[2] = uploadCookie;
+      }
+      const result = wire?.[2] ? JSON.stringify(wire) : reply;
+      return metadata ? [result, metadata] : result;
+    } finally { receipt?.free(); }
   };
 
-  async #transfer(message, body, first) {
+  async #transfer(message, body, first, observe) {
     if (first[0] === 'stream') {
       const [, plan, incoming] = first;
       const transfer = withUploadBuffers(2 * (message.length + 2 * plan.length), () => {
@@ -922,7 +951,7 @@ export class Server extends DurableObject {
     }
     if (first[0] === 'download') {
       const budget = 2 * (message.length + 3 * first[1].length);
-      return finish(this.ctx, withUploadBuffers(budget, () => this.#download(message, first[1])));
+      return finish(this.ctx, withUploadBuffers(budget, () => this.#download(message, first[1], observe)));
     }
     if (first[0] !== 'stage') throw new Error('Invalid upload plan');
 
@@ -996,10 +1025,14 @@ export class Server extends DurableObject {
     }
   }
 
-  async #download(message, plan) {
+  async #download(message, plan, observe) {
     const [source, delivery, error] = JSON.parse(plan);
     const checked = JSON.stringify(source);
-    const confirm = bytes => turn(this.ctx, () => this.#remember(this.db.finish_file(message, this.sequence(), checked, bytes)));
+    const confirm = bytes => turn(this.ctx, async () => {
+      const reply = await this.#remember(this.db.finish_file(message, this.sequence(), checked, bytes));
+      observe(); // Still inside the inline reservation. A missing object instead finishes in finishRequest.
+      return reply;
+    });
     const bucket = this.env.FILES;
     if (!delivery) {
       // Room for incoming bytes, the Wasm copy, and the encoded answer and its serialization.

@@ -107,6 +107,44 @@ try {
   const raised = await post('server.set_log', { log: 'http=debug', for: '5m' });
   assert.equal(raised.body.by_id, account);
   assert.equal(raised.body.log, 'info,http=debug');
+  const transferKey = (await call('token.create', { name: 'Files', may: 'write' }, 200, undefined, '/first')).secret;
+  const receipts = [];
+  async function file(op, input, status = 200) {
+    const reply = await post('file.' + op, input, status, undefined, '/first');
+    receipts.push([reply.number, 'file.' + op, 'web', status]);
+    return reply.body;
+  }
+  async function tool(name, args, code, authorization = transferKey, workspace = '/first') {
+    const response = await mf.dispatchFetch(`${site}${workspace}/mcp`, { method: 'POST',
+      headers: { authorization: 'Bearer ' + authorization, 'content-type': 'application/json',
+        accept: 'application/json, text/event-stream', 'x-request-id': '00000000' },
+      body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: args } }) });
+    const number = response.headers.get('x-request-id');
+    assert.equal(response.status, 200);
+    assert.notEqual(number, '00000000');
+    const wire = await response.text();
+    redacted(wire);
+    assert.doesNotMatch(wire, /diagnostics|http=debug|generation/);
+    const answer = JSON.parse(wire).result;
+    const result = answer.structuredContent ?? { content: answer.content[1].text };
+    assert.equal(result.error?.code, code, name);
+    if (code) assert.equal(result.error.request, number);
+    receipts.push([number, name.replace('_', '.'), 'mcp', code ? 400 : 200]);
+    return result;
+  }
+  const inline = { name: 'private-file.txt', content: 'aGk=' };
+  for (const [upload, download] of [[input => file('upload', input), input => file('download', input)],
+    [input => tool('file_upload', input), input => tool('file_download', input)]]) {
+    assert.ok((await upload({ name: inline.name })).upload_url);
+    const { file: stored } = await upload(inline);
+    assert.ok((await download({ file_id: stored.id })).download_url);
+    assert.equal((await download({ file_id: stored.id, inline: true })).content, 'hi');
+  }
+  await file('upload', {}, 400);
+  await tool('file_upload', {}, 'invalid');
+  await tool('channel_show', { channel: 'general' });
+  await tool('server_info', {});
+  await tool('account_show', {}, undefined, secret, '');
   const wrongMethod = await mf.dispatchFetch(`${site}/api/v1/server.check`);
   assert.equal(wrongMethod.status, 404);
   assert.ok(wrongMethod.headers.get('x-request-id'));
@@ -164,12 +202,19 @@ try {
   console.log('PASS: reports charged once, redacted grouped history, audit, eviction, deployment and missing metadata');
   const output = logs.join('\n');
   redacted(output);
-  assert.ok(!output.includes(secret));
+  assert.ok(!output.includes(secret) && !output.includes(transferKey));
+  assert.doesNotMatch(output, /private-file|aGk=/);
   const lines = event => logs.filter(line => line.includes(`event: '${event}'`));
   const logged = (event, number) => lines(event).filter(line => line.includes(`request: '${number}'`));
   for (const event of ['action.done', 'server.log_changed', 'http.request']) {
     assert.equal(logged(event, raised.number).length, 1, event);
   }
+  for (const [number, op, via, status] of receipts) {
+    const entries = logged(status === 200 ? 'http.request' : 'http.refused', number);
+    assert.equal(entries.length, 1, `${via} ${op} terminal log`);
+    assert.ok(entries[0].includes(`op: '${op}'`) && entries[0].includes(`via: '${via}'`));
+  }
+  console.log('PASS: raised HTTP levels reach numbered file and resolved MCP terminal replies exactly once');
   assert.equal(logged('http.refused', wrongMethod.headers.get('x-request-id')).length, 0);
   assert.equal(lines('app.failed').length, 1);
   assert.equal(logged('app.failed', numbers[0]).length, 1);

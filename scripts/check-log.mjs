@@ -102,6 +102,15 @@ export async function capture(request, env) {
       const decision = await pending;
       if (fault === 'reject') throw Error('not-a-real-secret');
       return decision;
+    }, async mcp(...args) {
+      dispatches++;
+      const reply = await env.SERVER.getByName(name).mcp(...args);
+      if (request.headers.has('x-check-lost')) throw Error('not-a-real-secret');
+      const result = JSON.parse(reply);
+      wire = result.body;
+      if (result.diagnostics) [extra] = JSON.parse(result.diagnostics);
+      if (request.headers.has('x-check-delay')) await new Promise(resolve => setTimeout(resolve, 12));
+      return reply;
     }, async request(...args) {
       dispatches++;
       const message = JSON.parse(args[0]);
@@ -109,9 +118,10 @@ export async function capture(request, env) {
       const reply = await env.SERVER.getByName(name).request(...args);
       if (request.headers.has('x-check-lost')) throw Error('not-a-real-secret');
       if (fault === 'binding') entry.SERVER.getByName = () => { throw Error('not-a-real-secret'); };
-      const tuple = JSON.parse(reply);
+      const [encoded, diagnostics] = Array.isArray(reply) ? reply : [reply];
+      const tuple = JSON.parse(encoded);
       if (tuple[0] === 200) wire = tuple[1];
-      extra = tuple[5] ?? null;
+      extra = diagnostics ? JSON.parse(diagnostics)[0] : tuple[5] ?? null;
       if (extra && request.headers.has('x-check-stale')) {
         extra[2] = Date.now() - 1;
         return JSON.stringify(tuple);
@@ -151,7 +161,7 @@ export async function capture(request, env) {
     if (wire != null && text !== wire) throw Error('Changed a successful Rust response');
     return Response.json({ status: response.status, number: response.headers.get('x-request-id'),
       retry: response.headers.get('retry-after'), body: text ? JSON.parse(text) : null, lines, extra,
-      dispatches, retained: tasks.includes(pending), cancelled, sent, observations, lateAfterResponse });
+      dispatches, renewed: response.headers.has('set-cookie'), retained: tasks.includes(pending), cancelled, sent, observations, lateAfterResponse });
   } finally {
     globalThis.setTimeout = timer;
     Object.assign(console, saved);

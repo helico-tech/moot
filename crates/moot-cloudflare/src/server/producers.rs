@@ -83,9 +83,13 @@ impl Server {
         }
     }
 
-    pub(super) fn begin_producers(&mut self, op: &'static str, bearer: bool, now: Time) {
+    pub(super) fn begin_producers(&mut self, op: &'static str, request: &Request, now: Time) {
         let Some(check) = self.log.as_mut().filter(|check| check.producers) else { return };
-        let how = crate::asked_how(bearer, check.cli);
+        let how = if request.mcp_number.is_some() {
+            AskedHow::Mcp
+        } else {
+            crate::asked_how(request.bearer().is_some(), check.cli)
+        };
         check.call = Some(CredentialCall { op, how, number: Some(check.number), account: None, member: None });
         self.db =
             actions(&self.db, check.inspect.clone(), check.base, check.run.as_ref(), now, Some((check.number, how)));

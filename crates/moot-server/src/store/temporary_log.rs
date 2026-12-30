@@ -65,20 +65,24 @@ impl LogRun {
 
     /// Forward only canonical wishes, not the account or the deployment identity.
     pub fn extra(self, db: &Store, now: Time) -> Option<(String, String, Time)> {
-        self.active?;
-        // The Server turn spans the workspace hop, but its clock may have moved either way.
-        // Commit the new observation before forwarding anything. Failure leaves the reply alone.
-        let one = db
-            .write(
-                |tx, _| {
-                    current(tx, self.version, self.generation)?;
-                    resume(tx, now)
-                },
-                |_| {},
-            )
-            .ok()??;
-        let words = one.extra.show(None);
-        Some((words.log, words.slow, one.expires))
+        self.active.as_ref()?;
+        let version = self.version;
+        self.finish(db, Some(version), now).ok().flatten()
+    }
+
+    /// A transfer released the gate. The original run must still be current, even if
+    /// there was no override at admission. Commit the new observation before forwarding it.
+    pub fn finish(
+        mut self,
+        db: &Store,
+        version: Option<[u8; 32]>,
+        now: Time,
+    ) -> Result<Option<(String, String, Time)>> {
+        self.refresh(db, version, now)?;
+        Ok(self.active.map(|one| {
+            let words = one.extra.show(None);
+            (words.log, words.slow, one.expires)
+        }))
     }
 
     pub fn change(

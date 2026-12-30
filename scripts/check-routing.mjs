@@ -1442,7 +1442,7 @@ async function until(check, reason) {
 }
 
 // Fail rather than wait for a storage deadline if either object still holds its turn.
-async function held(server, fault, start, during) {
+export async function held(server, fault, start, during) {
   await server.faultAt(fault);
   const pending = start();
   const stop = Date.now() + 5000;
@@ -2749,6 +2749,7 @@ async function fileCookies(_, mf) {
   await server.seed();
   await create('harbour');
   let browser = await renew(mf, admin, await call('account.sign_in_link', {}));
+  await server.producerMode('info'); // Exercise cookie renewal with the numbered transfer receipt.
   const age = () => server.providerSession(browser.cookie, true);
   const send = async (path, body, refresh, status = 200) => {
     const raw = path.startsWith('https:');

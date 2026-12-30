@@ -450,6 +450,7 @@ export class CheckServer extends Server {
     const statement = {
       allowance: 'BEFORE INSERT ON rate_buckets',
       override: 'BEFORE UPDATE OF by_id ON temporary_log',
+      resume: 'BEFORE UPDATE OF seen ON temporary_log',
       audit: 'BEFORE INSERT ON actions',
       problem: 'BEFORE INSERT ON diagnostic_problems',
     }[which];
@@ -638,6 +639,7 @@ export class CheckServer extends Server {
   checkDirectory(opening, purging, ready = 1) {
     this.ctx.storage.sql.exec('UPDATE workspaces SET opening = ?, purging = ?, ready = ? WHERE id = 1', opening, purging, ready);
   }
+  diagnosticBindings = () => this.reportLevel || this.health ? { env: this.logEnv(), sink: this.inspect } : undefined;
   logEnv() {
     return { MOOT_URL: this.env.MOOT_URL, MOOT_LOG: this.reportLevel, MOOT_LOG_SLOW: this.slow,
       MOOT_MAX_UPLOAD: this.health?.upload, MOOT_DATA: 'not-a-real-secret', MOOT_RESCUE_KEY: 'not-a-real-secret',

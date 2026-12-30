@@ -1,5 +1,6 @@
 // A real entry request across the private Server and Workspace, with separate diagnostic RPC faults.
 import assert from 'node:assert/strict';
+import { held } from './check-routing.mjs';
 import { alarm, counts, fixture, sample, state } from './check-report.mjs';
 
 const site = 'https://moot.example';
@@ -44,7 +45,101 @@ async function installation(mf, seed = false) {
   return { server, team, list, send, call, unavailable, lookup };
 }
 
+async function transfers(run) {
+  const name = 'private-name.txt';
+  const upload = 'harbour/file.upload', download = 'harbour/file.download';
+  const quiet = { 'x-check-log': 'error' };
+  await run(async mf => {
+    const { call, lookup, team, server } = await installation(mf, true);
+    const token = 'moot_not-a-real-tools';
+    await team.token(token, 'manage');
+    const tool = async (name, args, headers = slow, code) => {
+      const response = await mf.dispatchFetch(site + '/harbour/mcp', { method: 'POST',
+        headers: { authorization: 'Bearer ' + token, 'content-type': 'application/json', accept: 'application/json, text/event-stream',
+          'x-check-log': 'debug', 'x-request-id': '00000000', ...headers },
+        body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: args } }) });
+      const result = await response.json();
+      assert.deepEqual([result.status, result.dispatches, result.renewed], [200, 1, false]);
+      assert.equal(result.body.result.structuredContent?.error?.code, code);
+      if (code) assert.equal(result.body.result.structuredContent.error.request, result.number);
+      assert.doesNotMatch(JSON.stringify(result.body), /diagnostics|generation|http=debug/);
+      return result;
+    };
+    const observed = async (reply, op, via, workspace = 1, event = 'http.slow') => {
+      const { lines, observations, number } = reply;
+      assert.deepEqual(observations.map(o => [o.number, o.http.op, o.http.workspace]), [[number, op, workspace]]);
+      assert.doesNotMatch(JSON.stringify({ lines, observations }), /private-name|aGk=|not-a-real|__Host|digest/);
+      assert.deepEqual((await lookup(number)).map(p => p.event), [event]);
+      for (const line of lines) assert.deepEqual([line.event, line.via, line.request, line.user, line.workspace],
+        [event, via, number, workspace ?? undefined, workspace ?? undefined]);
+    };
+    const failed = await tool('webhook_list', {}, {}, 'unavailable');
+    await observed(failed, 'webhook.list', 'mcp', 1, 'http.unavailable');
+    assert.equal(failed.lines.length, 1, 'logical refusal, not HTTP 200');
+    await server.faultAt(null);
+    const made = await tool('file_upload', { name, content: 'aGk=' });
+    await observed(made, 'file.upload', 'mcp');
+    assert.equal(made.lines.length, 1);
+    const file_id = made.body.result.structuredContent.file.id;
+    const get = { file_id, inline: true };
+    const read = await call(download, 200, get, slow);
+    await observed(read, 'file.download', 'web');
+    assert.equal(read.lines.length, 1);
+    await observed(await call(upload, 401, { name }, slow, {}), 'file.upload', 'web', null);
+    await observed(await tool('file_download', { file_id }), 'file.download', 'mcp');
+    await call('server.set_log', 200, { log: 'http=debug' });
+    const cleared = await held(server, 'hold get', () => tool('file_download', get, quiet),
+      () => call('server.set_log', 200, {}));
+    assert.deepEqual([cleared.body.result.content[1].text, cleared.extra, cleared.lines], ['hi', null, []]);
+    const bucket = await mf.getR2Bucket('FILES');
+    await bucket.delete((await bucket.list()).objects[0].key);
+    await observed(await tool('file_download', get, slow, 'not_found'), 'file.download', 'mcp');
+    await observed(await call(download, 404, { file_id }, slow), 'file.download', 'web');
+    await server.rejectLogWrite('problem');
+    const saved = await call(upload, 200, { name, content: 'eA==' }, slow);
+    await server.rejectLogWrite(null);
+    assert.deepEqual([saved.observations.length, saved.lines.length, await lookup(saved.number)], [1, 1, []]);
+    assert.equal(JSON.parse(await team.fileCounts()).files, 2);
+    const lost = await call(upload, 503, { name }, { ...quiet, 'x-check-lost': '1' });
+    assert.deepEqual([lost.observations, lost.extra, lost.renewed], [[], null, false]);
+    assert.ok(await server.fits(50 * 1024 * 1024));
+  }, 'http-transfer');
+  console.log('PASS: terminal HTTP and resolved MCP file observations, logical refusals, missing R2 data and failed history writes');
+
+  await run(async mf => {
+    const { call, server, team } = await installation(mf, true);
+    const raise = () => call('server.set_log', 200, { log: 'http=debug' });
+    const send = content => call(upload, 200, { name, content }, quiet);
+    await raise();
+    const made = await held(server, 'hold put', () => send('aGk='), () => server.logDeadline(-1));
+    assert.deepEqual([made.extra, made.lines], [null, []], 'expired while staging');
+    await raise();
+    const get = { file_id: made.body.file.id, inline: true };
+    const read = () => call(download, 200, get, quiet);
+    const blocked = await held(server, 'hold get', read, () => server.rejectLogWrite('resume'));
+    assert.deepEqual([blocked.body.content, blocked.extra, blocked.lines], ['hi', null, []]);
+    await server.rejectLogWrite(null);
+    const ok = await read();
+    assert.equal(ok.lines[0].event, 'http.request');
+    const stale = await held(server, 'hold get', read, async () => {
+      await server.serverVersion('00000000-0000-4000-8000-000000000002');
+      await raise();
+      await server.serverVersion('00000000-0000-4000-8000-000000000001');
+      await raise(); // A to B to A: a matching deployment alone cannot revive the old run.
+    });
+    assert.deepEqual([stale.body.content, stale.extra, stale.lines], ['hi', null, []]);
+    const discarded = await held(server, 'hold put', () => call(upload, 401, { name, content: 'eA==' }, slow),
+      () => server.forget(11));
+    assert.deepEqual([discarded.renewed, discarded.observations.length, discarded.observations[0].http.workspace], [false, 1, 1]);
+    assert.equal((await (await mf.getR2Bucket('FILES')).list()).objects.length, 1, 'no staged bytes after refusal');
+    assert.equal(JSON.parse(await team.fileCounts()).files, 1);
+    assert.ok(await server.fits(50 * 1024 * 1024));
+  }, 'http-transfer-run');
+  console.log('PASS: a transfer uses its original run and final policy, never loses a committed reply to a failed refresh');
+}
+
 export async function httpProblems(run) {
+  await transfers(run);
   await run(async mf => {
     const { call, lookup } = await installation(mf, true);
     const approval = await call('harbour/invite.create', 200, {}, slow);

@@ -40,15 +40,15 @@ pub(super) async fn prepare(server: &mut Server, request: Request, addresses: Rc
     match prepared {
         Ok(Prepared::Inline(plan, content)) => {
             let plan = serde_json::to_string(&(plan, content)).map_err(|_| JsValue::UNDEFINED)?;
-            Ok(Array::of2(&"stage".into(), &plan.into()).into())
+            Ok(server.file_plan("stage", plan))
         }
-        Ok(Prepared::Address(Owner { key, membership }, coming)) => response((|| {
+        Ok(Prepared::Address(Owner { key, membership }, coming)) => server.reply((|| {
             let here = format!("{site}/{}", key.address);
             let owner = (key.id, membership.user);
             let grant = Grant { key, membership, login: login?.ok_or_else(unavailable)? };
             json(upload::address(&here, addresses.for_upload(owner, &grant, coming, Clock.now())?))
         })()),
-        Err(error) => response(Err(error)),
+        Err(error) => server.reply(Err(error)),
     }
 }
 

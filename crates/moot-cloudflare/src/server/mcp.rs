@@ -88,6 +88,7 @@ impl Server {
         head: Head,
         bytes: &[u8],
         number: Number,
+        version: Option<[u8; 32]>,
     ) -> std::result::Result<JsValue, JsValue> {
         let way_in = |error| identity::way_in(error, Some(site.into()), head.workspace.as_deref());
         if let Err(error) = mcp::size(bytes) {
@@ -115,6 +116,7 @@ impl Server {
             let request = serde_json::from_value(serde_json::json!({"site": site, "op": row.id,
                 "address": head.address, "max_upload": head.max_upload, "mcp_number": number}))
             .map_err(|_| JsValue::UNDEFINED)?;
+            let run = self.db.log_run(version, Clock.now()).ok().flatten();
             let asks = Asks::default();
             let result = match self.call::<bool>(&key, Command::CheckScope { hash }).await {
                 Ok(true) => match self.server_input(&asks, row, Ok(arguments), &request, Clock.now()) {
@@ -125,7 +127,14 @@ impl Server {
                 Err(error) => Err(error),
             };
             let _ = self.call::<bool>(&key, Command::McpBearer { hash, touch: true }).await;
-            return completed(call.finish(result.map_err(way_in), number));
+            let mut reply = call.finish(result.map_err(way_in), number);
+            // This resolved server.info never enters the ordinary dispatcher. A workspace
+            // token authorizes it, but a Server operation has no Workspace caller context.
+            if let Some(run) = run {
+                let context = serde_json::to_string(&run.http_context()).ok();
+                reply.diagnostics = serde_json::to_string(&(run.extra(&self.db, Clock.now()), context)).ok();
+            }
+            return completed(reply);
         }
         // Never accept raw routes, cookies, grants or approvals from the RPC envelope.
         let workspace = head.workspace.filter(|_| row.scope == Scope::Workspace);
@@ -150,15 +159,24 @@ pub struct PendingTool {
 
 #[wasm_bindgen]
 impl PendingTool {
-    pub fn finish(self, response: &str) -> std::result::Result<JsValue, JsValue> {
-        let (status, body, _, _, _, _, _): (u16, String, (), Option<String>, (), Option<Value>, Option<String>) =
-            serde_json::from_str(response).map_err(|_| JsValue::UNDEFINED)?;
+    pub fn finish(self, response: &str, diagnostics: Option<String>) -> std::result::Result<JsValue, JsValue> {
+        let (status, body, _, _, _, extra, context): (
+            u16,
+            String,
+            (),
+            Option<String>,
+            (),
+            Option<Value>,
+            Option<String>,
+        ) = serde_json::from_str(response).map_err(|_| JsValue::UNDEFINED)?;
         let result = if status == 200 {
             serde_json::from_str(&body).map_err(|_| unavailable())
         } else {
             Err(serde_json::from_str::<moot_api::ErrorBody>(&body).map_err(|_| JsValue::UNDEFINED)?.error)
         };
-        completed(self.call.finish(result, self.number))
+        let mut reply = self.call.finish(result, self.number);
+        reply.diagnostics = diagnostics.or_else(|| serde_json::to_string(&(extra, context)).ok());
+        completed(reply)
     }
 }
 
@@ -178,7 +196,16 @@ impl Database {
         result.err().map(|error| refusal(number, error)).transpose()
     }
 
-    pub fn mcp(&self, site: String, head: &str, bytes: Vec<u8>, number: &str, binding: Function) -> Promise {
+    pub fn mcp(
+        &self,
+        site: String,
+        head: &str,
+        bytes: Vec<u8>,
+        number: &str,
+        binding: Function,
+        env: &JsValue,
+    ) -> Promise {
+        let version = super::deployment(env);
         let server = Server::new(self, binding);
         let number = Number::read(number);
         let head = serde_json::from_str::<Head>(head);
@@ -187,7 +214,7 @@ impl Database {
             let number = number.ok_or(JsValue::UNDEFINED)?;
             match head {
                 Ok(head) if server.db.kind() == store::Kind::Server => {
-                    server.mcp_reply(&site, head, &bytes, number).await
+                    server.mcp_reply(&site, head, &bytes, number, version).await
                 }
                 _ => completed(Reply::refused(unavailable(), number)),
             }

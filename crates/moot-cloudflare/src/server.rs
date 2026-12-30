@@ -983,11 +983,13 @@ impl Server {
             return Err(row::elsewhere(&op));
         }
         if direct {
-            if let Some(number) = request.mcp_number {
-                // A resolved MCP tool re-enters dispatch with a fresh Server.
+            if let Some(number) = request.mcp_number
+                && !self.log.as_ref().is_some_and(|log| log.producers)
+            {
+                // A transport-only sink still observes a resolved tool without numbered diagnostics.
                 self.transport_keys(op.id, moot_api::AskedHow::Mcp, Some(number));
             }
-            self.begin_producers(op.id, bearer, now);
+            self.begin_producers(op.id, request, now);
             if op.who != Who::Anyone && asks.account.is_none() {
                 if bearer && request.workspace.is_none() {
                     // A finished answer can survive its own grant. An exact match is not a bad key.
@@ -1429,9 +1431,33 @@ impl Server {
     }
 }
 
+/// One private receipt per invocation, never part of a plan or a second admission.
+#[wasm_bindgen]
+pub struct FileLog {
+    run: store::LogRun,
+    context: Option<moot_server::log::HttpContext>,
+}
+
+#[wasm_bindgen]
+impl FileLog {
+    pub fn finish(self, db: &Database, env: &JsValue) -> Option<String> {
+        let extra = self.run.finish(&db.0, deployment(env), Clock.now()).ok()?;
+        let context = self.context.and_then(|value| serde_json::to_string(&value).ok());
+        serde_json::to_string(&(extra, context)).ok()
+    }
+}
+
 impl Server {
-    fn reply(self, result: Result<Value>) -> std::result::Result<JsValue, JsValue> {
-        let (extra, context) = self.log.map_or((None, None), |check| {
+    fn file_plan(&mut self, kind: &str, plan: String) -> JsValue {
+        let parts = js_sys::Array::of2(&kind.into(), &plan.into());
+        if let Some(CheckLog { run: Some(run), context, .. }) = self.log.take() {
+            parts.push(&FileLog { run, context }.into());
+        }
+        parts.into()
+    }
+
+    fn reply(&mut self, result: Result<Value>) -> std::result::Result<JsValue, JsValue> {
+        let (extra, context) = self.log.take().map_or((None, None), |check| {
             let extra = check.run.and_then(|run| run.extra(&self.db, Clock.now()));
             (extra, check.context.and_then(|context| serde_json::to_string(&context).ok()))
         });
@@ -1468,14 +1494,14 @@ impl Database {
                     if request.op == "file.download" {
                         let preparing = staged.is_none();
                         return match server.download(request, addresses, staged, content).await {
-                            Ok(plan) if preparing => {
-                                Ok(js_sys::Array::of2(&"download".into(), &plan.to_string().into()).into())
-                            }
+                            Ok(plan) if preparing => Ok(server.file_plan("download", plan.to_string())),
                             Ok(answer) => {
                                 // Encode once, before releasing the inline transfer reservation.
                                 let cookie = server.cookie.get().filter(|value| refresh_file(&server.db, value));
                                 encode(Ok(answer), cookie, None, None, None)
                             }
+                            Err(error) if preparing => server.reply(Err(error)),
+                            // A failed inline validation may already have a renewal candidate.
                             Err(error) => response(Err(error)),
                         };
                     }
