@@ -27,7 +27,14 @@ fn minute(row: &Row) -> QueryResult<Minute> {
 }
 
 impl LogRun {
-    pub fn record_timing(&self, db: &Store, key: &lifecycle::Key, op: &row::Row, timing: Timing) -> Result<()> {
+    pub fn record_timing(
+        &self,
+        db: &Store,
+        key: &lifecycle::Key,
+        op: &row::Row,
+        timing: Timing,
+        now: Time,
+    ) -> Result<()> {
         let Timing { received, admitted, finished, workspace_wait_ms } = timing;
         if db.kind() != Kind::Server
             || op.scope != Scope::Workspace
@@ -64,7 +71,8 @@ impl LogRun {
                     return Ok(());
                 }
                 lifecycle::check_current(tx, key, false)?;
-                temporary_log::observe(tx, self.version, self.generation, finished)?;
+                // A file receipt can predate cleanup. Never rewind the override clock to the receipt.
+                temporary_log::observe(tx, self.version, self.generation, now)?;
                 let (name, took) = next.slowest.ok_or(Error::Value)?;
                 let sql = "INSERT OR REPLACE INTO workspace_timings
                            (workspace_id, slot, generation, minute, op, slowest_ms, longest_wait_ms)

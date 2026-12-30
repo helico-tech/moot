@@ -853,8 +853,9 @@ impl Server {
     fn record_timing(&self, key: &Key, op: &row::Row, workspace_wait_ms: i64) {
         let Some(check) = &self.log else { return };
         if let (Some(run), Some([received, admitted])) = (&check.run, check.admission) {
-            let timing = store::Timing { received, admitted, finished: Clock.now(), workspace_wait_ms };
-            let _ = run.record_timing(&self.db, key, op, timing);
+            let now = Clock.now();
+            let timing = store::Timing { received, admitted, finished: now, workspace_wait_ms };
+            let _ = run.record_timing(&self.db, key, op, timing, now);
         }
     }
 
@@ -1102,7 +1103,7 @@ impl Server {
                 && let Some((_, Some(wait), _)) = reply.member
             {
                 // A recheck that never reached the handler (or lost its reply) cannot complete a timing.
-                result.confirmed.set(Some((key.clone(), wait)));
+                result.confirmed.set(Some((key.clone(), wait, Clock.now())));
             }
             let answer = match reply.answer {
                 Ok(CallResult::Answer(value)) => Ok(value),
@@ -1448,7 +1449,7 @@ impl Server {
 /// Only the terminal Server can confirm an admitted Workspace reply or failed renewal.
 #[derive(Default)]
 struct FileResult {
-    confirmed: Cell<Option<(Key, i64)>>,
+    confirmed: Cell<Option<(Key, i64, Time)>>,
     not_noted: Cell<bool>,
 }
 
@@ -1480,13 +1481,13 @@ impl FileLog {
     }
 
     pub fn finish(mut self, db: &Database, env: &JsValue, failed_refresh: bool) -> Option<String> {
-        let finished = Clock.now();
-        let extra = self.run.finish(&db.0, deployment(env), finished).ok()?;
-        if let (Some(([received, admitted], (op, initial))), Some((key, wait))) =
+        let now = Clock.now();
+        let extra = self.run.finish(&db.0, deployment(env), now).ok()?;
+        if let (Some(([received, admitted], (op, initial))), Some((key, wait, finished))) =
             (self.timing, self.result.confirmed.take())
         {
             let timing = store::Timing { received, admitted, finished, workspace_wait_ms: initial.max(wait) };
-            let _ = self.run.record_timing(&db.0, &key, &op, timing);
+            let _ = self.run.record_timing(&db.0, &key, &op, timing, now);
         }
         if (failed_refresh || self.result.not_noted.get())
             && let Some((call, base, sink)) = self.credential
