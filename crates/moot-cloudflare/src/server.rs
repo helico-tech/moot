@@ -313,38 +313,68 @@ impl Server {
             return Err(unavailable());
         }
         let now = Clock.now();
-        let (copy, of_an_account) = match &pending.change {
-            Change::Rename(name) => {
-                // The alarm is already armed. A lost reply leaves the marker for reconciliation.
-                let dirty = self.db.write(
-                    |tx, _| {
-                        Self::still_here(tx, key, asks, principal, now)?;
-                        let dirty = lifecycle::current(tx, key)?.dirty;
-                        lifecycle::mark(tx, key, true)?;
-                        Ok(dirty)
-                    },
-                    |_| {},
-                )?;
-                (Some((name.clone(), dirty)), false)
+        self.db.read(|tx| Self::still_here(tx, key, asks, principal, now))?;
+        let departure = pending.departure();
+        if departure.is_some() && matches!(principal, Principal::Session { .. }) {
+            self.db.charge_destroys(asks, now)?;
+        }
+        enum Copy {
+            Name(String),
+            Membership(store::Uid, bool),
+        }
+        let mut of_an_account = false;
+        let copy = match &pending.change {
+            Change::Rename(name) => Some(Copy::Name(name.clone())),
+            Change::Member(member) => {
+                if let Some(user) = member.returning_user() {
+                    self.departure(key, user, "inactive")?;
+                }
+                member.account.map(|uid| Copy::Membership(uid, member.returning))
             }
             Change::CreateBot(bot) => {
                 // Server holds its turn until the workspace write, so no account can take this handle.
-                let free = self.db.read(|tx| {
-                    Self::still_here(tx, key, asks, principal, now)?;
-                    store::handle_is_free(tx, &bot.handle, None, now)
-                })?;
-                (None, !free)
+                of_an_account = !self.db.read(|tx| store::handle_is_free(tx, &bot.handle, None, now))?;
+                None
             }
         };
-        let answer = self.call(key, Command::Directory { principal, pending, of_an_account }).await?;
-        if let Some((name, dirty)) = copy {
-            // Success is final. A name alone cannot settle an earlier handle or membership change.
+        // Pre-mark even for a no-op: a previous write may have lost its reply.
+        let mut dirty = false;
+        if copy.is_some() {
+            dirty = self.db.write(
+                |tx, _| {
+                    let dirty = lifecycle::current(tx, key)?.dirty;
+                    lifecycle::mark(tx, key, true)?;
+                    Ok(dirty)
+                },
+                |_| {},
+            )?;
+        }
+        // A bot cannot speak for presence. Its token sockets revalidate on every page.
+        let leaving = departure.filter(|_| copy.is_some());
+        if let Some(member) = leaving {
+            self.departure(key, member, "begin")?;
+        }
+        let command = Command::Directory { principal, pending, of_an_account };
+        let reply = self.call::<Result<Value>>(key, command).await;
+        if let Some(member) = leaving {
+            let keep = match &reply {
+                Ok(result) => result.is_err(),
+                Err(_) => self.same_member(key, member).await,
+            };
+            self.departure(key, member, if keep { "keep" } else { "forget" })?;
+        }
+        let answer = reply??;
+        if let Some(copy) = copy {
+            // Success is final. A partial copy cannot settle another pending change.
             let _ = self.db.write(
                 |tx, _| {
                     if !lifecycle::current(tx, key)?.active() {
                         return Err(identity::no_workspace().into());
                     }
-                    store::call_workspace(tx, key.id, &name)?;
+                    match copy {
+                        Copy::Name(name) => store::call_workspace(tx, key.id, &name)?,
+                        Copy::Membership(uid, active) => store::set_membership(tx, &uid, key.id, active)?,
+                    }
                     if !dirty {
                         lifecycle::mark(tx, key, false)?;
                     }
@@ -354,6 +384,20 @@ impl Server {
             );
         }
         Ok(answer)
+    }
+
+    fn departure(&self, key: &Key, member: impl Serialize, phase: &str) -> Result<()> {
+        let source = serde_json::to_string(&(key, member)).map_err(|_| unavailable())?;
+        self.withdraw
+            .as_ref()
+            .ok_or_else(unavailable)?
+            .call2(&JsValue::UNDEFINED, &source.into(), &phase.into())
+            .map_err(|_| unavailable())?;
+        Ok(())
+    }
+
+    async fn same_member(&self, key: &Key, member: lifecycle::Membership) -> bool {
+        matches!(self.call::<bool>(key, Command::SameMember(member)).await, Ok(true))
     }
 
     /// Workspace checked the target, role and confirmation. Re-resolve the exact session and
@@ -593,7 +637,13 @@ impl Database {
         serde_json::from_str::<Request>(message).is_ok_and(|r| {
             matches!(
                 r.op.as_str(),
-                "workspace.create" | "workspace.update" | "workspace.delete" | "workspace.restore" | "invite.join"
+                "workspace.create"
+                    | "workspace.update"
+                    | "workspace.delete"
+                    | "workspace.restore"
+                    | "invite.join"
+                    | "user.deactivate"
+                    | "user.reactivate"
             )
         })
     }
@@ -606,6 +656,16 @@ impl Database {
     #[cfg(feature = "worker-checks")]
     pub fn approved_delete(&self, message: &str, binding: Function) -> Promise {
         self.dispatch(message, binding, None, None, true)
+    }
+
+    /// Recheck a deactivation interrupted before Server could clean up socket attachments.
+    pub fn same_member(&self, source: &str, binding: Function) -> Promise {
+        let server = Server { db: self.0.clone(), binding, active: None, withdraw: None };
+        let target = serde_json::from_str::<(Key, lifecycle::Membership)>(source);
+        future_to_promise(async move {
+            let (key, member) = target.map_err(|_| JsValue::UNDEFINED)?;
+            Ok(server.same_member(&key, member).await.into())
+        })
     }
 
     pub fn repair(&self, binding: Function) -> Promise {

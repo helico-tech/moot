@@ -6,6 +6,7 @@ use moot_api::{
 use super::{ADMINS, Cx, file, invalid};
 use crate::auth::Caller;
 use crate::log::event;
+use crate::membership::{STOPS, beneath, conflict, owners_only};
 use crate::store::{self, Out, Sent, Transaction, Uid};
 use crate::{App, auth, membership, text};
 
@@ -123,27 +124,6 @@ fn tell(out: &mut Out, before: &Me, after: &Me) {
     }
 }
 
-/// Who asks, and whom they want to do something to.
-fn beneath(tx: &Transaction, caller: &Caller, who: &UserRef, now: Time) -> store::Result<(Caller, User)> {
-    let me = store::rights(tx, caller, now)?;
-    if me.role == Role::Member {
-        return Err(me.refusal(ADMINS).into());
-    }
-    let user = store::user(tx, who)?;
-    if user.role == Role::Owner && me.role != Role::Owner {
-        return Err(owners_only().into());
-    }
-    Ok((me, user))
-}
-
-fn owners_only() -> ApiError {
-    ApiError::new(ErrorCode::Forbidden, "Only an owner can do this.")
-}
-
-fn conflict(text: impl Into<String>) -> store::Error {
-    ApiError::new(ErrorCode::Conflict, text).into()
-}
-
 /// Whose role somebody can change to this one, as they are now.
 fn who_changes(tx: &Transaction, caller: &Caller, input: &SetRole, now: Time) -> store::Result<User> {
     let (me, user) = beneath(tx, caller, &input.user, now)?;
@@ -191,19 +171,9 @@ pub async fn set_role(app: &App, cx: &Cx, input: SetRole, actor: store::Actor) -
     Ok(changed.await?)
 }
 
-/// Whom somebody can take out. Not themselves: so the last owner stays too, because only an owner gets here for an owner, and that is
-/// another one.
-fn removable(tx: &Transaction, caller: &Caller, who: &UserRef, now: Time) -> store::Result<User> {
-    let (me, user) = beneath(tx, caller, who, now)?;
-    if user.id == me.id { Err(conflict("You can’t deactivate yourself.")) } else { Ok(user) }
-}
-
 pub mod asks {
     use super::*;
     use crate::ops::question::Asked;
-
-    /// What somebody made as an admin ends when they are none any more, and does not come back with them.
-    const STOPS: &str = "Bots whose token they made, and webhooks they made, stop until an admin makes new ones.";
 
     pub async fn set_role(app: &App, cx: &Cx, input: SetRole) -> Result<Asked, ApiError> {
         let (caller, now) = (cx.caller()?.clone(), app.clock.now());
@@ -226,63 +196,19 @@ pub mod asks {
 
     pub async fn deactivate(app: &App, cx: &Cx, input: DeactivateUser) -> Result<Asked, ApiError> {
         let (caller, now) = (cx.caller()?.clone(), app.clock.now());
-        let asked = app.store.read(move |tx| {
-            let user = removable(tx, &caller, &input.user, now)?;
-            let is_in = user.deactivated_at.is_none();
-            let line = format!("@{}, {}", user.handle, text::quoted(&user.name));
-            let lines = match user.kind {
-                UserKind::Bot => vec![line, "Its tokens stop working at once, and it can’t post any more.".into()],
-                UserKind::Human => vec![
-                    line,
-                    format!("Open invite links stop working, so make new ones. {STOPS}"),
-                    // Who is one is not for an admin of a workspace to know.
-                    "If they are a server admin, they can still get in with a sign-in link. A server admin can take that \
-                     away first, in Server settings, People."
-                        .into(),
-                ],
-            };
-            Asked::new(DeactivateUser { user: UserRef::Id(user.id), ..input }, is_in.then_some(lines))
-        });
-        Ok(asked.await?)
+        let asked = app.store.read(move |tx| membership::ask_deactivate(tx, &caller, input, now));
+        Ok(asked.await?.0)
     }
 }
 
 pub async fn deactivate(app: &App, cx: &Cx, input: DeactivateUser, actor: store::Actor) -> Result<User, ApiError> {
     let (caller, now) = (cx.caller()?.clone(), app.clock.now());
-    move_out_or_in(app, false, move |tx, out| {
-        let user = removable(tx, &caller, &input.user, now)?;
-        if user.deactivated_at.is_some() {
-            return Ok(user);
-        }
-        store::deactivate(tx, user.id, now)?;
-        out.note(actor.on("user", user.id).of(user.id));
-        out.check.push(user.id);
-        out.check.extend(store::remove_tokens(tx, user.id)?);
-        if user.kind == UserKind::Human {
-            // They may still have one, and could come in with it as somebody new. A bot never sees one.
-            store::revoke_open_invites(tx, now)?;
-        }
-        let user = User { deactivated_at: Some(now), ..user };
-        out.events.push(Sent::to_everyone(EventBody::UserDeactivated { user: user.clone() }));
-        Ok(user)
-    })
-    .await
+    move_out_or_in(app, false, move |tx, out| membership::deactivate(tx, out, &caller, input, actor, now)).await
 }
 
 pub async fn reactivate(app: &App, cx: &Cx, input: OneUser, actor: store::Actor) -> Result<User, ApiError> {
     let (caller, now) = (cx.caller()?.clone(), app.clock.now());
-    move_out_or_in(app, true, move |tx, out| {
-        let (_, user) = beneath(tx, &caller, &input.user, now)?;
-        if user.deactivated_at.is_none() {
-            return Ok(user);
-        }
-        store::reactivate(tx, user.id)?;
-        out.note(actor.on("user", user.id).of(user.id).role("member"));
-        let user = User { deactivated_at: None, role: Role::Member, ..user };
-        out.events.push(Sent::to_everyone(EventBody::UserUpdated { user: user.clone() }));
-        Ok(user)
-    })
-    .await
+    move_out_or_in(app, true, move |tx, out| membership::reactivate(tx, out, &caller, input, actor, now)).await
 }
 
 /// Does this in the workspace, and then lets the server know who is in it: contract.md, section 2, "When a write needs both

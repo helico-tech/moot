@@ -20,6 +20,7 @@ pub(crate) enum Reader {
 #[derive(Serialize, Deserialize)]
 pub(crate) struct Page {
     user: i64,
+    membership: lifecycle::Membership,
     token: Option<i64>,
     seq: i64,
     more: bool,
@@ -112,6 +113,7 @@ fn page(db: &Store, key: &Key, reader: Reader, after: Option<i64>, budget: &mut 
         if key.id == 0 {
             return Ok(None);
         }
+        let membership = lifecycle::active_membership(tx, user)?;
         let found = match after {
             Some(seq) => replay(tx, user, seq, budget)?,
             None => None,
@@ -121,7 +123,15 @@ fn page(db: &Store, key: &Key, reader: Reader, after: Option<i64>, budget: &mut 
             Some(page) => page,
             None => store::Page { seq: store::newest_seq(tx)?, frames: Vec::new(), more: false },
         };
-        Ok(Some(Page { user, token, seq, more, reset, frames: frames.into_iter().map(|(_, text)| text).collect() }))
+        Ok(Some(Page {
+            user,
+            membership,
+            token,
+            seq,
+            more,
+            reset,
+            frames: frames.into_iter().map(|(_, text)| text).collect(),
+        }))
     })?;
     if page.is_some()
         && let Some(id) = touch
@@ -136,6 +146,7 @@ fn page(db: &Store, key: &Key, reader: Reader, after: Option<i64>, budget: &mut 
 #[serde(deny_unknown_fields)]
 struct Subscription {
     key: Key,
+    membership: lifecycle::Membership,
     user: i64,
     login: Login,
     seq: i64,
@@ -150,6 +161,7 @@ enum Login {
 #[derive(Default, Serialize)]
 struct Batch {
     close: Option<(u16, &'static str)>,
+    superseded: bool,
     next: Option<Subscription>,
     frames: Vec<String>,
     more: bool,
@@ -232,7 +244,11 @@ impl Server {
             // Unanswered readers keep their place. An explicit None means access ended.
             for ((index, sub), page) in waiting.into_iter().zip(pages) {
                 results[index] = Some(match page {
-                    Some(page) if page.user == sub.user => batch(sub.key, sub.login, page)?,
+                    Some(page) if page.membership == sub.membership && page.user == sub.user => {
+                        batch(sub.key, sub.login, page)?
+                    }
+                    // A later membership can have its own, newer presence declaration.
+                    Some(_) => Batch { superseded: true, ..end(Close::DEACTIVATED) },
                     None if matches!(sub.login, Login::Token(_)) => end(Close::SIGNED_OUT),
                     _ => end(Close::DEACTIVATED),
                 });
@@ -246,8 +262,8 @@ fn batch(key: Key, login: Login, page: Page) -> Result<Batch> {
     if page.reset {
         return Ok(Batch { frames: vec![event(None, EventBody::Reset {})?], ..end(Close::RESET) });
     }
-    let next = Subscription { key, user: page.user, login, seq: page.seq };
-    Ok(Batch { frames: page.frames, next: Some(next), more: page.more, close: None })
+    let next = Subscription { key, membership: page.membership, user: page.user, login, seq: page.seq };
+    Ok(Batch { frames: page.frames, next: Some(next), more: page.more, ..Batch::default() })
 }
 
 #[wasm_bindgen]

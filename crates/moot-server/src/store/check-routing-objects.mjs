@@ -17,17 +17,25 @@ export class CheckServer extends Server {
       const [key, command] = JSON.parse(message);
       const op = typeof command === 'string' ? command : Object.keys(command)[0];
       this.lookup = `${id}:${op}`;
-      if (this.fault === `before ${op}` || (this.fault === 'stop both' && ['Commit', 'TokenWorks'].includes(op))) {
+      if (this.fault === `before ${op}` ||
+          (this.fault === 'stop departure' && ['Directory', 'SameMember'].includes(op)) ||
+          (this.fault === 'stop both' && ['Commit', 'TokenWorks'].includes(op))) {
         throw new Error('Interrupted');
       }
-      if (command.Directory?.pending.change.Rename) {
+      const move = command.Directory?.pending.change.Member;
+      if (move?.account && !move.returning && move.active) {
+        const source = this.ctx.storage.kv.get('departure');
+        if (source !== JSON.stringify([key, move.active])) throw new Error('Missing departure marker');
+      }
+      if (move?.account || command.Directory?.pending.change.Rename) {
         const { storage } = this.ctx;
         if (!this.info(key.address).dirty || !(await storage.get('repairAt')) || !(await storage.getAlarm())) {
-          throw new Error('Unprotected remote rename');
+          throw new Error('Unprotected directory write');
         }
       }
       if (op === 'Commit' || op === 'Directory') {
         const team = this.env.WORKSPACES.getByName(id);
+        if (this.fault === 'change member') await team.renameMember();
         if (this.fault === 'use token') await team.useHelperToken();
         if (this.fault === 'expire token') await team.expireToken();
         if (this.fault === 'expire manage') await team.expireManage();
@@ -59,6 +67,43 @@ export class CheckServer extends Server {
       const { key } = this.streams.readers()[0].state.next;
       return JSON.stringify(this.looking(key, Date.now()).sort());
     }
+    if (step === 'members') return String(await team.seedMembers());
+    if (step === 'member state') return JSON.stringify({ ...await team.memberState(), ...this.info('harbour') });
+    if (step === 'rollback member') await team.failNextAction();
+    if (step === 'member bucket') return JSON.stringify(await team.memberBucket(true));
+    if (step === 'member debt') return JSON.stringify(await team.memberBucket(false));
+    if (step === 'session bucket') return JSON.stringify(this.allowances(true));
+    if (step === 'session debt') return JSON.stringify(this.allowances(false));
+    if (step === 'reset requests') this.expireRequests();
+    if (step === 'member repair') return String(await this.runRepair());
+    if (step === 'member invite') await team.memberInvite(1);
+    if (step === 'lose member') await team.loseDirectory();
+    if (step === 'fail member copy') this.failCopy(() => this.info('harbour').memberships);
+    if (step === 'pending member handle') {
+      this.ctx.storage.sql.exec("UPDATE accounts SET handle = 'ben-new' WHERE id = 12");
+      this.ctx.storage.sql.exec("UPDATE workspaces SET dirty = 1 WHERE address = 'harbour'");
+    }
+    if (step.startsWith('fault:')) this.fault = step.slice(6);
+    if (step === 'defer members') {
+      const read = this.streams.read.bind(this.streams);
+      const wake = this.streams.wakeAt.bind(this.streams);
+      this.streams.read = async subs => subs.map(() => null);
+      this.streams.wakeAt = when => wake(Math.max(when, Date.now() + 15_000));
+      this.resumeMembers = () => {
+        this.streams.read = read;
+        this.streams.wakeAt = wake;
+        return this.streams.flush(true);
+      };
+    }
+    if (step === 'resume members') await this.resumeMembers();
+    if (step === 'interrupt departure' || step === 'interrupt before departure') {
+      // Leave both the durable marker and the attachments exactly as at dispatch.
+      this.finishDeparture = () => { this.departure = undefined; };
+      this.streams.flush = async () => {};
+      if (step === 'interrupt departure') await team.loseDirectory();
+      else this.fault = 'before Directory';
+    }
+    if (step === 'interrupted') return String(Boolean(this.ctx.storage.kv.get('departure')));
     if (step === 'close member') {
       const reader = this.streams.readers().find(reader => reader.state.next.user === 2);
       reader.socket.close(1000, 'leaving');
@@ -213,15 +258,17 @@ export class CheckServer extends Server {
     await this.ctx.storage.deleteAlarm();
   }
   failNameCopy() {
+    this.failCopy(() => this.ctx.storage.sql.exec("SELECT name FROM workspaces WHERE address = 'bikes'").one().name);
+  }
+  failCopy(read) {
     const { storage } = this.ctx;
     const current = this.db;
-    const name = () => storage.sql.exec("SELECT name FROM workspaces WHERE address = 'bikes'").one().name;
-    const before = name();
+    const before = read();
     this.db = open({
       sql: storage.sql,
       transactionSync: work => storage.transactionSync(() => {
         const result = work();
-        if (name() !== before) {
+        if (read() !== before) {
           this.db = current;
           throw new Error('Interrupted directory copy');
         }
@@ -271,6 +318,46 @@ export class CheckServer extends Server {
 }
 
 export class CheckWorkspace extends Workspace {
+  loseDirectory() { this.lose = 'Directory'; }
+  async seedMembers() {
+    const { sql } = this.ctx.storage, now = Date.now();
+    sql.exec("UPDATE users SET role = 'admin' WHERE id = 2");
+    await this.writer(true, 2);
+    await this.presenceBot();
+    sql.exec("UPDATE tokens SET created_by = 2 WHERE user_id = 3");
+    sql.exec(`INSERT INTO tokens (user_id, hash, name, may, created_by, created_at)
+      VALUES (3, ?, 'other', 'write', 1, ?)`, await hash('moot_not-a-real-other-bot'), now);
+    for (const id of [1, 2]) {
+      sql.exec(`INSERT INTO push_subscriptions (user_id, session_id, endpoint, p256dh, auth, created_at)
+        VALUES (?, ?, ?, 'test', 'test', ?)`, id, id, `https://push.example/${id}`, now);
+      await this.memberInvite(id);
+    }
+    return sql.exec(`INSERT INTO tokens (user_id, hash, name, may, manage_until, created_by, created_at)
+      VALUES (1, ?, 'manager', 'manage', ?, 1, ?) RETURNING id`,
+      await hash('moot_not-a-real-manager-token'), now + day, now).one().id;
+  }
+  async memberInvite(id) {
+    const now = Date.now();
+    const { sql } = this.ctx.storage;
+    const n = sql.exec('SELECT count(*) AS n FROM invites').one().n;
+    sql.exec('INSERT INTO invites (hash, created_by, created_at, expires_at) VALUES (?, ?, ?, ?)',
+      await hash(`not-a-real-member-invite-${n}`), id, now, now + day);
+  }
+  renameMember() { this.ctx.storage.sql.exec("UPDATE users SET name = 'Benjamin' WHERE id = 2"); }
+  memberBucket(prime) {
+    const { id } = this.ctx.storage.sql.exec("SELECT id FROM tokens WHERE name = 'manager'").one();
+    return this.tokenAllowances(id, prime);
+  }
+  memberState() {
+    const { sql } = this.ctx.storage;
+    return {
+      devices: sql.exec('SELECT user_id FROM push_subscriptions ORDER BY user_id').toArray().map(row => row.user_id),
+      epoch: sql.exec('SELECT membership_epoch FROM users WHERE id = 2').one().membership_epoch,
+      grants: sql.exec('SELECT name FROM tokens ORDER BY id').toArray().map(row => row.name),
+      audit: sql.exec(`SELECT by_id, key, token_id, asked_by, op, "on", target_id, owner_id, role FROM actions
+        WHERE op IN ('user.deactivate', 'user.reactivate') ORDER BY seq`).toArray(),
+    };
+  }
   loseJoin() { this.lose = 'Join'; }
   loseCommit() { this.lose = 'Commit'; }
   async writer(give, owner = 1) {
@@ -372,7 +459,7 @@ export class CheckWorkspace extends Workspace {
     if (!step) return saved;
     if (step === 'fail removal') {
       const calls = this.tokenCalls;
-      const count = value => Object.keys(JSON.parse(value).tokens).length;
+      const count = value => value ? Object.keys(JSON.parse(value).tokens).length : 0;
       this.tokenCalls = (...args) => {
         if (args.length === 1 || count(args[1]) >= count(saved)) return calls(...args);
         this.tokenCalls = calls;

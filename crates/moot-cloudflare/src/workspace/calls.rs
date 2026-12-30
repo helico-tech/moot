@@ -37,9 +37,8 @@ impl Calls<'_> {
         });
     }
 
-    pub fn fill(&self, items: &mut [Token], now: Time) {
-        let Some(first) = items.first() else { return };
-        self.update(first.user_id, |tokens| {
+    pub fn fill(&self, user: i64, items: &mut [Token], now: Time) {
+        self.update(user, |tokens| {
             tokens.retain(|id, minutes| {
                 let Some(item) = items.iter_mut().find(|item| item.id == *id) else { return false };
                 item.last_hour = minutes.last_hour(now);

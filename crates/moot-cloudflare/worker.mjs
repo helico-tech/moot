@@ -86,6 +86,26 @@ export class Server extends DurableObject {
     super(ctx, env);
     this.db = open(ctx.storage, 'server');
     this.streams = new Streams(ctx, this.db, this.send);
+    // Only one deactivation can be in flight under Server's gate. On a cold start,
+    // resolve it before any reader, push check or new declaration can restore a word.
+    this.departure = ctx.storage.kv.get('departure');
+    if (this.departure) ctx.blockConcurrencyWhile(() => this.recoverDeparture());
+  }
+
+  async recoverDeparture() {
+    const source = this.departure;
+    const keep = await this.db.same_member(source, this.send);
+    this.finishDeparture(source, keep);
+  }
+
+  finishDeparture(source, keep) {
+    if (this.departure !== source) throw new Error('Unexpected departure');
+    if (!keep) {
+      const [key, { user }] = JSON.parse(source);
+      this.streams.forgetMember(key, user);
+    }
+    this.ctx.storage.kv.delete('departure');
+    this.departure = undefined;
   }
 
   // The push coordinator asks once for a room, then for one recipient just before sending.
@@ -151,13 +171,27 @@ export class Server extends DurableObject {
         const snapshot = this.streams.presence.snapshot(this.streams.readers(), null, Date.now(), true);
         return JSON.stringify(snapshot.active(JSON.parse(room)));
       };
-      const withdraw = source => {
+      if (this.departure) await this.recoverDeparture();
+      const withdraw = (source, phase) => {
+        if (phase === 'inactive') {
+          const [key, user] = JSON.parse(source);
+          return this.streams.forgetMember(key, user);
+        }
+        if (phase === 'begin') {
+          this.ctx.storage.kv.put('departure', source);
+          this.departure = source;
+          return;
+        }
+        if (phase) return this.finishDeparture(source, phase === 'keep');
         const [key, { user, token }] = JSON.parse(source);
         this.streams.changed.add(String(key.id));
         this.streams.said = { key, user, revoked: token };
       };
       try { return await this.db.request(message, this.send, active, withdraw); }
-      finally { await this.streams.flush(); }
+      finally {
+        if (this.departure) await this.recoverDeparture();
+        await this.streams.flush();
+      }
     });
   }
 

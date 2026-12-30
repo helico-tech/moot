@@ -79,9 +79,193 @@ function looking() {
   assert.deepEqual(live.looking(key, 1001, 3), []);
 }
 
+async function membershipChanges(mf, fixture, post) {
+  const manager = { authorization: 'Bearer moot_not-a-real-manager-token' };
+  const writer = { authorization: 'Bearer moot_not-a-real-presence-token' };
+  const bot = { authorization: 'Bearer moot_not-a-real-bot-token' };
+  const other = { authorization: 'Bearer moot_not-a-real-other-bot' };
+  const state = async () => JSON.parse(await fixture('member state'));
+  const boot = (who = owner, status) => post('client.boot', {}, who, status);
+  const deactivate = (user, who = owner, status, sure = true) => post('user.deactivate', { user, sure }, who, status);
+  const reactivate = (user, who = owner, status) => post('user.reactivate', { user }, who, status);
+  const say = who => post('presence.set', { state: 'active' }, who);
+  const mine = async () => (await post('account.show', {}, member)).workspaces;
+  const invites = async () => (await post('invite.list', {}, owner)).count;
+  const repair = async () => assert.equal(await fixture('member repair'), 'true');
+  await fixture('seed');
+  await post('workspace.create', { address: 'harbour', name: 'Harbour' }, owner);
+  await fixture('team');
+  await post('invite.join', { url: `${site}/harbour/invite#not-a-real-invite` }, member);
+  for (const [who, status] of [[{}, 401], [session('cal'), 404], [member, 403], [token, 403]]) {
+    await deactivate(false, who, status);
+    await reactivate(false, who, status);
+  }
+  const tokenId = Number(await fixture('members'));
+  for (const op of [deactivate, reactivate]) {
+    assert.equal((await op(1, member, 403)).error.message, 'Only an owner can do this.');
+    await op(JSON.rawJSON('9223372036854775807'), owner, 404);
+    await op('nobody', owner, 404);
+    await op(2, writer, 403);
+    await op(2, bot, 403);
+  }
+  assert.equal((await deactivate('ana', owner, 409)).error.message, 'You can’t deactivate yourself.');
+  await post('user.deactivate', { user: 2, sure: true, returning: true }, owner, 400);
+  await post('user.reactivate', { user: 2, role: 'owner' }, owner, 400);
+  assert.equal((await reactivate('ben')).role, 'admin');
+  const before = await boot();
+  const observer = await openSocket(mf, url, owner);
+  await caughtUp(observer, before.seq);
+  await say(member); // a spare word on the observer, with no socket of its own
+  await fixture('interrupt before departure');
+  await deactivate(2, owner, 503);
+  assert.equal(await fixture('interrupted'), 'true');
+  await hibernateServer(mf, 'CheckServer');
+  assert.equal(await fixture('interrupted'), 'false');
+  assert.equal(await fixture('looking'), '[2]'); // live probe, no withdrawal
+  await fixture('fault:stop departure');
+  await deactivate(2, owner, 503);
+  assert.equal(await fixture('looking'), '[]'); // neither reply, no durable grant was removed
+  await fixture('reset fault');
+  await say(member);
+  await fixture('rollback member');
+  await deactivate(2, owner, 500);
+  assert.equal(await fixture('looking'), '[2]');
+  assert.equal(await invites(), 2);
+  assert.deepEqual((await state()).devices, [1, 2]);
+  assert.equal((await state()).epoch, 0);
+  await fixture('fault:change member');
+  await deactivate('ben', owner, 409);
+  await fixture('reset fault');
+  await repair();
+  assert.equal((await boot(member)).seq, before.seq);
+  const initial = JSON.parse(await fixture('member bucket'));
+  const { error } = await deactivate('@BEN', manager, 400, false);
+  assert.equal(error.field, 'sure');
+  assert.deepEqual(error.about.input, { user: 2 });
+  assert.equal(error.about.lines[0], '@ben, “Benjamin”');
+  assert.match(error.about.lines[1], /Open invite links stop working/);
+  assert.match(error.about.lines[2], /If they are a server admin/);
+  assert.equal(JSON.parse(await fixture('member debt')).token_destroys, initial.token_destroys);
+  const old = await openSocket(mf, url, member);
+  await caughtUp(old, before.seq, [2]);
+  await presence(observer, [2]);
+  const program = await openSocket(mf, url, writer);
+  const grant = await openSocket(mf, url, bot);
+  for (const stream of [program, grant]) await caughtUp(stream, before.seq, [2]);
+  await say(writer);
+  await hibernateServer(mf, 'CheckServer');
+  await fixture('fail member copy');
+  const out = await deactivate(2, manager);
+  assert.ok(out.deactivated_at);
+  assert.equal(out.role, 'admin');
+  const debt = JSON.parse(await fixture('member debt'));
+  assert.equal(debt.token - initial.token, 100); // one preview, one confirmed operation
+  assert.equal(debt.token_destroys - initial.token_destroys, 10_000);
+  assert.deepEqual((await frame(observer, 'user.deactivated', before.seq + 1)).user, out);
+  await presence(observer, []);
+  assert.equal(await fixture('looking'), '[]');
+  assert.deepEqual(await mine(), []);
+  await boot(member, 404);
+  await boot(writer, 401);
+  await boot(bot, 401);
+  await boot(other);
+  assert.equal(await invites(), 0);
+  const lost = await state();
+  assert.deepEqual([lost.memberships, lost.dirty, lost.epoch, lost.devices], [2, 1, 1, [1]]);
+  assert.deepEqual(lost.grants, ['check', 'other', 'manager']);
+  assert.deepEqual(lost.audit, [{ by_id: 1, key: 'token', token_id: tokenId, asked_by: null, op: 'user.deactivate',
+    on: 'user', target_id: 2, owner_id: 2, role: null }]);
+  await fixture('member invite');
+  await deactivate(3, manager, 429);
+  assert.deepEqual(await deactivate('ben', manager, 200, false), out);
+  assert.equal((await state()).memberships, 1); // no-op retried the copy, not the write
+  assert.equal(await invites(), 1);
+  assert.equal((await state()).epoch, 1);
+  await repair();
+  await fixture('fault:expire manage');
+  const refused = await reactivate(2, manager, 403);
+  await fixture('reset fault');
+  assert.equal(refused.error.open_url, `${site}/harbour/settings/tokens`);
+  assert.deepEqual(refused, await reactivate(2, manager, 403));
+  await fixture('lose member');
+  await reactivate(2, owner, 503);
+  assert.deepEqual(await mine(), []);
+  const back = await reactivate('ben');
+  assert.equal(back.role, 'member');
+  assert.equal((await mine())[0].role, 'member');
+  assert.deepEqual((await boot(member)).me.user, back);
+  for (const who of [writer, bot]) await boot(who, 401);
+  assert.deepEqual((await frame(observer, 'user.updated', before.seq + 2)).user, back);
+  const history = await post('event.list', { since: before.seq }, member);
+  assert.deepEqual(history.items.map(e => e.data.user), [out, back]);
+  const restored = await state();
+  assert.equal(restored.audit.length, 2);
+  assert.deepEqual(restored.audit[1], { by_id: 1, key: 'session', token_id: null, asked_by: null, op: 'user.reactivate',
+    on: 'user', target_id: 2, owner_id: 2, role: 'member' });
+  assert.deepEqual(restored.devices, [1]);
+  await repair();
+  const allowance = JSON.parse(await fixture('session bucket'));
+  const preview = await deactivate('helper', owner, 400, false);
+  assert.match(preview.error.about.lines[1], /Its tokens stop working/);
+  assert.equal(preview.error.about.lines.length, 2);
+  await deactivate(3);
+  await deactivate(3, owner, 200, false);
+  await deactivate(2, owner, 429);
+  assert.equal(JSON.parse(await fixture('session debt')).session_destroys - allowance.session_destroys, 10_000);
+  await fixture('reset requests');
+  await reactivate(3);
+  assert.equal(await invites(), 1);
+  await boot(other, 401);
+  assert.equal((await state()).memberships, 2);
+
+  // Keep the old socket pending through a lost deactivation and immediate reactivation.
+  const stale = await openSocket(mf, url, member);
+  await caughtUp(stale, (await boot()).seq);
+  await say(member);
+  await presence(stale, [2]);
+  await fixture('defer members');
+  await fixture('lose member');
+  await deactivate(2, owner, 503);
+  assert.equal(await fixture('looking'), '[]');
+  await reactivate(2);
+  await say(member);
+  await fixture('resume members');
+  assert.equal(await fixture('looking'), '[2]'); // the old close cannot erase a newer claim
+  await repair();
+  await say(owner);
+  await say(member); // the owner carries this disconnected user's spare
+  await fixture('interrupt departure');
+  await deactivate(2, owner, 503);
+  assert.equal(await fixture('interrupted'), 'true');
+  await hibernateServer(mf, 'CheckServer');
+  assert.equal(await fixture('looking'), '[1]');
+  assert.equal(await fixture('interrupted'), 'false');
+  await hibernateServer(mf, 'CheckServer');
+  assert.equal(await fixture('looking'), '[1]');
+  assert.equal((await state()).memberships, 2);
+  await repair();
+  assert.equal((await state()).memberships, 1);
+  await fixture('pending member handle');
+  await reactivate(2);
+  assert.equal((await state()).dirty, 1);
+  await repair();
+  assert.equal((await boot(member)).me.user.handle, 'ben-new');
+  assert.deepEqual((await boot()).active_user_ids, [1]);
+  // None of the four sockets can receive a frame from the later membership.
+  await Promise.all([close(old, 4401, 'deactivated'), close(program, 4401, 'signed out'),
+    close(grant, 4401, 'signed out'), close(stale, 4401, 'deactivated')]);
+  observer.socket.close();
+  console.log('PASS: membership previews, no-ops, charging, audit, token grants, subscriptions, repair, epochs and interrupted presence withdrawal');
+}
+
 export async function streams(config, resourcePersistencePath) {
   crowded();
   looking();
+  await checkStreams(config, `${resourcePersistencePath}-members`, membershipChanges);
+  await checkStreams(config, resourcePersistencePath);
+}
+
+async function checkStreams(config, resourcePersistencePath, check) {
   const mf = new Miniflare({ host: '127.0.0.1', port: 0, cf: false, enableDevRegistry: false,
     resourcePersistencePath, workers: [{ config }] });
   const fixture = async step => {
@@ -90,13 +274,15 @@ export async function streams(config, resourcePersistencePath) {
     return response.text();
   };
   const post = async (op, body, who, status = 200) => {
-    const prefix = ['typing.start', 'presence.set', 'client.boot', 'token.revoke', 'event.list'].includes(op) ? '/harbour' : '';
+    const prefix = ['typing.start', 'presence.set', 'client.boot', 'token.revoke', 'event.list',
+      'user.deactivate', 'user.reactivate', 'invite.list'].includes(op) ? '/harbour' : '';
     const response = await mf.dispatchFetch(`${site}${prefix}/api/v1/${op}`, { method: 'POST',
       headers: { ...who, 'content-type': 'application/json' }, body: JSON.stringify(body) });
     assert.equal(response.status, status, op);
     return response.json();
   };
   try {
+    if (check) return await check(mf, fixture, post);
     const first = await fixture('seed');
     await post('workspace.create', { address: 'harbour', name: 'Harbour' }, owner);
     await fixture('team');

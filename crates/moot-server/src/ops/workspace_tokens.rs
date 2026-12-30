@@ -9,10 +9,10 @@ use moot_api::{ApiError, Done, ErrorCode, List, ListTokens, RevokeToken, Role, T
 /// How many one person or bot can have. The list always fits on one page.
 pub const MOST: u32 = 50;
 
-pub fn list(tx: &Transaction, caller: &Caller, input: ListTokens, now: Time) -> store::Result<List<Token>> {
+pub fn list(tx: &Transaction, caller: &Caller, input: ListTokens, now: Time) -> store::Result<(i64, List<Token>)> {
     let of = whose(tx, caller, input.user.as_ref(), now)?;
     let items = store::tokens_of(tx, of, View { now, mine: caller.token() })?;
-    Ok(List { count: items.len() as u32, limit: MOST, truncated: false, next_cursor: None, items })
+    Ok((of, List { count: items.len() as u32, limit: MOST, truncated: false, next_cursor: None, items }))
 }
 
 /// The two ids resolved by the authorized preview, never by the client.

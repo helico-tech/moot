@@ -1,10 +1,14 @@
 //! The workspace side of creation, invitations and switching. No call to the server while a transaction is open.
+use crate::access::ADMINS;
+use crate::identity::Caller;
 use crate::input::Page;
+use crate::preview::Asked;
 use crate::store::{self, Actor, Handles, NewUser, Out, Result, Sent, Transaction, Uid};
 use crate::text;
 use moot_api::{
-    Account, ApiError, Channel, ChannelKind, ChannelRef, CreateBot, ErrorCode, EventBody, Invite, InviteShown, Level,
-    List, ListUsers, Me, MyWorkspace, Notify, OneUser, Role, Standing, Time, UpdateWorkspace, User, UserRef, Workspace,
+    Account, ApiError, Channel, ChannelKind, ChannelRef, CreateBot, DeactivateUser, ErrorCode, EventBody, Invite,
+    InviteShown, Level, List, ListUsers, Me, MyWorkspace, Notify, OneUser, Role, Standing, Time, UpdateWorkspace, User,
+    UserKind, UserRef, Workspace,
 };
 
 /// One snapshot for the page. A later write has a later sequence and comes on the stream.
@@ -32,6 +36,106 @@ pub fn list_users(input: ListUsers) -> std::result::Result<impl FnOnce(&Transact
 
 pub fn show_user(tx: &Transaction, input: OneUser) -> Result<User> {
     store::user(tx, &input.user)
+}
+
+/// Who asks, and whom they want to do something to.
+pub fn beneath(tx: &Transaction, caller: &Caller, who: &UserRef, now: Time) -> store::Result<(Caller, User)> {
+    let me = store::rights(tx, caller, now)?;
+    if me.role == Role::Member {
+        return Err(me.refusal(ADMINS).into());
+    }
+    let user = store::user(tx, who)?;
+    if user.role == Role::Owner && me.role != Role::Owner {
+        return Err(owners_only().into());
+    }
+    Ok((me, user))
+}
+
+pub(crate) fn owners_only() -> ApiError {
+    ApiError::new(ErrorCode::Forbidden, "Only an owner can do this.")
+}
+
+pub(crate) fn conflict(text: impl Into<String>) -> store::Error {
+    ApiError::new(ErrorCode::Conflict, text).into()
+}
+
+/// Whom somebody can take out. Not themselves: so the last owner stays too, because only an owner gets here for an owner, and that is
+/// another one.
+fn removable(tx: &Transaction, caller: &Caller, who: &UserRef, now: Time) -> store::Result<User> {
+    let (me, user) = beneath(tx, caller, who, now)?;
+    if user.id == me.id { Err(conflict("You can’t deactivate yourself.")) } else { Ok(user) }
+}
+
+/// What somebody made as an admin ends when they are none any more, and does not come back with them.
+pub(crate) const STOPS: &str =
+    "Bots whose token they made, and webhooks they made, stop until an admin makes new ones.";
+
+pub fn ask_deactivate(
+    tx: &Transaction,
+    caller: &Caller,
+    input: DeactivateUser,
+    now: Time,
+) -> store::Result<(Asked, User)> {
+    let user = removable(tx, caller, &input.user, now)?;
+    let is_in = user.deactivated_at.is_none();
+    let line = format!("@{}, {}", user.handle, text::quoted(&user.name));
+    let lines = match user.kind {
+        UserKind::Bot => vec![line, "Its tokens stop working at once, and it can’t post any more.".into()],
+        UserKind::Human => vec![
+            line,
+            format!("Open invite links stop working, so make new ones. {STOPS}"),
+            // Who is one is not for an admin of a workspace to know.
+            "If they are a server admin, they can still get in with a sign-in link. A server admin can take that \
+                     away first, in Server settings, People."
+                .into(),
+        ],
+    };
+    let asked = Asked::new(DeactivateUser { user: UserRef::Id(user.id), ..input }, is_in.then_some(lines))?;
+    Ok((asked, user))
+}
+
+pub fn deactivate(
+    tx: &Transaction,
+    out: &mut Out,
+    caller: &Caller,
+    input: DeactivateUser,
+    actor: Actor,
+    now: Time,
+) -> store::Result<User> {
+    let user = removable(tx, caller, &input.user, now)?;
+    if user.deactivated_at.is_some() {
+        return Ok(user);
+    }
+    store::deactivate(tx, user.id, now)?;
+    out.note(actor.on("user", user.id).of(user.id));
+    out.check.push(user.id);
+    out.check.extend(store::remove_tokens(tx, user.id)?);
+    if user.kind == UserKind::Human {
+        // They may still have one, and could come in with it as somebody new. A bot never sees one.
+        store::revoke_open_invites(tx, now)?;
+    }
+    let user = User { deactivated_at: Some(now), ..user };
+    out.events.push(Sent::to_everyone(EventBody::UserDeactivated { user: user.clone() }));
+    Ok(user)
+}
+
+pub fn reactivate(
+    tx: &Transaction,
+    out: &mut Out,
+    caller: &Caller,
+    input: OneUser,
+    actor: Actor,
+    now: Time,
+) -> store::Result<User> {
+    let (_, user) = beneath(tx, caller, &input.user, now)?;
+    if user.deactivated_at.is_none() {
+        return Ok(user);
+    }
+    store::reactivate(tx, user.id)?;
+    out.note(actor.on("user", user.id).of(user.id).role("member"));
+    let user = User { deactivated_at: None, role: Role::Member, ..user };
+    out.events.push(Sent::to_everyone(EventBody::UserUpdated { user: user.clone() }));
+    Ok(user)
 }
 
 pub fn workspace_name(input: UpdateWorkspace) -> std::result::Result<String, ApiError> {

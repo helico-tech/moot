@@ -75,6 +75,7 @@ pub enum Command {
     Directory { principal: Principal, pending: Pending, of_an_account: bool },
     Commit { principal: Principal, op: String, checked: Checked },
     TokenWorks(Target),
+    SameMember(lifecycle::Membership),
     VerifyPurge,
     Forget,
 }
@@ -214,8 +215,8 @@ impl Database {
                 let input = input::json(content_type.as_deref(), body.as_bytes());
                 access::key_opens(&asks, &row, input.as_ref().ok())?;
                 let fields = Value::Object(input::fields(&row, input?)?);
-                if matches!(row.id, "workspace.update" | "user.create_bot") {
-                    let pending = Pending::prepare(row.id, caller, fields);
+                if matches!(row.id, "workspace.update" | "user.create_bot" | "user.deactivate" | "user.reactivate") {
+                    let pending = Pending::prepare(self, &asks, &row, fields, now);
                     if pending.is_err() {
                         self.touch_token(caller, now);
                     }
@@ -234,8 +235,9 @@ impl Database {
                 let answer = (|| match row.id {
                     "token.list" => {
                         let input = input::read(fields)?;
-                        let mut list = db.read(|tx| moot_server::workspace_tokens::list(tx, caller, input, now))?;
-                        calls.fill(&mut list.items, now);
+                        let (user, mut list) =
+                            db.read(|tx| moot_server::workspace_tokens::list(tx, caller, input, now))?;
+                        calls.fill(user, &mut list.items, now);
                         json(list)
                     }
                     "invite.list" => {
@@ -346,7 +348,7 @@ impl Database {
                 json(answer.map(CallResult::Answer))
             }
             Command::Directory { principal, pending, of_an_account } => {
-                pending.commit(self, &key, principal, of_an_account, now)
+                json(pending.commit(self, &key, principal, of_an_account, now))
             }
             Command::Commit { principal, op, checked } => {
                 let row = row::find(&op).ok_or_else(unavailable)?;
@@ -360,6 +362,10 @@ impl Database {
                 }
                 json(result)
             }
+            Command::SameMember(original) => json(db.read(|tx| {
+                lifecycle::gate(tx, &key, false)?;
+                Ok(lifecycle::active_membership(tx, original.user)? == original)
+            })?),
             Command::TokenWorks(target) => json(db.read(|tx| {
                 lifecycle::gate(tx, &key, false)?;
                 Ok(store::listening(tx, target.token, target.user, now)?.is_some())

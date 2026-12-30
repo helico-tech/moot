@@ -551,9 +551,16 @@ async function directoryOps(mf, call, server, team) {
   assert.equal((await list(admin, 3)).items[0].last_hour, 0);
   await team.primeAllowance('token', ids.helper, 0);
   await list(helper);
+  await team.calls(3, 'fail removal');
   await call('bikes/token.revoke', { sure: true }, helper);
-  assert.equal(await team.calls(3), undefined);
+  assert.ok(JSON.parse(await team.calls(3)).tokens[ids.helper]);
   assert.equal((await list(admin, 3)).count, 0);
+  assert.equal(await team.calls(3), undefined);
+  await list(directoryToken('cal'));
+  await team.expireToken();
+  assert.ok(JSON.parse(await team.calls(2)).tokens[ids.cal]);
+  assert.equal((await list(cal)).count, 0);
+  assert.equal(await team.calls(2), undefined);
 
   const before = await boot();
   const socket = await openSocket(mf, `${site}/bikes/api/v1/events?since=${before.seq}`, reader);

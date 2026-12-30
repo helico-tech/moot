@@ -3,7 +3,7 @@
 import { Presence } from './presence.mjs';
 
 const heartbeat = 15_000;
-const version = 1;
+const version = 2; // each subscription carries the membership it opened with
 const maxReaders = 64;
 
 function sameKey(a, b) {
@@ -102,6 +102,23 @@ export class Streams {
     return readers;
   }
 
+  // Scrub every copy before clearing the durable interruption marker. Do not rely on a
+  // delivery batch: the user may have no socket, or a socket still waiting to resume.
+  forgetMember(key, user) {
+    this.changed.add(String(key.id));
+    this.presence.say({ key, user, active: false });
+    for (const socket of this.ctx.getWebSockets()) {
+      const state = attached(socket);
+      if (!state || !sameKey(state.next.key, key)) continue;
+      const said = state.next.user === user ? undefined : state.said;
+      const spare = state.spare && JSON.parse(state.spare).filter(word => word[0] !== user);
+      const saved = spare?.length ? JSON.stringify(spare) : undefined;
+      if (state.said !== said || state.spare !== saved) {
+        socket.serializeAttachment({ ...state, said, spare: saved });
+      }
+    }
+  }
+
   full(readers, next) {
     let count = 0;
     for (const { state: { next: other } } of readers) {
@@ -168,7 +185,7 @@ export class Streams {
       let withdrew = false;
       for (const [i, { state }] of group.entries()) {
         const close = pages?.[i]?.close;
-        if (close && this.presence.ended(state.next, close[1])) withdrew = true;
+        if (close && !pages[i].superseded && this.presence.ended(state.next, close[1])) withdrew = true;
       }
       if (withdrew) {
         this.presence.snapshot(readers, null, now, false);
