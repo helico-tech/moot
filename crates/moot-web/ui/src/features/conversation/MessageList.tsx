@@ -204,7 +204,10 @@ export function MessageList<T extends Row>({ label, messages, row, top, middle =
     setFocused(keyOf(message));
     scroll((options) => list.scrollToIndex(index, { align: "auto", ...options }));
   };
+  // A page further on the focus comes along, to the nearest message that is all there. Until it has, no key does anything to the one that is out of sight.
+  const turned = useRef(false);
   const toNewest = (takes: boolean) => {
+    turned.current = false; // the page that still turned has no say any more
     if (takes || kept >= 0) {
       wanted.current = count - 1;
       setFocused(keyOf(at(count - 1)));
@@ -224,8 +227,6 @@ export function MessageList<T extends Row>({ label, messages, row, top, middle =
     const there = list.measurementsCache.slice(from, to + 1).filter(({ index }) => at(index)), whole = there.filter(({ start, end }) => start >= (top && top + FADE) && end <= top + clientHeight - FADE);
     return whole.length ? whole : there;
   };
-  // A page further on the focus comes along, to the nearest message that is all there. Until it has, no key does anything to the one that is out of sight.
-  const turned = useRef(false);
   const turn = (by: number) => {
     turned.current = true;
     if (by === Infinity) return toEnd();

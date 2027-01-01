@@ -408,6 +408,11 @@ test.describe("with the demo team", () => {
     await keys.press("ArrowUp");
     await expect.poll(id).toBeLessThan(newest);
     await expect(page.getByRole("button", { name: "Jump to latest" })).toHaveCount(0);
+    // While a page still turns too: Esc ends that, and the next key is not lost.
+    await last.focus();
+    for (const key of ["PageUp", "Escape", "ArrowUp"]) await keys.press(key);
+    await expect.poll(id).toBeLessThan(newest);
+    await expect(page.getByRole("button", { name: "Jump to latest" })).toHaveCount(0);
   });
 
   test("the way to the messages moves nothing, and starts at the first new one @webkit", async ({ page, browserName }) => {
