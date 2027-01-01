@@ -31,7 +31,7 @@ export function Login() {
   );
   if (needsSetup) return (
     <Card title="This server isn’t set up yet" text={<>Run{"\u00a0"}<Command>setup-link</Command> on the server, and open the link it prints.</>}>
-      <p className="text-sm text-muted-foreground">Have a setup key? <TextLink href="/setup">Set up moot</TextLink></p>
+      <p className="text-sm text-muted-foreground">If you already have a setup key, you can use it instead. <TextLink href="/setup">Set up moot</TextLink></p>
     </Card>
   );
 

@@ -13,7 +13,7 @@ type Props = {
 };
 
 const Frame = ({ name, children }: { name: string; children: ReactNode }) => (
-  <main aria-label={name} tabIndex={-1} className="h-(--screen) overflow-y-auto bg-background px-6 pt-[20vh] pb-6 outline-none tall-phone:scroll-pb-18 max-sm:pt-[max(24px,env(safe-area-inset-top))]">
+  <main aria-label={name} tabIndex={-1} className="h-(--screen) overflow-y-auto bg-background px-6 pt-[20vh] pb-[max(24px,var(--safe-bottom))] outline-none tall-phone:scroll-pb-18 max-sm:pt-[max(24px,env(safe-area-inset-top))]">
     <div className="mx-auto max-w-100">
       <img src={logo} alt="" className="size-10" />
       {children}
@@ -70,7 +70,7 @@ type SubmitProps = {
  * As the first thing of the form it has no gap of its own: the card's is there.
  */
 export const Submit = ({ busy, disabled = false, beside, below, children }: SubmitProps) => (
-  <div className={cn(below && "flex-col", "flex gap-2 bg-background pt-2 first:pt-0 max-sm:-mt-1 max-sm:-mb-3 max-sm:flex-col max-sm:py-3 max-sm:first:mt-0 max-sm:first:pt-0 tall-phone:sticky tall-phone:-bottom-6 tall-phone:before:pointer-events-none tall-phone:before:absolute tall-phone:before:inset-x-0 tall-phone:before:bottom-full tall-phone:before:h-2 tall-phone:before:bg-linear-to-t tall-phone:before:from-background")}>
+  <div className={cn(below && "flex-col", "flex gap-2 bg-background pt-2 first:pt-0 max-sm:-mt-1 max-sm:-mb-3 max-sm:flex-col max-sm:py-3 max-sm:first:mt-0 max-sm:first:pt-0 tall-phone:sticky tall-phone:bottom-[calc(var(--safe-bottom)-24px)] tall-phone:before:pointer-events-none tall-phone:before:absolute tall-phone:before:inset-x-0 tall-phone:before:bottom-full tall-phone:before:h-2 tall-phone:before:bg-linear-to-t tall-phone:before:from-background")}>
     <Button type="submit" variant="primary" size="lg" className={below ? undefined : "sm:flex-1"} loading={busy === "server" || busy === "browser"} disabled={disabled || busy === "provider"}>{busy === "browser" ? "Look at your browser…" : children}</Button>
     {beside}{below}
   </div>

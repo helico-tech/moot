@@ -46,8 +46,9 @@ No tag or published release is needed for this trial. The browser tester needs n
 3. Set `MOOT_URL` to the exact public HTTPS origin you control. For example, for the Worker `moot` on the
    subdomain `team`, use `https://moot.team.workers.dev`. Use lowercase, without a trailing slash, path, query
    or fragment. Prefer the final custom domain before setup. Never derive the address from request headers.
-   For `MOOT_SETUP_KEY`, generate 32 fresh random bytes with a trusted local generator. Use unpadded base64url
-   (43 characters). Or use **Make setup key** [below](#make-a-key-in-the-browser). Do not set `MOOT_RESCUE_KEY`.
+   Choose your own value for the Worker secret `MOOT_SETUP_KEY`. Use **Make setup key**
+   [below](#make-a-key-in-the-browser), or generate 32 fresh random bytes with a trusted local generator and
+   encode them as unpadded base64url (43 characters). Do not set `MOOT_RESCUE_KEY`.
 4. Check `SERVER` and `WORKSPACES` use the `Server` and `Workspace` SQLite classes, `FILES` is the new private
    R2 bucket, `ASSETS` is the built app and `VERSION` is Worker version metadata. Keep public Fetch routing and
    Worker-first asset handling. Leave application logs on, invocation logs and traces off, and query redaction on.
@@ -58,6 +59,7 @@ No tag or published release is needed for this trial. The browser tester needs n
 6. Visit `/setup` at that address. Choose **Use a setup key**, paste the key in the masked field, make a passkey
    and create the first administrator and workspace. Check you can sign out and back in. Successful setup disables
    that key permanently. Remove the secret in the dashboard and deploy again. Keep `MOOT_URL`.
+   If you lose the key before setup, set a new `MOOT_SETUP_KEY`, deploy, and use the new key.
 
 ## Make a key in the browser
 
@@ -79,8 +81,8 @@ as above. At generation, before editing the deployment, record the current UTC U
 Set the Worker secret `MOOT_RESCUE_KEY` to `handle:activation:random`, using the administrator's handle,
 that timestamp and the new 43 characters. Deploy.
 Open `/link` in a fresh tab with no fragment. Check **Deployment** against the new Worker version ID in Cloudflare.
-This confirms the server saw the change, not that the key works. Paste only the last 43 characters in the masked
-field. It works once and expires ten minutes after generation. Register a passkey.
+This confirms the server saw the change, not that the key works. In the masked field, paste only the 43 characters
+that follow the last colon in the Worker secret. It works once and expires ten minutes after generation. Register a passkey.
 
 After use or cancellation, remove the rescue secret, deploy and repeat the `/link` check against the **new** ID.
 Do not roll back with an unconfirmed removal. A missing or wrong ID is not confirmation. Never reuse a key.

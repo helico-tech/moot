@@ -9,7 +9,7 @@ import { Form } from "@/components/ui/field";
 import { keepInTab } from "@/lib/tab";
 import { AccountForm } from "./AccountForm";
 import { Card, Submit } from "./Card";
-import { useOperatorKey } from "./OperatorKey";
+import { KeyHelper, useOperatorKey } from "./OperatorKey";
 import { Command } from "./Passkeys";
 import { nameIn, useToken } from "./token";
 
@@ -23,7 +23,7 @@ export function Setup() {
 
 function FirstAccount({ token, cloudflare }: { token: string; cloudflare?: boolean }) {
   const qc = useQueryClient(), [refused, setRefused] = useState(false);
-  const key = useOperatorKey("setup"), held = useRef(""), [step, setStep] = useState<"choose" | "enter" | "ready" | "retry">("choose");
+  const key = useOperatorKey("setup", cloudflare), held = useRef(""), [step, setStep] = useState<"choose" | "enter" | "ready" | "retry">("choose");
   const next = () => {
     held.current = key.take() ?? "";
     if (!held.current) return false;
@@ -50,24 +50,24 @@ function FirstAccount({ token, cloudflare }: { token: string; cloudflare?: boole
 
   if (!token && step === "choose") return (
     <Card title={cloudflare === false ? "Open the setup link" : "Set up moot"} text={
-      cloudflare ? <>Add <Code>MOOT_SETUP_KEY</Code> as a secret in your Worker’s Cloudflare settings.</>
-        : cloudflare === false ? <>Run{"\u00a0"}<Command>setup-link</Command> on the server. It prints the link.</>
+      cloudflare ? <>Choose your own 43-character setup key. Download <KeyHelper />. Open the file offline and choose Make setup key. Save the result as a secret named <Code>MOOT_SETUP_KEY</Code> in your Worker’s Cloudflare settings and deploy. Come back here and press Use a setup key.</>
+        : cloudflare === false ? <>Run{"\u00a0"}<Command>setup-link</Command> on the server and open the link it prints. If you already have the key from that link, you can use it instead.</>
         : "Use the setup key from your deployment, or open the link from the server."
     }>
       <Button size="lg" className="w-full" onClick={() => setStep("enter")}>Use a setup key</Button>
     </Card>
   );
   if (!token && step === "enter") return (
-    <Card title="Set up moot" text="Use the key you set when you deployed moot.">
+    <Card title="Set up moot">
       <Form onSubmit={next} className="flex flex-col gap-4">
         {key.field}
-        <Submit>Continue</Submit>
+        <Submit below={<Button variant="ghost" size="lg" onClick={() => { key.clear(); setStep("choose"); }}>Back</Button>}>Continue</Submit>
       </Form>
     </Card>
   );
   if (refused) return <Card title="This setup link doesn’t work" text={
-    cloudflare ? "Reload this page and use your Cloudflare setup key."
-      : cloudflare === false ? <>Run{"\u00a0"}<Command>setup-link</Command> on the server for a new one.</>
+    cloudflare ? "Reload this page and press Use a setup key."
+      : cloudflare === false ? <>Run{"\u00a0"}<Command>setup-link</Command> on the server. Open the new link it prints.</>
       : "Ask whoever runs the server for new setup instructions."
   } />;
   return (

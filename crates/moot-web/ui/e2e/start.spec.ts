@@ -75,10 +75,13 @@ test("E0-02 setup needs the host’s key or link", async ({ page, server, expect
   await expect(heading(page, server.worker ? "Set up moot" : "Open the setup link")).toBeVisible();
   const main = page.getByRole("main");
   if (server.worker) {
-    await expect(main).toContainText("Add MOOT_SETUP_KEY as a secret in your Worker’s Cloudflare settings.");
+    await expect(main).toContainText("Choose your own 43-character setup key.");
+    await expect(main).toContainText("Open the file offline and choose Make setup key.");
+    await expect(main).toContainText("Save the result as a secret named MOOT_SETUP_KEY in your Worker’s Cloudflare settings and deploy.");
+    await expect(main).toContainText("Come back here and press Use a setup key.");
     await expect(main).not.toContainText("setup-link");
   } else {
-    await expect(main).toContainText("Run moot setup-link on the server. It prints the link.");
+    await expect(main).toContainText("Run moot setup-link on the server and open the link it prints. If you already have the key from that link, you can use it instead.");
   }
   await expect(page.getByRole("textbox")).toHaveCount(0);
 
@@ -88,7 +91,7 @@ test("E0-02 setup needs the host’s key or link", async ({ page, server, expect
   await field(page, "Your name").fill("Mia");
   await start(page).click();
   await expect(heading(page, "This setup link doesn’t work")).toBeVisible();
-  await expect(main).toContainText(server.worker ? "Reload this page and use your Cloudflare setup key." : "Run moot setup-link on the server for a new one.");
+  await expect(main).toContainText(server.worker ? "Reload this page and press Use a setup key." : "Run moot setup-link on the server. Open the new link it prints.");
   await expect(page.getByRole("textbox")).toHaveCount(0);
 
   if (server.worker) {
@@ -203,7 +206,7 @@ test("E0-06 keyboard only", async ({ page, server, expectErrors }) => {
   await expect(start(page)).toBeFocused();
   // Sent too early: the first empty field has the focus.
   await press("Shift+Tab", "Backspace", "Enter");
-  await expect(field(page, "Handle")).toHaveAccessibleDescription("Enter a handle.");
+  await expect(field(page, "Handle")).toHaveAccessibleDescription("Enter a handle. People use it to mention you.");
   await expect(field(page, "Handle")).toBeFocused();
   await type("mia");
   if (server.worker) await pasteKey(page.getByLabel("Setup key"), server.worker.setupKey);
@@ -382,7 +385,7 @@ test("setup says what is wrong at the field, and keeps the rest", async ({ page,
   await openSetup(page, server);
   await start(page).click();
   const wrong = page.getByRole("main").locator("[data-slot=field][data-invalid]");
-  await expect(wrong).toHaveText([/Enter a name for the workspace\.$/, /Enter an address\.$/, /Enter a name\.$/, /Enter a handle\.$/]);
+  await expect(wrong).toHaveText([/Enter a name for the workspace\.$/, /Enter an address\.$/, /Enter a name\.$/, /Enter a handle\. People use it to mention you\.$/]);
   await expect(field(page, "Workspace name")).toBeFocused();
 
   await field(page, "Workspace name").fill("Harbour Bikes");
