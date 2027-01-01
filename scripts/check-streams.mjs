@@ -649,7 +649,34 @@ async function upgradeAdmission(mf, fixture, post) {
   console.log('PASS: upgrade site and wrong-key admission before acceptance, separate grouped limits and valid sockets');
 }
 
+async function oldTab(mf, fixture, post) {
+  await fixture('seed');
+  await post('workspace.create', { address: 'harbour', name: 'Harbour' }, owner);
+  await fixture('team');
+  const { seq } = await post('client.boot', {}, owner);
+  for (const text of ['one', 'two', 'three']) await post('message.send', { channel: 'general', text }, owner);
+  const team = (await mf.getDurableObjectNamespace('WORKSPACES')).getByName('1');
+  const later = Date.now() + 31 * 86_400_000;
+  await team.setNow(later);
+  const resume = since => openSocket(mf, url + '?since=' + since, owner);
+  const before = await resume(seq);
+  for (let n = 1; n <= 3; n++) await frame(before, 'message.created', seq + n);
+  await caughtUp(before, seq + 3);
+  before.socket.close();
+
+  assert.deepEqual(await team.runHooks(later), []);
+  const after = await resume(seq);
+  await frame(after, 'reset');
+  await close(after, 1000, 'reset');
+  const last = await resume(seq + 2);
+  await frame(last, 'message.created', seq + 3);
+  await caughtUp(last, seq + 3);
+  last.socket.close();
+  console.log('PASS: an old tab replays until cleanup, then resets unless only the newest event was missed');
+}
+
 export async function streams(config, resourcePersistencePath) {
+  await checkStreams(config, `${resourcePersistencePath}-old-tab`, oldTab);
   await checkStreams(config, `${resourcePersistencePath}-admission`, upgradeAdmission);
   await checkStreams(config, `${resourcePersistencePath}-sessions`, sessionChanges);
   crowded();

@@ -26,9 +26,17 @@ function manifest(unlimited, now) {
   modules['moot_cloudflare_bg.wasm'] = { type: 'wasm', contents: readFileSync(join(dir, 'moot_cloudflare_bg.wasm')) };
   if (!unlimited && !now) return { mainModule: 'worker.mjs', modules };
   // Private isolate configuration only. No test route, caller-supplied time or replacement dispatch.
-  modules['browser.mjs'] = esm(`export { default, Server, Workspace } from './worker.mjs';
+  modules['browser.mjs'] = esm(`export { default, Server } from './worker.mjs';
     ${unlimited ? "import { browser_fixture } from './moot_cloudflare.js'; browser_fixture();" : ''}
-    ${now ? `Date.now = () => ${Number(now)};` : ''}`);
+    ${now ? `Date.now = () => ${Number(now)};
+      import { Workspace as Base } from './worker.mjs';
+      export class Workspace extends Base {
+        async cleanUp() {
+          // One alarm removes at most 128 events. Let the store decide when none are due.
+          do { await this.alarm(); }
+          while ((JSON.parse(this.db?.event_expiry() ?? '[]')[1] ?? Infinity) <= Date.now());
+        }
+      }` : "export { Workspace } from './worker.mjs';"}`);
   return { mainModule: 'browser.mjs', modules };
 }
 
@@ -191,6 +199,11 @@ export class BrowserWorker {
       if (!this.#port) await this.#listen();
       this.#mf = new Miniflare(options());
       this.#upstream = Number((await this.#mf.ready).port);
+      // Like the native test clock, finish cleanup before a tab can reconnect. workerd's timer uses wall time.
+      if (settings.MOOT_TEST_NOW) {
+        const teams = await this.#mf.getDurableObjectNamespace('WORKSPACES');
+        for (const id of await this.#mf.listDurableObjectIds('Workspace')) await teams.get(teams.idFromString(id)).cleanUp();
+      }
       if (!this.#listener.listening) await this.#listen();
       return await trustLocal(this.#port);
     } catch (error) {
