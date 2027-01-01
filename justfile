@@ -42,9 +42,10 @@ test-cloudflare-release: _worker-ui
     sh scripts/check-worker-upgrade.sh
 
 # Run the shared Playwright scenarios on the Worker and the native CLI.
+[positional-arguments]
 e2e-cloudflare *args: _worker-ui _browser
     cargo build --locked -p moot
-    sh scripts/browser-worker.sh test {{args}}
+    sh scripts/browser-worker.sh test "$@"
 
 # Measure a workload on a local Worker: personal, small or busy. A hosted one needs limits; see the script.
 cloudflare-bench *args: _worker-ui
@@ -61,9 +62,7 @@ _worker-ui: _worker-tools _npm
     cd {{ui}} && npm run build
 
 _worker-tools:
-    mkdir -p target/check-worker
-    npm install --prefix target/check-worker --ignore-scripts --no-save --no-package-lock --no-audit --no-fund \
-      miniflare@5.20261217.1 workerd@1.20261217.1 playwright@1.66.1
+    sh scripts/browser-worker.sh install
 
 # Disposable Postgres 17 clusters. Put its bin directory on PATH first. No network listener.
 postgres:
@@ -96,6 +95,12 @@ e2e *args: _binary _browser
 webkit *args: _npm
     cd {{ui}} && npm run build
     bash scripts/webkit.sh {{args}}
+
+# The same Safari tests against local workerd in the Linux container
+[positional-arguments]
+webkit-cloudflare *args: _npm
+    cd {{ui}} && npm run build
+    bash scripts/webkit.sh --cloudflare "$@"
 
 # Every screen into target/shots/, with the UX scan; `just shots search` takes the ids with "search"
 shots filter="" *args: _no-ui _binary _browser

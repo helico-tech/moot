@@ -485,6 +485,9 @@ test("E7-10 an address of numbers has no passkeys, also with HTTPS", async ({ pa
     expect(await page.evaluate(() => isSecureContext), origin).toBe(true); // so it is the address that says it
     await expect(page.locator("form, input, main button")).toHaveCount(0);
   }
+  // Leave the page before removing its route: otherwise its idle imports can escape the fixture.
+  await page.goto("about:blank");
+  await page.unrouteAll({ behavior: "wait" });
 });
 
 test("a command that a page shows has the address of that page", async ({ page, server }) => {
@@ -498,6 +501,8 @@ test("a command that a page shows has the address of that page", async ({ page, 
   await under(page, server, "https://chat.example.com");
   await page.goto("https://chat.example.com/login");
   await expect(page.getByRole("main")).toContainText("moot sign-in-link <handle> --url https://chat.example.com");
+  await page.goto("about:blank");
+  await page.unrouteAll({ behavior: "wait" });
 });
 
 test("a workspace's own page sends whoever has an account to sign in, and back", async ({ page, server, expectErrors }) => {

@@ -34,7 +34,7 @@ interface BrowserWorker {
 }
 
 type PageSite = { url: string; close(): Promise<void> };
-const runtime = () => import(pathToFileURL(path.join(root, "target/check-worker/browser-worker.mjs")).href) as Promise<{
+const runtime = () => import(pathToFileURL(path.join(root, process.env.MOOT_E2E_WORKER_DIR ?? "target/check-worker", "browser-worker.mjs")).href) as Promise<{
   BrowserWorker: new (dir: string) => BrowserWorker;
   httpsPage(port: number, path: string, host: string): Promise<PageSite>;
 }>;

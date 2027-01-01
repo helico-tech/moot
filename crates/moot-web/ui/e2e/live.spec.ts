@@ -2,6 +2,7 @@ import { connect, createServer, type Socket } from "node:net";
 import type { Locator, Page } from "@playwright/test";
 import { box, message, send, tabBack, texts, toStart } from "./chat";
 import { expect, passkeys, test } from "./fixtures";
+import { documentLoads } from "./navigation";
 import { type Person, signIn } from "./person";
 
 // Writing and sending, and how it gets to the others (ui.md, 5.4 and section 6, "Sending").
@@ -726,15 +727,9 @@ test("without a connection one sees what one wrote among old messages, and the n
 
 const REFUSED = /ERR_CONNECTION_REFUSED|could not connect|connection|network/i;
 const bar = (page: Page) => page.getByRole("main").locator("[data-slot=page-bar]");
-/** How often the page has loaded since. */
-const loads = (page: Page) => {
-  const seen = { times: 0 };
-  page.on("domcontentloaded", () => { seen.times++; });
-  return seen;
-};
 
 test("E1-13 reconnect after a restart @webkit", async ({ server }) => {
-  const mia = await server.setup(), ben = await server.join("ben", "Ben Okafor"), page = await ben.open("/"), opened = loads(page);
+  const mia = await server.setup(), ben = await server.join("ben", "Ben Okafor"), page = await ben.open("/"), opened = await documentLoads(page);
   ben.expectErrors(REFUSED);
   await expect(page.getByText("This is the start of #general.")).toBeVisible();
   await page.waitForLoadState("networkidle");
@@ -752,7 +747,7 @@ test("E1-13 reconnect after a restart @webkit", async ({ server }) => {
   await expect(texts(page)).toHaveText([...three, "wait for me"]);
   // The page shows it before the server has it.
   await expect.poll(async () => (await mia.api("message.list", { channel: 1 })).items.map(({ text }) => text)).toEqual([...three, "wait for me"]);
-  expect(opened.times).toBe(0);
+  expect(await opened()).toBe(0);
 });
 
 test.describe(() => {
@@ -767,7 +762,7 @@ test.describe(() => {
     for (let n = 1; n <= 80; n++) await mia.api("message.send", { channel: 1, text: `number ${n}` });
     await expect(message(page, "number 80")).toBeInViewport();
     await page.waitForLoadState("networkidle");
-    const opened = loads(page), told: string[] = [];
+    const opened = await documentLoads(page), told: string[] = [];
     page.on("websocket", (socket) => socket.on("framereceived", ({ payload }) => told.push((JSON.parse(String(payload)) as { type: string }).type)));
     await context.setOffline(true);
     const three = ["one", "two", "three"];
@@ -783,7 +778,7 @@ test.describe(() => {
     await send(page, "Good morning"); // the stream goes on
     await mia.api("message.send", { channel: 1, text: "Slept well?" });
     await expect(message(page, "Slept well?")).toBeVisible();
-    expect(opened.times).toBe(0);
+    expect(await opened()).toBe(0);
   });
 
   test("@clock who was taken out of the channel on the page meanwhile goes home, and is told", async ({ server }) => {
@@ -995,9 +990,9 @@ test("the bar is there when moot was updated, and Reload brings the new app", as
   await page.goto("/");
   await expect(bar(page)).toHaveText("moot was updated.Reload");
   await expect(bar(page)).toHaveRole("status");
-  const opened = loads(page);
+  const opened = await documentLoads(page);
   await button(page, "Reload").click();
-  await expect.poll(() => opened.times).toBe(1);
+  await expect.poll(opened).toBe(1);
   await expect(page.getByText("This is the start of #general.")).toBeVisible();
   await expect(bar(page)).toHaveCount(0);
 });
@@ -1027,12 +1022,12 @@ for (const asleep of [false, true]) test(`a tab goes to whoever has signed in si
   page.on("request", (request) => { if (request.isNavigationRequest()) asked++; });
   // Playwright cannot look at a page that is on its way out, so it writes down itself whether there was still something to see.
   await page.evaluate(() => window.addEventListener("beforeunload", () => localStorage.setItem("test.seen", String(document.body.checkVisibility()))));
-  const opened = loads(page), second = await context.newPage();
+  const opened = await documentLoads(page), second = await context.newPage();
   await second.goto("/");
   await expect(button(second, "Ben Okafor")).toBeVisible();
 
   gone = false;
-  await expect.poll(() => opened.times, { timeout: 10_000 }).toBe(1);
+  await expect.poll(opened, { timeout: 10_000 }).toBe(1);
   await expect(button(page, "Ben Okafor")).toBeVisible();
   await expect(button(page, "Mia Larsen")).toHaveCount(0);
   await expect(page.getByText("hers-alone")).toHaveCount(0);

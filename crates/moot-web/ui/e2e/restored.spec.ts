@@ -57,10 +57,20 @@ test("while it loads again, a page shows its background and nothing of the old o
   await page.goto(server.at("/c/1"));
   await expect(name(page, "Test")).toBeVisible();
 
+  // A capture started during the history traversal can wait for the wrong document.
+  await devtools.send("Page.enable");
+  let restored: string | undefined;
+  devtools.on("Page.frameNavigated", ({ frame, type }) => {
+    if (frame.url === `${server.url}/server/workspaces`) restored = type;
+  });
   server.pause();
-  await page.evaluate(() => { history.back(); });
-  await expect.poll(async () => (await picture()) === empty, "only the background is there").toBe(true);
-  server.resume();
+  try {
+    await page.evaluate(() => { history.back(); });
+    await expect.poll(async () => ({
+      restored,
+      background: restored === "BackForwardCacheRestore" && (await picture()) === empty,
+    }), "only the background of the restored document is there").toEqual({ restored: "BackForwardCacheRestore", background: true });
+  } finally { server.resume(); }
   await expect(list).toBeVisible();
   expect(await page.evaluate(() => sessionStorage.getItem("restored")), "the page was kept").toBe("yes");
 });
