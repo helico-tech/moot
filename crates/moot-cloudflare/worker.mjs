@@ -1242,7 +1242,7 @@ export class Server extends DurableObject {
       refused = await turn(this.ctx, () => incoming.check(this.sequence()));
       if (refused) throw Error('Upload ended');
     };
-    try { file = await upload(bucket, key, body, ...headers, this.#stage(key), account, check); }
+    try { file = await upload(bucket, key, body, ...headers, this.#stage(key), account, { check }); }
     catch (error) {
       if (refused) return refused;
       if (error instanceof StageRefused) return turn(this.ctx, () => incoming.stage_refused());

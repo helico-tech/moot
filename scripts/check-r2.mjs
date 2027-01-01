@@ -83,6 +83,23 @@ const worker = `
       const put = () => { puts++; };
       results.push(await outcome(stageInline({ put }, workspace, null, content, digest)), puts);
     });
+    // The same account in other workspaces leaves just enough for the decoded
+    // file and Blob, not the write part. Never queue while holding those bytes.
+    const account = 'owner', share = 21 * 1024 * 1024, waits = [];
+    await withUploadBuffers(share - 2 * size, async () => {
+      const timer = globalThis.setTimeout;
+      try {
+        globalThis.setTimeout = (fn, ms, ...args) => {
+          if (ms !== 7_200_000) return timer(fn, ms, ...args);
+          waits.push(ms);
+          queueMicrotask(fn);
+        };
+        for (const checked of [null, name]) {
+          results.push(await outcome(inline({ get: () => null }, workspace, checked, content, digest, stage, account)));
+        }
+      } finally { globalThis.setTimeout = timer; }
+    }, account);
+    results.push(waits, await outcome(withUploadBuffers(share, () => true, account)));
     results.push(await outcome(withUploadBuffers(budget, () => true)));
     return Response.json(results);
   }
@@ -356,8 +373,8 @@ try {
 
   const inline = await send(null, { 'inline-pressure': 'yes' }, 5_000);
   assert.deepEqual(await inline.json(), ['unavailable', 'unavailable', 'unavailable', 'unavailable',
-    'unavailable', 'unavailable', 'unavailable', 'ok', 'unavailable', 0, 'ok']);
-  console.log('PASS: stalled inline comparisons reserve before decoding, fresh writes charge a separate part, every exit releases');
+    'unavailable', 'unavailable', 'unavailable', 'ok', 'unavailable', 0, 'unavailable', 'unavailable', [], 'ok', 'ok']);
+  console.log('PASS: stalled inline comparisons reserve before decoding, fresh and repair writes never wait with bytes, every exit releases');
 
   // An expired waiter must not take a later release. Repeat to catch leaked reservations.
   for (let round = 0; round < 2; round++) {

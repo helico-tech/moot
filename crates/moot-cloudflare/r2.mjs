@@ -161,7 +161,7 @@ async function begin(bucket, key) {
   }
 }
 
-export async function upload(bucket, workspace, body, length, limit, stage, account, check) {
+export async function upload(bucket, workspace, body, length, limit, stage, account, { check, inline } = {}) {
   let reader, multipart, release;
   try {
     reader = body?.getReader();
@@ -170,7 +170,9 @@ export async function upload(bucket, workspace, body, length, limit, stage, acco
     if (length !== null && length > limit) throw new UploadError('too_large');
     const reserved = Math.min(partSize, length ?? limit);
     let checked = Date.now();
-    release = await partBuffer(reserved, account);
+    // Inline writes already hold the decoded bytes and Blob. Waiting here
+    // could strand the whole account behind its own unfinished writes.
+    release = inline ? reserve(reserved, account) : await partBuffer(reserved, account);
     // Thirty seconds of slack, replenished at 16 KiB/s. Count input waits, not R2.
     let slack = 30_000;
     const name = crypto.getRandomValues(new Uint8Array(32)).toHex();
@@ -351,7 +353,7 @@ async function stageBytes(bucket, workspace, checked, bytes, digest, stage, acco
       } finally { reader.cancel().catch(() => {}); }
     }
   }
-  const staged = await upload(bucket, workspace, new Blob([bytes]).stream(), bytes.length, bytes.length, stage, account);
+  const staged = await upload(bucket, workspace, new Blob([bytes]).stream(), bytes.length, bytes.length, stage, account, { inline: true });
   if (staged.sha256 !== digest) throw new Error('unavailable');
   return { name: staged.name, intent: staged.intent };
 }
