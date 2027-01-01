@@ -1,5 +1,34 @@
 # Working in parallel
 
+## The loop
+
+On trial since 1 January 2027, on ordinary stories. When it works, it takes the place of the claims and hand-overs below.
+
+1. **Start.** One worker per story, in a worktree of its own, at most four at once:
+
+   ```sh
+   orca orchestration worker-start --environment local --agent pi --model openai/gpt-6.2-sol --effort medium \
+     --worktree new-child --name <story> --base-branch <milestone branch> --spec-file <brief>
+   ```
+
+   The brief has at most 30 lines: the goal, what done means, the files and the sections to start from, and what is known already. Never "read the architecture".
+2. **Build.** The worker runs `just check <milestone branch>`, commits, pushes and opens a draft pull request against the milestone branch. It starts no agents
+   and merges no other story.
+3. **Test.** GitHub runs everything. `gh pr checks <number> --watch` waits without tokens. On red the same worker gets the failing lines, not the log.
+4. **Review.** Only for what can do harm: signing in, rights, storage, migrations, deleting, live events, the API. One `/code-review high` on the pull request by a model
+   of the other family. What it finds becomes a test.
+5. **Merge.** `gh pr merge <number> --merge` when `passed` is green and the review has nothing serious.
+6. **Release.** The full suites on the exact commit, `just speed` on a quiet Mac, `/code-review` and `/security-review` of everything since the last release.
+
+| Work | Model | Effort |
+|---|---|---|
+| Ordinary stories, tests, CI, scripts | `openai/gpt-6.2-sol` with Pi | medium |
+| Risky or hard stories, and what failed twice | `openai/gpt-6.3-astra` with Pi | high |
+| Reviews | `claude-opus-5-6` | high |
+| Coordinating; design review of changed screens | `claude-opus-5-6` | medium |
+
+State lives in the queue and the pull requests, so a coordinator can stop at any time and a new one can go on. Start a new one each day, and before its context is over 100k tokens.
+
 Read [queue.md](queue.md) for release order and the epic for dependencies and acceptance criteria. Main holds the shared plan. A milestone integration branch holds unreleased implementation. A story marked done can be integrated there without being released; its progress note must name that branch.
 
 ## Claim a story
@@ -23,7 +52,7 @@ The claim is complete when the coordinator has the owner, branch, path and base 
 
 - Work only in the assigned worktree. Commit the story changes there. Record the base commit, final commit, tests run, unresolved findings and shared files changed in the handback.
 - Keep build outputs and dependencies per worktree. Use temporary data folders and distinct ports for test servers. Never point tests at a real installation. Serialize expensive browser and performance suites when machine resources would skew results.
-- Run `just check` while you work, and push to `try/<story>` as soon as it builds. GitHub runs the full suites on many machines at once, for free and
+- Run `just check` while you work, and push as soon as it builds, as a draft pull request or to `try/<story>`. GitHub runs the full suites on many machines at once, for free and
   without tokens. Do not repeat a full suite here. Wait with `gh run watch <id> --exit-status` in the background, never by asking again and again.
 - While iterating on the Worker, run only the affected checks and use a quick build in its own target directory: `CARGO_PROFILE_RELEASE_LTO=off CARGO_PROFILE_RELEASE_CODEGEN_UNITS=16 CARGO_PROFILE_RELEASE_OPT_LEVEL=1 CARGO_PROFILE_RELEASE_INCREMENTAL=true`. Unset these for the final full check, sizes and timings.
 - Workers leave the shared queue, progress file and release status to the coordinator. Propose planning changes in the handback. An independent reviewer checks the final diff and connected code before integration.

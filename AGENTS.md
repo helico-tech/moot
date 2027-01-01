@@ -9,7 +9,7 @@ page for what you touch. Start work from [work/queue.md](work/queue.md).
 
 ```sh
 just dev      # the server on :8585 with demo data and Vite on :5173, both reloading
-just check    # what your changes touch, in a few minutes; then push to try/<story> and GitHub runs everything
+just check    # what your changes touch, in a few minutes; then push a draft pull request and GitHub runs everything
 just ci       # fmt, clippy -D warnings, cargo test, contract checks, tsc, vitest, the UI build
 just e2e      # Playwright against the real binary, in Chromium; on GitHub in WebKit too
 just webkit   # the Safari tests in a Linux container, under a minute; needs Docker
@@ -116,7 +116,7 @@ so `just shots` photographs it in every size and theme. 3. An end-to-end step if
 
 ## Done means
 
-`just check` is good and CI on your branch `try/<story>` is green, which runs all tests, Safari, the Worker and the pictures. The UX scan says "nothing found" for the
+`just check` is good and CI on your pull request or branch `try/<story>` is green, which runs all tests, Safari, the Worker and the pictures. The UX scan says "nothing found" for the
 screens you touched, and you looked at their screenshots. Commit the work and hand its checks to the coordinator, who updates `work/progress.json` with
 `node scripts/progress.mjs` (never by hand) after integration, naming the integration branch when it is not main.
 
