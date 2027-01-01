@@ -70,8 +70,13 @@ type Props<T extends Row> = {
 /** Messages that can be ten thousand, with the newest at the bottom. Only those on the screen are in the page. */
 export function MessageList<T extends Row>({ label, messages, row, top, middle = false, fromTop = false, barred = false, typed = false, start, takes = false, hasOlder, loadOlder, held, hasNewer, loadNewer, onPlace, ref }: Props<T>) {
   const scroller = useRef<HTMLDivElement>(null), phone = usePhone();
+  // Older pages wait for a scroll of ours to settle, even one already on its way. A prepend would
+  // move a jump's index, and before the browser reports a page turn TanStack cannot anchor it.
+  const [still, setStill] = useState(false), firstLoaded = useRef<number>(undefined);
+  useLayoutEffect(() => { if (still) firstLoaded.current = hasOlder ? messages[0]?.id : undefined; }, [still, hasOlder, messages]);
+  const before = !still && firstLoaded.current !== undefined ? messages.findIndex((m) => m.id === firstLoaded.current) : -1;
   // Whether the first loaded one joins the one before it, or starts a day, is known once that is loaded. It waits for that, or it would change under the reader's eyes.
-  const lead = hasOlder ? 1 : -1, count = Math.max(0, messages.length - lead), at = (index: number) => messages[index + lead];
+  const lead = before >= 0 ? before + 1 : hasOlder ? 1 : -1, count = Math.max(0, messages.length - lead), at = (index: number) => messages[index + lead];
   const newest = takes ? at(count - 1) : undefined, [focused, setFocused] = useState<string | number | undefined>(newest && keyOf(newest));
   const loaded = (found: (message: T) => boolean) => { const index = messages.findIndex(found); return index < 0 ? -1 : index - lead; };
   const kept = focused === undefined ? -1 : focused === "start" && !hasOlder ? 0 : loaded((m) => keyOf(m) === focused);
@@ -110,9 +115,6 @@ export function MessageList<T extends Row>({ label, messages, row, top, middle =
     return now.atEnd;
   }, []);
 
-  // True when no scroll of ours is on its way. A jump aims at an index: rows added above while it
-  // runs would move its target, so older rows wait for it. The same goes for the first scroll.
-  const [still, setStill] = useState(false);
   const command = useRef(0);
   const scroll = useCallback((go: (options: { onSettled: () => void }) => void, above = FADE) => {
     const run = ++command.current;
@@ -125,7 +127,7 @@ export function MessageList<T extends Row>({ label, messages, row, top, middle =
   const pinned = useRef(true), height = useRef(0);
   const toEnd = useCallback(() => { pinned.current = true; scroll((options) => list.scrollToEnd(options)); }, [scroll, list]);
   // TanStack follows a new last row. Mine that is on its way stays the last one, and what comes in goes above it: who is at the end stays there too.
-  const first = keyOf(messages[0]), last = keyOf(messages.at(-1)), rows = useRef({ first, last, count, follows: false });
+  const first = keyOf(messages[Math.max(0, before)]), last = keyOf(messages.at(-1)), rows = useRef({ first, last, count, follows: false });
   useLayoutEffect(() => {
     const old = rows.current;
     rows.current = { first, last, count, follows: !hasNewer };
