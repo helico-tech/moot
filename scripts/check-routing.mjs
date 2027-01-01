@@ -1834,6 +1834,7 @@ async function downloads(mf, server, team, call, file, avatar, png, object) {
     for (const [name, value] of Object.entries({
       'content-type': 'image/png', 'content-length': String(png.length), etag: tag, 'accept-ranges': 'bytes',
       'cache-control': 'private, no-cache', 'x-content-type-options': 'nosniff', 'cross-origin-resource-policy': 'same-origin',
+      'referrer-policy': 'same-origin',
       'content-disposition': `inline; filename="Frame 1.png"; filename*=UTF-8''Frame%201.png`,
       'content-security-policy': "default-src 'none'; img-src 'self'; media-src 'self'; style-src 'unsafe-inline'; sandbox",
     })) assert.equal(response.headers.get(name), value, name);

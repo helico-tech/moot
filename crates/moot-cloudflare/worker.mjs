@@ -1231,7 +1231,8 @@ export class Server extends DurableObject {
         return bytes ? confirm(bytes) : missing_download();
       });
     }
-    const { status, headers, start, count } = delivery;
+    const { status, start, count } = delivery;
+    const headers = [...delivery.headers, ['referrer-policy', pageHeaders['referrer-policy']]];
     if (status === 304) return new Response(null, { status, headers });
     if (status === 416) return Response.json(error, { status, headers: [...headers, ['cache-control', 'no-store']] });
     const release = await downloadSlot(this.#downloads, source);

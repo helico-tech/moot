@@ -4,7 +4,7 @@ import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join, relative, resolve } from 'node:path';
-import { metadata, modules } from '../deploy/cloudflare/package.mjs';
+import { checkLock, metadata, modules } from '../deploy/cloudflare/package.mjs';
 import { checkPin } from './check-cloudflare-pin.mjs';
 import { addNotices } from './cloudflare-notices.mjs';
 import { negativeChecks, verifyPackage } from './check-cloudflare-package.mjs';
@@ -66,6 +66,10 @@ function inputs(crates, version) {
   for (const name of ['README.md', 'wrangler.json']) files.set(name, readFileSync(`deploy/cloudflare/${name}`));
   for (const name of ['deploy.mjs', 'package.mjs', 'release.mjs']) files.set(`tools/${name}`, readFileSync(`deploy/cloudflare/${name}`));
   files.set('package.json', Buffer.from(JSON.stringify(metadata(version), null, 2) + '\n'));
+  const lock = checkLock(readFileSync('deploy/cloudflare/package-lock.json'), '0.0.0');
+  lock.version = lock.packages[''].version = version;
+  files.set('package-lock.json', Buffer.from(JSON.stringify(lock, null, 2) + '\n'));
+  files.set('.npmrc', Buffer.from('ignore-scripts=true\ninclude=dev\n'));
   files.set('release.txt', Buffer.from(`bundled ${version}\n`));
   // Keep the repository copy byte-for-byte, including upstream notices with mixed line endings.
   files.set('.gitattributes', Buffer.from('* -text\n'));
