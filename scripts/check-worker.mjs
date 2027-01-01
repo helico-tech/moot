@@ -28,6 +28,9 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Miniflare } from 'miniflare';
 
+// `node check-worker.mjs 1` and `2` run half each, on two machines at once: together they are all of it.
+const [part = 'all'] = process.argv.slice(2);
+assert.ok(['all', '1', '2'].includes(part), 'Usage: check-worker.mjs [1|2]');
 const migrations = '../../crates/moot-server/migrations';
 const version = kind => [kind, `worker/${kind}`].flatMap(dir => readdirSync(join(migrations, dir)))
   .filter(name => name.endsWith('.sql')).length;
@@ -552,6 +555,10 @@ async function checkPost(team, seq, now, missed) {
 const state = async obj => JSON.parse(await obj.state());
 const failed = 'Could not open the database.';
 try {
+  if (part !== '2') await first();
+  if (part !== '1') await second();
+} finally { rmSync(dir, { recursive: true, force: true }); }
+async function first() {
   const original = {};
   let published;
   await run(async (object, mf) => {
@@ -739,11 +746,15 @@ try {
   await messageDelete(check => controlled(check, join(dir, 'message-delete')));
   await profileRetry(check => controlled(check, join(dir, 'profile-retry')));
   await profileUpdate(check => controlled(check, join(dir, 'profile-update')));
+}
+
+// What waits longest: real deadlines of 30 seconds.
+async function second() {
   // Same contract value that the native pages_have_the_policy test checks against the built shell.
   const page = readFileSync('../../docs/design/contract.md', 'utf8').split('| `Content-Security-Policy` | `')[1].split('`')[0];
-  await filePages((check, assets) => controlled(check, join(dir, 'file-pages'), assets), page);
-  await routing((check, folder = '') => controlled(check, join(dir, folder)));
+  await filePages((check, assets) => run(check, join(dir, 'file-pages'), assets, true), page);
+  await routing((check, folder = '') => run(check, join(dir, 'routing', folder), undefined, true));
   await faults(config, join(dir, 'faults'));
   await streams(config, join(dir, 'sockets'));
   await reconnect(config, join(dir, 'reconnect'));
-} finally { rmSync(dir, { recursive: true, force: true }); }
+}

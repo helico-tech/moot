@@ -306,7 +306,7 @@ the tests at another binary.
 | Setting | Value |
 |---|---|
 | Projects | `chromium` (all of `e2e/` but `shots/` and `speed.spec.ts`; `channel: "chromium"`), `webkit` (the same files, tests tagged `@webkit`), `shots` (`e2e/shots/`, Chromium), `speed` (`speed.spec.ts`), `site` (`e2e/shots/site.spec.ts`). `just e2e` runs the first two |
-| Workers | 4, `fullyParallel: true` |
+| Workers | 4 on GitHub, a third of the processors up to 6 on your own machine, `fullyParallel: true` |
 | Limits | test 30 s, `expect` 5 s; 15 s where a rule in contract.md takes longer |
 | Retries | 0 |
 | `forbidOnly` | true |
@@ -324,6 +324,9 @@ test what the page asks the server for: which operation, on which path, and with
 - "webhook.create was never called with name." Each field has to be sent once, on any page, with something else than its default.
 - "message.read was called on /c/7, and moot has no such operation." So a page can send only what is in the table or a step. This holds in a run
   of one file too.
+
+On GitHub the suite is split over machines with `--shard`. Each shard leaves what its pages called in `target/calls/`, and the job `passed` asks
+of all of them together, with `just e2e-whole native worker`, what was never called. A shard that left nothing fails it.
 
 A run of some files or tests, or one in which a test failed, is not asked what was never called: it cannot know. What this does not prove is that a page can send
 every *value* of a field: whoever adds one looks for that.
@@ -1174,11 +1177,11 @@ Times are for an Apple silicon laptop. A budget changes only with a line in the 
 
 ## 11. CI
 
-The jobs are in [release.md, section 4](release.md#4-ci). They need no secrets, so they run for forks too. A
-pull request waits 5½ minutes (measured at the end of M1; the browser tests take longest). The goal is to stay under 10. That the milestone's gates (`ci`,
+The jobs are in [release.md, section 4](release.md#4-ci). They need no secrets, so they run for forks too. The goal is an answer within
+10 minutes; `just stats` says how long it takes now. That the milestone's gates (`ci`,
 `e2e`, `design`, `security`) are `pass` in `work/progress.json` is checked by `scripts/release.sh`, before the tag.
 
-**The log of a release** is tried there too: the job `rust` ends with `just private`, because what libraries write at `debug` is left out of a release build only.
+**The log of a release** is tried there too: the job `private` runs `just private`, because what libraries write at `debug` is left out of a release build only.
 
 **Where moot is installed** is tried there and nowhere else, because it needs Linux. `deploy/docker/smoke.sh` starts the image as it is, with a
 file mounted, with that file by its name, with a wrong one, and with a secret that it cannot read and then can. `deploy/systemd/smoke.sh` types
@@ -1199,8 +1202,8 @@ is evidence about storage only. The [local check](../references/worker.md#local-
 | Recipe | Where | Checks |
 |---|---|---|
 | `just cloudflare` | local | run the application in workerd with temporary storage |
-| `just test-cloudflare` | every CI run | compile Wasm, run shared storage and access tests and Worker-specific fault tests |
-| `just e2e-cloudflare` | every CI run | same browser scenarios against the local Worker, including WebKit on Linux |
+| `just test-cloudflare` | every CI run, in four parts on four machines | compile Wasm, run shared storage and access tests and Worker-specific fault tests |
+| `just e2e-cloudflare` | every CI run, in three shards | same browser scenarios against the local Worker, including WebKit on Linux |
 | `just build-cloudflare` | every CI run | build and verify the self-contained deployment package |
 | `just cloudflare-bench personal`, `small` or `busy` | local; a hosted test only when authorized | measure a sample of a workload below and write a dated report with a monthly estimate into `target/cloudflare-bench/` |
 

@@ -1,3 +1,4 @@
+import { cpus } from "node:os";
 import { defineConfig } from "@playwright/test";
 
 // The full browser: the headless shell refuses notifications. `moot.test` is this machine as another one on the
@@ -19,8 +20,8 @@ export default defineConfig({
   fullyParallel: true,
   forbidOnly: true,
   retries: 0,
-  // Few on a person's own machine, which has other work.
-  workers: process.env.CI ? 4 : 2,
+  // A third of a person's own machine, which has other work. More than 6 was slower on 18 cores.
+  workers: process.env.CI ? 4 : Math.max(2, Math.min(6, Math.floor(cpus().length / 3))),
   timeout: 30_000,
   expect: { timeout: 5_000 },
   reporter: worker ? [["./e2e/worker-report.ts"], ["./e2e/places.ts"]] : [["list"], ["./e2e/shots/report.ts"], ["./e2e/places.ts"]],

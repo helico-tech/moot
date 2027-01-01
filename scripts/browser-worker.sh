@@ -11,8 +11,8 @@ case ${1:-} in serve|test) command=$1; shift ;; *) echo 'Usage: browser-worker.s
 # Do not let a filter turn on Playwright diagnostics or substitute a configuration/reporter.
 for arg in "$@"; do
   case $arg in
-    --workers=*|--grep|--grep=*|--grep-invert|--grep-invert=*|-g|--list|--repeat-each=*) ;;
-    -*) echo 'Use a file, --grep, --grep-invert, --workers=N, --repeat-each=N or --list.' >&2; exit 2 ;;
+    --workers=*|--shard=*|--grep|--grep=*|--grep-invert|--grep-invert=*|-g|--list|--repeat-each=*) ;;
+    -*) echo 'Use a file, --grep, --grep-invert, --workers=N, --shard=N/M, --repeat-each=N or --list.' >&2; exit 2 ;;
   esac
 done
 out=target/check-worker

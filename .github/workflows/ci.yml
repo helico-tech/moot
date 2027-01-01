@@ -28,10 +28,28 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - uses: extractions/setup-just@v4
       - run: just rust
+
+  # What needs a Linux machine or a release build, beside the tests instead of after them.
+  host:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - run: rustup toolchain install
+      - uses: Swatinem/rust-cache@v2
       - name: Six storage combinations with Postgres, RustFS and Azurite
         run: bash scripts/storage/docker.sh
+      - run: sudo --preserve-env=GITHUB_ACTIONS deploy/systemd/smoke.sh target/debug/moot
+
+  private:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - run: rustup toolchain install
+      - uses: Swatinem/rust-cache@v2
+      - uses: extractions/setup-just@v4
       - run: just private   # on a release build: only that leaves out what the libraries say
-      - run: sudo --preserve-env=GITHUB_ACTIONS deploy/systemd/smoke.sh target/debug/moot   # the one that the tests ran
 
   web:
     runs-on: ubuntu-latest
@@ -46,59 +64,6 @@ jobs:
       - run: just web
 
   e2e:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v7
-      - run: rustup toolchain install
-      - uses: Swatinem/rust-cache@v2
-      - uses: extractions/setup-just@v4
-      - uses: actions/setup-node@v7
-        with:
-          node-version: 24
-          cache: npm
-          cache-dependency-path: crates/moot-web/ui/package-lock.json
-      - run: npm ci
-        working-directory: crates/moot-web/ui
-      - run: npx playwright install --with-deps chromium webkit
-        working-directory: crates/moot-web/ui
-      - run: just e2e
-      - uses: actions/upload-artifact@v7
-        if: failure()
-        with:
-          name: traces
-          path: crates/moot-web/ui/test-results
-          retention-days: 3
-          if-no-files-found: ignore
-
-  cloudflare:
-    runs-on: ubuntu-latest
-    timeout-minutes: 60
-    # Side by side: one after the other they took 50 minutes.
-    strategy:
-      fail-fast: false
-      matrix:
-        recipe: [test-cloudflare, build-cloudflare, e2e-cloudflare]
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          persist-credentials: false
-      - run: rustup toolchain install && rustup target add wasm32-unknown-unknown
-      - uses: Swatinem/rust-cache@v2
-        with:
-          key: ${{ matrix.recipe }}
-      - uses: extractions/setup-just@v4
-      - uses: actions/setup-node@v7
-        with:
-          node-version: 24
-          cache: npm
-          cache-dependency-path: crates/moot-web/ui/package-lock.json
-      - run: cargo install --locked --root target/tools wasm-bindgen-cli --version 0.2.130
-      - run: npm ci && npx playwright install --with-deps chromium webkit
-        working-directory: crates/moot-web/ui
-      # No account, deployment, secrets or browser recordings, including on fork PRs.
-      - run: just ${{ matrix.recipe }}
-
-  shots:
     strategy:
       fail-fast: false
       matrix:
@@ -119,7 +84,97 @@ jobs:
         working-directory: crates/moot-web/ui
       - run: npx playwright install --with-deps chromium webkit
         working-directory: crates/moot-web/ui
-      - run: just shots "" --shard=${{ matrix.part }}/4
+      - run: just e2e --shard=${{ matrix.part }}/4
+      - uses: actions/upload-artifact@v7
+        with:
+          name: calls-native-${{ matrix.part }}
+          path: target/calls
+          retention-days: 3
+      - uses: actions/upload-artifact@v7
+        if: failure()
+        with:
+          name: traces-${{ matrix.part }}
+          path: crates/moot-web/ui/test-results
+          retention-days: 3
+          if-no-files-found: ignore
+
+  cloudflare:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    # Side by side: one after the other they took 50 minutes. Together they are `just test-cloudflare build-cloudflare e2e-cloudflare`.
+    strategy:
+      fail-fast: false
+      matrix:
+        recipe:
+          - test-cloudflare-steps lint
+          - test-cloudflare-steps 1
+          - test-cloudflare-steps 2
+          - test-cloudflare-release
+          - build-cloudflare
+          - e2e-cloudflare --shard=1/3
+          - e2e-cloudflare --shard=2/3
+          - e2e-cloudflare --shard=3/3
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install && rustup target add wasm32-unknown-unknown
+      - uses: Swatinem/rust-cache@v2
+        with:
+          # Two target folders. The browser tests share one cache, so that all of them fit in GitHub's 10 GB.
+          workspaces: |
+            . -> target
+            . -> target/check-worker/build
+          shared-key: worker-${{ startsWith(matrix.recipe, 'e2e') && 'e2e' || matrix.recipe }}
+          save-if: ${{ !startsWith(matrix.recipe, 'e2e') || endsWith(matrix.recipe, '=1/3') }}
+      - uses: extractions/setup-just@v4
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: crates/moot-web/ui/package-lock.json
+      - uses: actions/cache@v6
+        id: tools
+        with:
+          path: target/tools
+          key: wasm-bindgen-0.2.130-${{ runner.os }}
+      - if: steps.tools.outputs.cache-hit != 'true'
+        run: cargo install --locked --root target/tools wasm-bindgen-cli --version 0.2.130
+      - run: npm ci && npx playwright install --with-deps chromium webkit
+        working-directory: crates/moot-web/ui
+      # No account, deployment, secrets or browser recordings, including on fork PRs.
+      - run: just ${{ matrix.recipe }}
+      - if: startsWith(matrix.recipe, 'e2e')   # only names of operations, fields and paths
+        run: echo "calls=calls-worker-$(echo '${{ matrix.recipe }}' | tr -dc 0-9)" >> "$GITHUB_ENV"
+      - if: startsWith(matrix.recipe, 'e2e')
+        uses: actions/upload-artifact@v7
+        with:
+          name: ${{ env.calls }}
+          path: target/calls
+          retention-days: 3
+
+  shots:
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2, 3, 4, 5]
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - run: rustup toolchain install
+      - uses: Swatinem/rust-cache@v2
+      - uses: extractions/setup-just@v4
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: crates/moot-web/ui/package-lock.json
+      - run: npm ci
+        working-directory: crates/moot-web/ui
+      - run: npx playwright install --with-deps chromium webkit
+        working-directory: crates/moot-web/ui
+      - run: just shots "" --shard=${{ matrix.part }}/5
       - uses: actions/upload-artifact@v7
         if: failure()
         with:
@@ -200,3 +255,26 @@ jobs:
         run: sudo apt-get update && sudo apt-get install --yes musl-tools
       - if: steps.changed.outputs.yes
         run: just program
+
+  # The one answer: a pull request and a merge wait for this name. What only a whole run of the browser tests can say, it says.
+  passed:
+    if: always()
+    needs: [rust, host, private, web, e2e, cloudflare, shots, docker, program]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - if: contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled') || contains(needs.*.result, 'skipped')
+        run: echo 'A job above did not pass.' && exit 1
+      - uses: actions/checkout@v7
+      - uses: extractions/setup-just@v4
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: crates/moot-web/ui/package-lock.json
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: calls-*
+          path: target/calls
+          merge-multiple: true
+      - run: just e2e-whole native worker

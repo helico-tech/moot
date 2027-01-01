@@ -1,9 +1,28 @@
+import { mkdirSync, writeFileSync } from "node:fs";
+import path from "node:path";
 import type { FullConfig, FullResult, Reporter, Suite, TestCase, TestResult } from "@playwright/test/reporter";
 import { type Place, PLACES } from "../src/api/places";
 import { type Called, CALLED, OPERATIONS } from "./called";
 
-/** What leaves no test out. With any other word behind `just e2e`, a file or a filter, only a part runs. */
-const WHOLE = /^--(project|workers|reporter|trace|headed|output)\b/;
+/** What leaves no test out. With any other word behind `just e2e`, a file or a filter, only a part runs. Of `--shard=1/4` the other machines run the rest. */
+const WHOLE = /^--(project|workers|reporter|trace|headed|output|shard=)/;
+/** Where each shard leaves what its pages asked for, and `whole.mjs` finds it: `native-1-of-4.json`. */
+export const SHARDS = path.resolve(import.meta.dirname, "../../../../target/calls");
+const say = (wrong: string[]) => `\nThe web app and the table differ, ${wrong.length === 1 ? "in 1 thing" : `in ${wrong.length} things`}. docs/design/testing.md, section 4.1, says what this is.\n${wrong.map((line) => `- ${line}`).join("\n")}`;
+
+/** What is wrong when all shards are put together: one that is not there counts as wrong. */
+export function together(files: { name: string; calls: Called[] }[], hosts: string[]) {
+  return hosts.flatMap((host) => {
+    const own = files.flatMap(({ name, calls }) => {
+      const [, of, number, total] = /^(\w+)-(\d+)-of-(\d+)\.json$/.exec(name) ?? [];
+      return of === host ? [{ number: Number(number), total: Number(total), calls }] : [];
+    });
+    const total = own[0]?.total ?? 1, numbers = new Set(own.map(({ number }) => number));
+    if (own.some((one) => one.total !== total) || numbers.size !== total) return [`${host}: ${numbers.size} of ${total} shards told what they called.`];
+    return missing(own.flatMap(({ calls }) => calls)).map((line) => `${host}: ${line}`);
+  });
+}
+export const report = (files: Parameters<typeof together>[0], hosts: string[]) => { const wrong = together(files, hosts); return wrong.length ? say(wrong) : ""; };
 const runsAll = () => process.argv.slice(process.argv.indexOf("test") + 1).every((word) => WHOLE.test(word));
 
 const fits = (at: string, on: string) => new RegExp(`^${at.replace(/:\w+/g, "[^/]+")}$`).test(on);
@@ -32,8 +51,9 @@ export function missing(calls: Called[], places: Record<string, Place> = PLACES,
 export default class Everywhere implements Reporter {
   #calls: Called[] = [];
   #is = false;
+  #shard: FullConfig["shard"] = null;
 
-  onBegin(_: FullConfig, suite: Suite) { this.#is = suite.suites.some((project) => project.title === "chromium"); }
+  onBegin({ shard }: FullConfig, suite: Suite) { this.#shard = shard; this.#is = suite.suites.some(({ title }) => title === "chromium" || (shard && title === "webkit")); }
 
   onTestEnd(_: TestCase, { attachments }: TestResult) {
     const body = attachments.find(({ name }) => name === CALLED)?.body;
@@ -43,9 +63,15 @@ export default class Everywhere implements Reporter {
   async onEnd({ status }: FullResult) {
     if (!this.#is) return;
     // A test that failed did not come to its end, and one that did not run called nothing.
-    const wrong = [...unknown(this.#calls), ...(status === "passed" && runsAll() ? missing(this.#calls) : [])];
+    const whole = status === "passed" && runsAll();
+    const wrong = [...unknown(this.#calls), ...(whole && !this.#shard ? missing(this.#calls) : [])];
+    if (whole && this.#shard) {
+      const { current, total } = this.#shard, host = process.env.MOOT_E2E_WORKER ? "worker" : "native";
+      mkdirSync(SHARDS, { recursive: true });
+      writeFileSync(path.join(SHARDS, `${host}-${current}-of-${total}.json`), JSON.stringify(this.#calls));
+    }
     if (wrong.length === 0) return;
-    console.log(`\nThe web app and the table differ, ${wrong.length === 1 ? "in 1 thing" : `in ${wrong.length} things`}. docs/design/testing.md, section 4.1, says what this is.\n${wrong.map((line) => `- ${line}`).join("\n")}`);
+    console.log(say(wrong));
     return { status: "failed" as const };
   }
 }

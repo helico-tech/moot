@@ -24,8 +24,15 @@ cloudflare: _worker-ui
     sh scripts/browser-worker.sh serve
 
 # Check shared operations, storage, failures, default delivery and upgrades in workerd.
-test-cloudflare: _worker-ui
-    sh scripts/check-worker.sh
+test-cloudflare: test-cloudflare-steps test-cloudflare-release
+
+# The checks on a build with fixtures; GitHub runs `lint`, `1` and `2` each on its own machine
+test-cloudflare-steps part="": _worker-ui
+    sh scripts/check-worker.sh {{part}}
+
+# The checks on the build that ships
+test-cloudflare-release: _worker-ui
+    cargo fetch --locked
     sh scripts/check-worker-delivery.sh
     bash -o pipefail -c 'cargo test --locked -p moot-server --test it -- --ignored --exact access::worker::both_hosts --nocapture --color never | tee target/check-worker/access.log'
     grep -q '^test result: ok\. 1 passed;' target/check-worker/access.log
@@ -77,6 +84,10 @@ web: _npm
     cd {{ui}} && npm run build
     cd {{ui}} && npm test
 
+# What your changes touch, in a few minutes: run it while you work and before a push. GitHub runs the rest
+check base="main": _npm
+    bash scripts/check.sh {{quote(base)}}
+
 # Playwright against the real binary; arguments go to Playwright
 e2e *args: _binary _browser
     cd {{ui}} && npm run e2e -- {{args}}
@@ -84,6 +95,10 @@ e2e *args: _binary _browser
 # Every screen into target/shots/, with the UX scan; `just shots search` takes the ids with "search"
 shots filter="" *args: _no-ui _binary _browser
     cd {{ui}} && npm run shots -- --grep {{quote(filter)}} {{args}}
+
+# After all shards of the browser tests: whether everything that moot can do was done in the web app
+e2e-whole *hosts: _npm
+    cd {{ui}} && node e2e/whole.mjs {{hosts}}
 
 # The speed budgets, on a release binary
 speed: _npm _browser
@@ -103,6 +118,10 @@ gen: _npm
 program: _npm
     cd {{ui}} && npm run build
     scripts/program.sh
+
+# How the development loop does: CI, tokens and stories since a date or tag. `just stats v0.10.1`
+stats *args:
+    @node scripts/loop-stats.mjs {{args}}
 
 # Release a version from main, for example `just release 0.2.0`
 release version:

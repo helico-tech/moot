@@ -2,7 +2,7 @@ import type { Page } from "@playwright/test";
 import { send, message } from "./chat";
 import { expect, test } from "./fixtures";
 import { MIA, Person } from "./person";
-import { missing, unknown } from "./places";
+import { missing, together, unknown } from "./places";
 
 // What only the command line could do before 0.7.0, and each thing that no other test does from its place in the app: testing.md, section 4.1, "Everything is in the web app".
 
@@ -181,6 +181,8 @@ test("what the end of a full run says of a row, a field and a call that do not f
     "thing.delete was never called with thing.",
     "thing.show was never called on /. It comes with GET /files.",
   ]);
+  expect(together([{ name: "native-1-of-2.json", calls }], ["native", "worker"])).toEqual(["native: 1 of 2 shards told what they called.", "worker: 0 of 1 shards told what they called."]);
+  expect(together([{ name: "native-1-of-2.json", calls: [] }, { name: "native-2-of-2.json", calls: [] }], ["native"])).toContain("native: workspace.delete was never called on /server/workspaces. One presses “Delete” there.");
   expect(unknown(calls, known)).toEqual([]);
   expect(unknown([{ what: "thing.read", on: "/c/7", fields: [] }, { what: "thing.show", on: "/", fields: ["thing", "colour"] }], known)).toEqual([
     "thing.read was called on /c/7, and moot has no such operation.",

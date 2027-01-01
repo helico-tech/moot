@@ -23,6 +23,8 @@ The claim is complete when the coordinator has the owner, branch, path and base 
 
 - Work only in the assigned worktree. Commit the story changes there. Record the base commit, final commit, tests run, unresolved findings and shared files changed in the handback.
 - Keep build outputs and dependencies per worktree. Use temporary data folders and distinct ports for test servers. Never point tests at a real installation. Serialize expensive browser and performance suites when machine resources would skew results.
+- Run `just check` while you work, and push to `try/<story>` as soon as it builds. GitHub runs the full suites on many machines at once, for free and
+  without tokens, and it is the only place with Safari. Do not repeat a full suite here. Wait with `gh run watch <id> --exit-status` in the background, never by asking again and again.
 - While iterating on the Worker, run only the affected checks and use a quick build in its own target directory: `CARGO_PROFILE_RELEASE_LTO=off CARGO_PROFILE_RELEASE_CODEGEN_UNITS=16 CARGO_PROFILE_RELEASE_OPT_LEVEL=1 CARGO_PROFILE_RELEASE_INCREMENTAL=true`. Unset these for the final full check, sizes and timings.
 - Workers leave the shared queue, progress file and release status to the coordinator. Propose planning changes in the handback. An independent reviewer checks the final diff and connected code before integration.
 - If a session ends, retain its claim until a coordinator checks the branch, uncommitted changes and whether the session still runs. A stale claim is not permission to discard work. Use explicit handoff rather than automatic timeout or takeover.
@@ -41,3 +43,9 @@ The claim is complete when the coordinator has the owner, branch, path and base 
    This releases ownership only. It leaves the branch and worktree intact. Remove them separately only after checking that the worktree is clean and its commits are in the intended integration branch. Keep any uncommitted work, even if its branch is merged.
 
 Shared refs and stashes belong to all worktrees. Use normal commits and explicit merges; no force pushes, shared stash shortcuts or cleanup of another session's work. One coordinator owns the integration worktree for the duration of a handoff, including updates to this procedure.
+
+## Improve the loop
+
+[loop.md](loop.md) has a line per release, which `just stats <last tag> --record <version>` writes. Look at the worst number and change one thing for the next release.
+Undo it when that release is not better. A fault that got through to a user or a later story gets an issue with the label `escaped` and a test. A new rule or script takes
+the place of an old one.
