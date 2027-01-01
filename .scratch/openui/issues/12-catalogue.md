@@ -62,7 +62,7 @@ If the last matching row disappears, keep the filter and show “No matching row
 
 A direct choice may require confirmation with a short explanation of the consequence. A destructive choice always requires it. Moot identifies the recipient and answer, owns confirmation and refuses stale answers. Confirming an answer does not grant external permissions.
 
-A form supports `text`, `textarea`, `number`, `date` (a calendar day without a time zone), `singleChoice`, `multipleChoice` and `boolean`. Each field has a stable key, label, optional hint, required flag and constraints appropriate to its type. Moot chooses the control, such as a radio group or select. Leave out file uploads, passwords, dedicated URL fields, rich text, custom regular expressions, dependent fields and fetched choices.
+A form supports `text`, `textarea`, `number`, `date` (a calendar day without a time zone), `single_choice`, `multiple_choice` and `boolean`. Each field has a stable key, label, optional hint, required flag and constraints appropriate to its type. Moot chooses the control, such as a radio group or select. Leave out file uploads, passwords, dedicated URL fields, rich text, custom regular expressions, dependent fields and fetched choices.
 
 A question may reference one read-only component in the same document. Show its compact representation beside the form, following live changes and that reader’s filters. It must not contain a question. Never automatically submit context or local presentation. Reject the whole update if the final tree contains a missing, circular or otherwise invalid reference. Removing both the question and its context in one batch is valid.
 

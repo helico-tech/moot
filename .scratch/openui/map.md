@@ -35,6 +35,7 @@ An implementation-ready specification and phased plan for one message model, fro
 - [How can people author and preview documents without slowing down chat?](issues/14-composer.md): The message box stays as it is. An optional JSON editor adds reference, simulated preview and separate drafts. Never merge or overwrite a newer version automatically.
 - [What text represents a structured message outside the conversation?](issues/15-text.md): Moot derives one text from the shared document for search, notifications, copying and the CLI. Live updates never call anyone. Programs ask for the document when they need it.
 - [What limits keep documents safe and chat responsive?](issues/16-limits.md): 64 KB a document and about one live write a second, the same on every server. Webhooks skip the updates in between, and tall messages fold.
+- [What exactly can an author put in a versioned message document?](issues/19-document-schema.md): The exact JSON, with checked examples. A changed question is a new one unless the author calls it cosmetic. Totals are the same for every reader.
 
 ## Not yet specified
 

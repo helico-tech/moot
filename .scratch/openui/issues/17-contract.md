@@ -32,3 +32,5 @@ For [How can people author and preview documents without slowing down chat?](14-
 For [What text represents a structured message outside the conversation?](15-text.md), name the marker that a document exists and the way to ask for the document. Say what events and outgoing webhooks carry on a live update. Keep the names and counts of a message unchanged by a live update, although a correction works them out again: what happens to a name that a live update added?
 
 Add the buckets and bounds from [What limits keep documents safe and chat responsive?](16-limits.md) to the operation rows, and say how a follower tells combined live updates from a missed event.
+
+For [What exactly can an author put in a versioned message document?](19-document-schema.md), specify how a write says that a question was only reworded, and how an author opens a new question that started closed.

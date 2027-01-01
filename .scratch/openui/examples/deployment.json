@@ -1,0 +1,26 @@
+{
+  "version": 1,
+  "components": [
+    { "kind": "markdown", "key": "intro", "text": "Release 2.8.4 is ready for production. @mia, please check the [notes](https://example.com/notes)." },
+    { "kind": "status", "key": "state", "label": "Waiting for approval", "tone": "warning" },
+    {
+      "kind": "question", "key": "approve", "prompt": "Deploy 2.8.4 to production?",
+      "rule": "once", "sharing": "Deploy Bot will post who decided.",
+      "respondent_user_ids": [3, 5], "context": "stages",
+      "choices": [
+        { "key": "deploy", "label": "Deploy", "confirm": "This replaces 2.8.3 for all customers.", "destructive": true },
+        { "key": "cancel", "label": "Cancel" }
+      ]
+    },
+    {
+      "kind": "steps", "key": "stages", "title": "Stages",
+      "items": [
+        { "key": "build", "label": "Build", "state": "succeeded" },
+        { "key": "test", "label": "Test", "state": "running", "children": [
+          { "kind": "progress", "key": "tests", "label": "Tests", "value": 311, "total": 412, "unit": "tests" }
+        ] },
+        { "key": "deploy", "label": "Deploy", "state": "waiting" }
+      ]
+    }
+  ]
+}
