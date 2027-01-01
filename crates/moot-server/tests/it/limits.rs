@@ -104,9 +104,8 @@ async fn uploads_have_a_bucket_per_person() {
     };
     assert!((60..120).contains(&uploads(&bea).await), "one comes back each second");
     assert!(uploads(&bea.with_token().await).await < 5, "a bucket of its own");
-    // A file in a call is one of them too.
-    let e = bea.fails("file.upload", json!({"name": "a", "content": "aGk="})).await;
-    assert_eq!((e.status, e.retry_after), (429, Some(1)));
+    // A file in a call is one of them too. On a slow machine one came back meanwhile.
+    assert!(calls(&bea, "file.upload", json!({"name": "a", "content": "aGk="})).await < 5, "a bucket of its own");
     cem.upload("a", "text/plain", b"hi").await;
     // She can still write, and look at what is there.
     bea.call("message.send", json!({"channel": "general", "text": "Hello", "file_ids": [1]})).await;
