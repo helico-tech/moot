@@ -52,6 +52,7 @@ A finding outside a story becomes a file in `issues/` and a line here, in the pl
 |---|---|
 | Design only, not scheduled | [Live, interactive messages in moot](../.scratch/openui/map.md) |
 | Fixed in M5.7 | [A quick Back during Forward could leave moot](issues/quick-back.md) |
+| when a picture hangs again | [A page hung twice after a menu opened a dialog](issues/page-hangs-from-menu.md) |
 | M6-02 | [Chromium once did not show just the background on Back](issues/restored-background.md) |
 | when notification delivery is revisited | [A test push](issues/test-push.md), recovered with the 0.8.0 logging plan |
 | M2 | [What the design review of M0 left: minor and polish](issues/M0-design-polish.md). Each goes with the story that touches the file |

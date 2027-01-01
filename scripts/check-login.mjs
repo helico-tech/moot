@@ -1730,7 +1730,7 @@ export async function login(config, resourcePersistencePath) {
       await cdp.send('WebAuthn.clearCredentials', { authenticatorId });
       const setupKey = secret(), rescueKey = secret();
       const press = label => page.getByRole('button', { name: label, exact: true }).click();
-      const paste = (label, key) => page.getByLabel(label).evaluate((input, key) => {
+      const paste = (label, key) => page.getByRole('textbox', { name: label }).evaluate((input, key) => {
         if (input.type !== 'password') throw Error('A key needs a masked field');
         input.value = key;
         input.dispatchEvent(new Event('input', { bubbles: true }));

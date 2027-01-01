@@ -27,6 +27,7 @@ test("a server stops and comes back on the same folder and port", async ({ page,
   await expect(page.request.get("/healthz")).rejects.toThrow("ECONNREFUSED");
   expectErrors(/ERR_CONNECTION_REFUSED/);
   await expect(page.reload()).rejects.toThrow("ERR_CONNECTION_REFUSED");
+  await page.goto("about:blank"); // Chromium loads its page for errors again by itself once the server is back
 
   await server.start();
   await server.restart();

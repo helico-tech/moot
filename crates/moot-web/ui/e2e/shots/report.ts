@@ -40,7 +40,7 @@ export default class Report implements Reporter {
     this.#taken.push(...pictures);
     // It did not get as far as the scan, or stopped in the middle of it: that is not "nothing found".
     if (result.status !== "passed" && !pictures.some(({ findings }) => findings.length)) {
-      this.#failed.push(`- [${test.title}] not scanned: ${(result.error?.message ?? result.status).replace(/\u001b\[\d+m/g, "").split("\n")[0]}`);
+      this.#failed.push(`- [${test.title}] not scanned: ${(result.error?.message ?? result.status).replace(/\u001b\[\d+m/g, "").split("\n")[0]}; ${result.annotations.find(({ type }) => type === "focus")?.description ?? ""}`);
     }
   }
 

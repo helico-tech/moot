@@ -38,15 +38,26 @@ export const test = base.extend<Fixtures, object>({
 
   serve: [{}, { option: true }],
 
-  // Says where the focus was when a test failed. The Worker's tests keep no trace: a key could be in it.
+  // Says where the focus was when a test failed, or where the page hangs. The Worker's tests keep no trace: a key could be in it.
   page: async ({ page }, use, info) => {
+    // Chromium can stop a loop that never ends only when the debugger was on before. Two pictures hung once each, on GitHub.
+    const cdp = info.project.name === "shots" ? await page.context().newCDPSession(page) : undefined;
+    await cdp?.send("Debugger.enable");
     await use(page);
     if (info.status === info.expectedStatus) return;
-    const focus = await page.evaluate(() => {
+    const soon = <T>(work: Promise<T>) => Promise.race([work, new Promise<undefined>((done) => setTimeout(done, 3000))]).catch(() => undefined);
+    let found = await soon(page.evaluate(() => {
       const { tagName, dataset, role } = document.activeElement as HTMLElement;
       return `window ${document.hasFocus() ? "has" : "without"} focus, on ${[tagName, role, dataset.slot].filter(Boolean).join(" ")}; toasts: ${document.querySelectorAll("[data-slot=toast]").length}`;
-    }).catch(() => "page closed");
-    info.annotations.push({ type: "focus", description: focus });
+    }));
+    if (!found && cdp) {
+      const paused = new Promise<string>((done) => cdp.once("Debugger.paused", ({ callFrames }) => done(callFrames.map(({ functionName, url, location: { lineNumber, columnNumber } }) => `${functionName || "(no name)"} ${url.split("/").at(-1)}:${lineNumber + 1}:${(columnNumber ?? 0) + 1}`).join(" < "))));
+      void cdp.send("Debugger.pause").catch(() => {});
+      const stack = await soon(paused);
+      void cdp.send("Debugger.resume").catch(() => {});
+      found = stack ? `hangs in a script: ${stack}` : "hangs, but not in a script: in the browser itself";
+    }
+    info.annotations.push({ type: "focus", description: found ?? "the page is closed or hangs" });
   },
 
   // Around all others, so that it ends last.
