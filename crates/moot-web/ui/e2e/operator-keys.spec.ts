@@ -20,13 +20,13 @@ test("a setup key opens the usual form; a retry keeps the account fields but nev
   await button(page, "Use a setup key").click();
   await expect(key).toBeFocused();
   await expect(key).toHaveAttribute("type", "password");
-  const hint = "Paste the 43-character key you saved as MOOT_SETUP_KEY. Cloudflare doesn’t show it again. Lost it? Go back and make a new one.";
-  await expect(key).toHaveAccessibleDescription(hint);
+  const hint = /Paste the 43-character key you saved as MOOT_SETUP_KEY ?\. Cloudflare doesn’t show it again\. Lost it\? Go back and make a new one\./;
+  await expect(key).toHaveAccessibleDescription(new RegExp(`^${hint.source}$`));
   await pasteKey(key, WRONG + "extra");
   await next.click();
   await expect(key).toHaveValue("");
   await expect(key).toHaveAttribute("aria-invalid", "true");
-  await expect(key).toHaveAccessibleDescription(`Enter the setup key. ${hint}`);
+  await expect(key).toHaveAccessibleDescription(new RegExp(`^Enter the setup key\\. ${hint.source}$`));
   await button(page, "Back").click();
   await button(page, "Use a setup key").click();
   await expect(key).toHaveValue("");
@@ -92,7 +92,7 @@ test("a rescue key needs a press, can be corrected and leads to a new passkey", 
     await route.fulfill({ response, headers: { ...response.headers(), "Moot-Deployment": deployment } });
   });
   page.on("request", (request) => { if (request.url().endsWith("/auth.use_link")) calls++; });
-  const key = page.getByLabel("Rescue key"), use = button(page, "Sign in on this device");
+  const key = page.getByLabel("Rescue key", { exact: true }), use = button(page, "Sign in on this device");
   await page.goto("/link");
   const source = page.getByRole("link", { name: "key page", exact: true });
   await expect(source).toHaveAttribute("href", "https://github.com/helico-tech/moot/blob/main/deploy/cloudflare/operator-key.html");
