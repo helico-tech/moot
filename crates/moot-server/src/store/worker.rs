@@ -86,7 +86,7 @@ pub use webhooks::{
 };
 pub use webhooks::{webhook_queues, webhook_recovery, webhook_tries, webhook_warnings};
 pub use worker_expiry::{expire_membership, membership_expiry};
-pub use worker_limits::AddressLimit;
+pub use worker_limits::{AddressLimit, looks};
 pub use worker_row::Row;
 pub use workspaces::{
     Place, add_membership, add_workspace, all_workspaces, call_workspace, delete_workspace, deleted_workspaces,
@@ -116,6 +116,13 @@ pub enum Error {
 }
 
 pub type Result<T> = std::result::Result<T, Error>;
+impl Error {
+    /// Storage refused, such as a write to a full database. Not a refusal of ours or a wrong value.
+    pub fn is_storage(&self) -> bool {
+        matches!(self, Self::Storage | Self::Query(QueryError::Storage))
+    }
+}
+
 type QueryResult<T> = std::result::Result<T, QueryError>;
 
 impl From<ApiError> for Error {

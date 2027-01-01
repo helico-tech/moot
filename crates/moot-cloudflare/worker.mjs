@@ -8,7 +8,7 @@ import {
 } from './r2.mjs';
 import { empty as isEmpty, open } from './storage.mjs';
 import { Streams } from './streams.mjs';
-import { incoming_hash, mcp_broken_body, mcp_origin, transport_unavailable } from './moot_cloudflare.js';
+import { incoming_hash, looks, mcp_broken_body, mcp_origin, transport_unavailable } from './moot_cloudflare.js';
 import { RequestLog, ServerSettings, worker_settings, wrong_method, download_refusal, initSync, missing_download, nothing_here, openapi, page_policy, upload_refusal, web_asset } from './moot_cloudflare.js';
 import wasm from './moot_cloudflare_bg.wasm';
 initSync({ module: wasm });
@@ -919,8 +919,10 @@ export class Server extends DurableObject {
 
   // One guarded turn for numbered operations, transfers and private adapters.
   requestTurn = async (message, dispatch, prepare) => {
-    // Even an input refusal or a bad credential can leave committed debt.
-    await this.armCleanup();
+    // Even an input refusal or a bad credential can leave committed debt. Storage that takes no
+    // more writes has none to clean up: it refuses every change by itself and can still be read.
+    let unarmed;
+    try { await this.armCleanup(); } catch (error) { unarmed = error; }
     const send = this.sequence();
     const active = room => {
       const snapshot = this.streams.presence.snapshot(this.streams.readers(), null, Date.now(), true);
@@ -953,7 +955,10 @@ export class Server extends DurableObject {
         if (!message) return '';
       }
       const request = this.#check(message);
-      if (this.#cold || this.db.needs_access_alarm(request.op)) await arm(true);
+      if (unarmed && !looks(request.op)) throw unarmed;
+      if (this.#cold || this.db.needs_access_alarm(request.op)) {
+        try { await arm(true); } catch (error) { if (!looks(request.op)) throw error; }
+      }
       const reply = await dispatch(send, active, withdraw, arm, message, request.op);
       if (request.mcp_number && failedRepair) throw Error('Alarm unavailable');
       if (request.op !== 'server.info') return reply;
@@ -1645,8 +1650,10 @@ export class Workspace extends DurableObject {
       let reply, signal, count, check, armed = false;
       const prearm = async () => {
         if (changing) return;
-        await wake(storage, this.now(), null, { deadline, admission: true });
-        armed = true;
+        try {
+          await wake(storage, this.now(), null, { deadline, admission: true });
+          armed = true;
+        } catch (error) { if (!looks(command.Call?.op)) throw error; } // Nothing to clean up after a read.
         handoffTime(deadline);
       };
       const measure = command.CheckDatabase ? () => storage.sql.databaseSize : undefined;

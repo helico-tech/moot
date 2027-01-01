@@ -15,13 +15,86 @@ function bucket(sql, kind, owner, debt) {
   return sql.exec('SELECT full_at FROM rate_buckets WHERE kind = ? AND owner = ?', kind, owner).toArray()[0]?.full_at;
 }
 
+// The two ways in which SQLite itself stops taking writes. 'full' is the real page limit of SQLite, which
+// only workerd's experimental flag can lower. 'quota' refuses like the platform after the last daily row
+// written: rows, keys and alarms all count as one. A key holds the limit across eviction, until it is lifted.
+const gib = 1024 ** 3 / 4096, lifted = new WeakMap();
+function limit(storage, what, keep = true) {
+  lifted.get(storage)?.();
+  lifted.delete(storage);
+  if (keep) {
+    if (what) storage.kv.put('check-limit', what);
+    else storage.kv.delete('check-limit');
+  }
+  if (what === 'full') {
+    const { sql } = storage;
+    if (keep) sql.exec('CREATE TABLE IF NOT EXISTS check_fill (bytes BLOB NOT NULL)');
+    sql.setMaxPageCountForTest(1); // Never below the pages in use. Then take the free ones.
+    // INSERT with a SELECT gets a journal of its own. Without one SQLite undoes the whole transaction when
+    // it is full, and the platform starts the object again.
+    const fill = 'INSERT INTO check_fill SELECT zeroblob(3500) FROM (SELECT 1)';
+    while (keep) try { sql.exec(fill); } catch { break; }
+    lifted.set(storage, () => sql.setMaxPageCountForTest(gib));
+  }
+  if (what === 'quota') {
+    const refuse = () => { throw Error('Exceeded allowed rows written in Durable Objects free tier.'); };
+    const later = async () => refuse();
+    const swap = (object, methods) => {
+      const before = Object.keys(methods).map(name => [name, Object.getOwnPropertyDescriptor(object, name)]);
+      for (const [name, value] of Object.entries(methods)) Object.defineProperty(object, name, { value, configurable: true, writable: true });
+      return () => { for (const [name, old] of before) { delete object[name]; if (old) Object.defineProperty(object, name, old); } };
+    };
+    const { sql, kv } = storage;
+    const exec = sql.exec.bind(sql), transaction = storage.transaction.bind(storage);
+    const writes = { put: later, delete: later, setAlarm: later, deleteAlarm: later };
+    const undo = [
+      swap(sql, { exec: (text, ...values) => /^\s*(?:INSERT|UPDATE|DELETE|REPLACE|CREATE|ALTER|DROP|WITH\b[^]*\b(?:INSERT|UPDATE|DELETE)\b)/i.test(text)
+        ? refuse() : exec(text, ...values) }),
+      swap(kv, { put: refuse, delete: refuse }),
+      swap(storage, { ...writes, deleteAll: later, transaction: work => transaction(tx => { swap(tx, writes); return work(tx); }) }),
+    ];
+    lifted.set(storage, () => undo.forEach(one => one()));
+  }
+}
+
 export class CheckServer extends Server {
   // Never inherit production Fetch. Only enablePush installs a synthetic receiver.
   sendPush;
   born = Date.now();
   fileMemory() { return { born: this.born, until: this.memory.until }; }
 
+  limit(what) {
+    limit(this.ctx.storage, what);
+    // The last space in the history too, so that the next action has none.
+    while (what === 'full') try {
+      this.ctx.storage.sql.exec(`INSERT INTO actions (time, key, op, "on")
+        SELECT ?, 'command', 'setup-link', 'server' FROM (SELECT 1)`, Date.now());
+    } catch { break; }
+  }
+  // Like a platform that refuses every call to another object. Count what we still try.
+  handoffs = 0;
+  refuseCalls(message) {
+    this.refused ??= this.handoff;
+    this.handoffs = 0;
+    this.handoff = message ? async () => {
+      this.handoffs++;
+      throw Object.assign(Error(message), { overloaded: true });
+    } : this.refused;
+  }
+  refusedCalls() { return this.handoffs; }
+  staleDirectory(address) { this.ctx.storage.sql.exec('UPDATE workspaces SET dirty = 1 WHERE address = ?', address); }
+  // No request comes between the storage calls, so the alarm finds the limit already there.
+  async failAlarms() {
+    await this.ctx.storage.put('repairAt', Date.now());
+    await this.ctx.storage.setAlarm(Date.now());
+    this.tries = 0;
+    this.limit('quota');
+  }
+  alarmTries() { return this.tries; }
+  giveUpAlarm() { this.tries = 0; return this.ctx.storage.deleteAlarm(); }
+
   constructor(ctx, env) {
+    if (env.TEST_LIMITS) limit(ctx.storage, ctx.storage.kv.get('check-limit'), false);
     const bucket = env.FILES;
     const files = {
       head: (...args) => bucket.head(...args),
@@ -1664,6 +1737,7 @@ export class CheckServer extends Server {
   // Manual repair steps keep the production planner and durable alarms, but only the
   // dedicated alarm checks deliver a turn. Default back to manual even across a restart.
   async alarm() {
+    this.tries++;
     if (this.synthetic) return;
     if (this.env.MANUAL_REPAIR && !this.ctx.storage.kv.get('deliver-repair')) {
       // Rearm due work after consuming the physical alarm. Unlike a real repair,
@@ -1673,7 +1747,7 @@ export class CheckServer extends Server {
         return this.streams.wakeAt(Infinity, { alarm, cleaned: cleanup > alarm ? cleanup : undefined });
       });
     }
-    this.ctx.storage.kv.delete('deliver-repair');
+    if (this.ctx.storage.kv.get('deliver-repair')) this.ctx.storage.kv.delete('deliver-repair');
     await super.alarm();
     this.deliveries++;
   }
@@ -2266,6 +2340,7 @@ export class CheckWorkspace extends Workspace {
   }
   deliveries = 0;
   async alarm() {
+    this.tries++;
     try { await super.alarm(); }
     catch (error) { if (!this.cleanupFault) throw error; }
     this.deliveries++;
@@ -2425,7 +2500,19 @@ export class CheckWorkspace extends Workspace {
     return this.ctx.storage.sql.exec('SELECT coalesce(revoked_at, expires_at) AS ended FROM invites WHERE id = ?', id).one().ended + 30 * day;
   }
   alarmWrites = 0;
+  limit(what) { limit(this.ctx.storage, what); }
+  // No request comes between the storage calls, so the alarm finds the limit already there.
+  async failAlarms() {
+    this.ctx.storage.kv.put('deadlines', { ...this.ctx.storage.kv.get('deadlines'), expiry: Date.now() });
+    await this.ctx.storage.setAlarm(Date.now());
+    this.tries = 0;
+    this.limit('quota');
+  }
+  alarmTries() { return this.tries; }
+  alarmTime() { return this.ctx.storage.getAlarm(); }
+  giveUpAlarm() { this.tries = 0; return this.ctx.storage.deleteAlarm(); }
   constructor(ctx, env) {
+    if (env.TEST_LIMITS) limit(ctx.storage, ctx.storage.kv.get('check-limit'), false);
     const bucket = env.FILES;
     super(ctx, { ...env, FILES: {
       get: (...args) => bucket.get(...args), list: (...args) => bucket.list(...args),

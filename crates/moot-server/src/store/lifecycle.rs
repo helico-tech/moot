@@ -272,14 +272,19 @@ pub fn restore(
 /// Keep the same grace through ordinary eviction. An overdue hourly heartbeat after downtime or
 /// a clock discontinuity starts a fresh day of grace. No heartbeat is needed without deleted data.
 pub fn heartbeat(tx: &Transaction, now: Time) -> Result<Time> {
+    let floor = grace(tx, now)?;
+    tx.execute("INSERT INTO cleanup_clock (id, seen, soonest) VALUES (1, ?1, ?2) ON CONFLICT(id) DO UPDATE SET seen = excluded.seen, soonest = excluded.soonest", [now.0, floor.0])?;
+    Ok(floor)
+}
+
+/// What a heartbeat would keep. Enough to show when a deleted workspace goes, never to remove it.
+pub fn grace(tx: &Transaction, now: Time) -> Result<Time> {
     let sql = "SELECT seen, soonest FROM cleanup_clock WHERE id = 1";
     let old: Option<(i64, i64)> = tx.query_row(sql, [], |r| Ok((r.get(0)?, r.get(1)?))).optional()?;
-    let floor = match old {
+    Ok(Time(match old {
         Some((seen, floor)) if (0..=2 * identity::HOUR).contains(&(now.0 - seen)) => floor,
         _ => now.0 + 24 * identity::HOUR,
-    };
-    tx.execute("INSERT INTO cleanup_clock (id, seen, soonest) VALUES (1, ?1, ?2) ON CONFLICT(id) DO UPDATE SET seen = excluded.seen, soonest = excluded.soonest", [now.0, floor])?;
-    Ok(Time(floor))
+    }))
 }
 
 pub fn begin_purge(tx: &Transaction, key: &Key, now: Time, floor: Time) -> Result<bool> {

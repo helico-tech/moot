@@ -2,11 +2,17 @@
 use std::net::IpAddr;
 use std::time::Duration;
 
-use moot_api::{ApiError, Limit, Time};
+use moot_api::{ApiError, Limit, Right, Time};
 
 use super::{Error, Kind, OptionalExtension, Result, Store, Transaction, params};
 use crate::bucket::{self, Credential, Key};
 use crate::identity::{Asks, Caller, SignedIn};
+use crate::row::Row;
+
+/// Nothing of it has to be stored for its answer to be true. Every token may sign itself out, but that is a change.
+pub fn looks(op: &Row) -> bool {
+    op.right == Some(Right::Read) && op.id != "auth.logout"
+}
 
 /// A bad key never drains another kind or a public operation's bucket.
 #[derive(Clone, Copy)]
@@ -41,6 +47,15 @@ impl Store {
         }
         let Some(key) = Key::of(asks, limit) else { return Ok(()) };
         self.take(key, now)
+    }
+
+    /// Admission of one operation. Storage that takes no more writes cannot count the call, but it can
+    /// still answer one that only looks. Its caller is known, and the host bounds the calls it lets in.
+    pub fn charge_call(&self, asks: &Asks, op: &Row, now: Time) -> Result<()> {
+        match self.charge(asks, op.limit, now) {
+            Err(error) if error.is_storage() && looks(op) => Ok(()),
+            answer => answer,
+        }
     }
 
     /// Server only, after looking up any supplied key. Only the trusted address group counts.

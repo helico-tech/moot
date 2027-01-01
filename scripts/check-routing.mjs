@@ -5267,7 +5267,8 @@ async function beforeAdmission(server, call, harbour, nowhere) {
   assert.deepEqual((await call('account.show', {}, member)).workspaces, []);
   assert.equal(await server.lastLookup(), '1:Mine');
   assert.deepEqual([await harbour.writes(), await nowhere.writes()], [0, 0]);
-  await call('harbour/channel.show', general, workspaceToken, 503);
+  // A call that only looks is answered without the alarm, see check-faults.mjs.
+  await call('harbour/channel.mark_read', {}, workspaceToken, 503);
   await call('harbour/message.send', {}, admin, 503);
   await call('harbour/push.unsubscribe', {}, admin, 503);
   assert.equal(await harbour.writes(), 3);

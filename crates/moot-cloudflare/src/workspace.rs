@@ -889,7 +889,7 @@ impl Database {
                 let caller = asks.caller()?;
                 // JSON admission counts once. Neither keyed downloads nor rechecks take another allowance.
                 if initial && stream.is_none() && bytes.is_none() {
-                    db.charge(&asks, row.limit, now)?;
+                    db.charge_call(&asks, &row, now)?;
                 }
                 if initial
                     && stream.is_none()
