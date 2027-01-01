@@ -157,6 +157,7 @@ pub struct ByteAccess {
 #[derive(Serialize, Deserialize, PartialEq)]
 pub struct Source {
     pub key: Key,
+    pub account: Uid,
     pub membership: Membership,
     pub file: File,
     pub digest: String,
@@ -1082,7 +1083,7 @@ impl Database {
                         let id = exact_id(file.file_id, attachments::gone)?;
                         json(db.read(|tx| attachments::find(tx, caller.id, id))?.0)
                     }
-                    "file.download" => source(db, key.clone(), caller.id, input::read(fields)?),
+                    "file.download" => source(db, key.clone(), caller, input::read(fields)?),
                     "file.upload" => {
                         inline_upload(db, key.clone(), caller, input::read(fields)?, staged.map(|s| *s), max_upload)
                     }
@@ -1167,9 +1168,10 @@ fn exact_id(id: i64, gone: fn() -> ApiError) -> Result<i64, ApiError> {
     if id.unsigned_abs() > js_sys::Number::MAX_SAFE_INTEGER as u64 { Err(gone()) } else { Ok(id) }
 }
 
-fn source(db: &Store, key: Key, user: i64, input: DownloadFile) -> Result<Value, ApiError> {
+fn source(db: &Store, key: Key, caller: &Caller, input: DownloadFile) -> Result<Value, ApiError> {
     let id = exact_id(input.file_id, attachments::gone)?;
-    let (membership, file, digest, name) = db.read(|tx| {
+    let user = caller.id;
+    let (membership, account, file, digest, name) = db.read(|tx| {
         let membership = lifecycle::active_membership(tx, user)?;
         let (file, digest) = attachments::find(tx, user, id)?;
         if !download::valid_digest(&digest) {
@@ -1179,12 +1181,12 @@ fn source(db: &Store, key: Key, user: i64, input: DownloadFile) -> Result<Value,
             download::check_inline(&file)?;
         }
         let name = uploads::key(tx, &digest)?.filter(|s| download::valid_digest(s)).ok_or_else(attachments::gone)?;
-        Ok((membership, file, digest, name))
+        Ok((membership, transfer_account(tx, caller)?, file, digest, name))
     })?;
     if file.size == 0 || file.size > js_sys::Number::MAX_SAFE_INTEGER as u64 {
         return Err(unavailable());
     }
-    json(Source { key, membership, file, digest, name, inline: input.inline })
+    json(Source { key, membership, account, file, digest, name, inline: input.inline })
 }
 
 fn inline_upload(
@@ -1237,7 +1239,7 @@ fn streamed_upload(
                     .filter(|n| (1..=max_upload).contains(n))
                     .map_or(Ok(()), |size| store::check_upload_size(tx, me, size))
                     .map_err(ApiError::from);
-                Ok((membership, upload_account(tx, caller)?, quota))
+                Ok((membership, transfer_account(tx, caller)?, quota))
             })?;
             json((Owner { key, membership }, account, quota))
         }
@@ -1263,7 +1265,7 @@ fn streamed_upload(
 }
 
 // A bot has no account. Charge its token to the person who issued it.
-fn upload_account(tx: &store::Transaction, caller: &Caller) -> store::Result<Uid> {
+fn transfer_account(tx: &store::Transaction, caller: &Caller) -> store::Result<Uid> {
     let user = if caller.is_bot {
         let id = caller.token().ok_or_else(identity::sign_in_first)?;
         store::token(tx, id, store::View { now: Clock.now(), mine: None })?.created_by
@@ -1276,7 +1278,7 @@ fn upload_account(tx: &store::Transaction, caller: &Caller) -> store::Result<Uid
 fn plan(db: &Store, key: Key, caller: &Caller, size: u64, digest: String) -> Result<UploadPlan, ApiError> {
     let (membership, account, checked) = db.read(|tx| {
         store::check_upload_size(tx, caller.id, size)?;
-        Ok((lifecycle::active_membership(tx, caller.id)?, upload_account(tx, caller)?, uploads::key(tx, &digest)?))
+        Ok((lifecycle::active_membership(tx, caller.id)?, transfer_account(tx, caller)?, uploads::key(tx, &digest)?))
     })?;
     Ok(UploadPlan { account, key, membership, digest, checked })
 }

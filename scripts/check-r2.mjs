@@ -9,7 +9,7 @@ const workspace = { id: 1, stamp: 'a'.repeat(43) };
 const prefix = `workspaces/1/${workspace.stamp}/`;
 const part = 5 * 1024 * 1024;
 const worker = `
-  import { discardFresh, downloadStream, purgePage, read, shareable, stageInline as inline, upload as write, withUploadBuffers } from './r2.mjs';
+  import { discardFresh, downloadStream, purgePage, read, shareable, stageInline as inline, upload as write, withBuffers as withUploadBuffers } from './r2.mjs';
   const workspace = ${JSON.stringify(workspace)};
 
   const stage = async () => 1;

@@ -26,11 +26,11 @@ pub fn address(here: &str, (key, until): (String, Time)) -> FileUpload {
     FileUpload { file: None, upload_url: Some(upload_url), expires_at: Some(until) }
 }
 
-/// Even an address with a key refuses forms, but ignores all other supplied metadata.
+/// Both hosts pass the name through text::file_name at entry. A key refuses forms but ignores other metadata.
 pub fn raw(
     granted: Option<Coming>,
     content_type: Option<&str>,
-    name: Option<&str>,
+    name: Option<String>,
     width: Option<&str>,
     height: Option<&str>,
 ) -> Result<Coming, ApiError> {
@@ -43,7 +43,7 @@ pub fn raw(
     }
     let name = name.ok_or_else(|| invalid("Say what the file is called: ?name=plan.pdf.").at("name"))?;
     let side = |value: &str| value.parse::<u16>().ok().filter(|side| *side > 0);
-    Ok(Coming { name: text::file_name(name), said: kind, shown: width.and_then(side).zip(height.and_then(side)) })
+    Ok(Coming { name, said: kind, shown: width.and_then(side).zip(height.and_then(side)) })
 }
 
 /// `50 MB`

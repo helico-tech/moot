@@ -283,11 +283,14 @@ export async function admission(mf, exact, wire) {
   assert.ok(afterChange >= now + kept && afterChange <= Date.now() + kept, 'arm access before an MCP handle change');
   const group = '2001:db8:20:6::';
   await server.setPeer(group + '1');
+  // Inserting another address can collect the previous charge after just 50 ms.
+  await server.at(Date.now());
   const foreign = { ...serverRead, origin: 'https://other.example' };
   await send('', foreign, list, 403);
   await send('missing', serverRead, list, 401);
   await tool('', {}, 'server_info');
-  for (const kind of ['site', 'token', 'anonymous']) assert.equal(await server.addressBucket(kind, group), 1);
+  await server.at(null);
+  for (const kind of ['site', 'token', 'anonymous']) assert.equal(await server.addressBucket(kind, group), 1, kind);
   await server.setPeer(group + 'ffff');
   await send('', foreign, list, 429);
   await send('harbour', serverRead, list, 429);

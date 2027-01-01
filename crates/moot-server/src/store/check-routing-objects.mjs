@@ -2,7 +2,7 @@
 import { Server, Workspace, turn } from './worker.mjs';
 import { TestProvider } from './check-provider.mjs';
 import { open } from './storage.mjs';
-import { read, withUploadBuffers, checkReads, uploadSizes } from './r2.mjs';
+import { read, withBuffers as withUploadBuffers, checkReads, uploadSizes } from './r2.mjs';
 
 const hash = text => crypto.subtle.digest('SHA-256', new TextEncoder().encode(text));
 const day = 86_400_000;
@@ -709,7 +709,7 @@ export class CheckServer extends Server {
         if (page === 1) await new Promise(resolve => { this.resumeList = resolve; });
         break;
       case 'late list':
-        await new Promise(resolve => setTimeout(resolve, 200));
+        await new Promise(resolve => { this.resumeList = resolve; });
         return more;
       case 'list failure': throw Error('not-a-real-secret');
       case 'second page':
@@ -1068,16 +1068,17 @@ export class CheckServer extends Server {
   }
   // Advance only the test Server, for one request at a time.
   at(now) { this.now = now; }
-  async request(message, body, number, cli) {
-    this.lookup = undefined;
-    if (number && (this.reportLevel || this.#healthSample)) return this.diagnostic(message, number, cli);
-    // Only the isolated clock scenarios advance time; restore it even if the request fails.
+  async #atClock(work) {
     const now = Date.now;
     if (this.faultTime) this.approvalClock = now;
     if (this.now) Date.now = () => this.now;
-    let reply;
-    try { reply = await super.request(message, body); }
+    try { return await work(); }
     finally { this.approvalClock = undefined; if (Date.now !== now) Date.now = now; }
+  }
+  async request(message, body, number, cli) {
+    this.lookup = undefined;
+    if (number && (this.reportLevel || this.#healthSample)) return this.diagnostic(message, number, cli);
+    const reply = await this.#atClock(() => super.request(message, body));
     if (this.fault === 'after role request' && JSON.parse(message).op === 'user.set_role') throw Error('Lost reply');
     if (this.fault === 'after webhook request' && JSON.parse(message).op === 'webhook.create') throw Error('Lost reply');
     if (this.fault === 'after token request' && JSON.parse(message).op === 'token.create') throw Error('Lost reply');
@@ -1104,9 +1105,16 @@ export class CheckServer extends Server {
       ? { upload: this.#healthSample.upload, visited: [], measured: 0, pages: 0 } : null;
     // A preview and a commit use the same handoff deadline, starting at admission.
     const at = health || this.clock?.[3] != null ? this.clock?.[1] : undefined;
-    const budget = ['stall', 'late list', 'stall recheck'].includes(this.fault) ? 100 : undefined;
-    const clock = this.fault === 'shared deadline' ? () => 1100 * (health.visited.length + health.pages) : Date.now;
-    const read = health && checkReads(budget, clock);
+    // Leave one millisecond only for the read that will stall. Slow setup or a
+    // real R2 list must not spend that millisecond before the recheck begins.
+    const wall = Date.now;
+    const clock = () => {
+      if (this.fault === 'shared deadline') return 1100 * (health.visited.length + health.pages);
+      if (this.fault === 'late list') return health.visited.length === 2 ? 4999 : 0;
+      if (this.fault === 'stall recheck') return health.pages === 2 ? 4999 : 0;
+      return wall();
+    };
+    const read = health && checkReads(this.fault === 'stall' ? 1 : undefined, clock);
     const gated = work => this.ctx.blockConcurrencyWhile(async () => {
       const original = Date.now;
       if (at != null) Date.now = () => at;
@@ -1318,10 +1326,10 @@ export class CheckServer extends Server {
   addresses() {
     return JSON.stringify(this.ctx.storage.sql.exec('SELECT kind, hex(address) AS digest, full_at, charged_at FROM address_buckets ORDER BY address').toArray());
   }
-  mcpSite(site, address, number) { return super.mcpSite(site, this.peer, number); }
+  mcpSite(site, address, number) { return this.#atClock(() => super.mcpSite(site, this.peer, number)); }
   mcp(head, bytes, number) {
     if (this.fault === 'Server RPC') throw Error('private Server failure');
-    return super.mcp(JSON.stringify({ ...JSON.parse(head), address: this.peer }), bytes, number);
+    return this.#atClock(() => super.mcp(JSON.stringify({ ...JSON.parse(head), address: this.peer }), bytes, number));
   }
   usedToken(name) { return this.ctx.storage.sql.exec('SELECT last_used_at FROM tokens WHERE name = ? ORDER BY id LIMIT 1', name).one().last_used_at; }
   setClock(now) {
@@ -1522,6 +1530,29 @@ export class CheckServer extends Server {
       return JSON.parse(reply)[0];
     };
     return Promise.all(Array.from({ length: count }, (_, i) => send(i)));
+  }
+  // All twenty slots are busy. Advance only the queue timers after admission.
+  async downloadQueue(message) {
+    const timers = [], replies = [], timer = globalThis.setTimeout;
+    let entered;
+    try {
+      globalThis.setTimeout = (fn, ms, ...args) => {
+        if (ms !== 30_000) return timer(fn, ms, ...args);
+        timers.push(fn);
+        entered.resolve();
+      };
+      for (let i = 0; i < 178; i++) {
+        entered = Promise.withResolvers();
+        const reply = this.request(message);
+        replies.push(reply);
+        await Promise.race([entered.promise, reply]);
+      }
+    } finally {
+      globalThis.setTimeout = timer;
+      for (const expire of timers) expire();
+    }
+    const statuses = (await Promise.all(replies)).map(reply => JSON.parse(reply)[0]);
+    return [timers.length, statuses.filter(status => status === 429).length];
   }
   stallBodies(count) { this.holdBodies = count; }
   stallGets(count) { this.holdGets = count; }
@@ -2840,7 +2871,9 @@ export class CheckWorkspace extends Workspace {
   expireUploads() { this.ctx.storage.sql.exec("DELETE FROM rate_buckets WHERE kind = 'uploads'"); }
   freezeAdmission(at) { this.admission = at; }
 
+  failedStarts() { return this.failures ?? 0; }
   async start(...args) {
+    if (this.fault === 'offline') { this.failures = this.failedStarts() + 1; throw Error('Offline'); }
     if (this.fault === 'slow reopen') await new Promise(resolve => setTimeout(resolve, 2100));
     if (this.fault === 'stuck reopen') await new Promise(resolve => setTimeout(resolve, 8000));
     return super.start(...args);
@@ -2848,6 +2881,7 @@ export class CheckWorkspace extends Workspace {
 
   // Read only what the real HTTP call could see. No fixture-supplied caller, file id or path.
   async receive(message, deadline, order) {
+    if (this.fault === 'offline') throw Error('Offline');
     const call = JSON.parse(message)[1].Call;
     if (call?.op === 'webhook.delete') this.webhookInput = call.body;
     const cmd = JSON.parse(message)[1];

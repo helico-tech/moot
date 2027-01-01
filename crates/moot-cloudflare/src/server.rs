@@ -103,10 +103,15 @@ fn peer(value: Option<&str>) -> IpAddr {
     identity::address_group(value.and_then(|s| s.parse().ok()).unwrap_or(Ipv4Addr::UNSPECIFIED.into()))
 }
 
-/// Use the same trusted address group for in-flight bodies and rate limits.
+/// Use the rate-limit address group and, for IPv6, the enclosing network too.
 #[wasm_bindgen]
-pub fn body_peer(value: Option<String>) -> String {
-    peer(value.as_deref()).to_string()
+pub fn body_peer(value: Option<String>) -> Vec<String> {
+    let address = peer(value.as_deref());
+    let mut groups = vec![address.to_string()];
+    if let IpAddr::V6(v6) = address {
+        groups.push(format!("{}/48", v6.to_bits() >> 80));
+    }
+    groups
 }
 
 fn bearer(value: &str) -> Option<&str> {

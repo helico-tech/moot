@@ -373,7 +373,7 @@ async function fileSizes(run) {
       await server.faultAt(fault);
       const reply = await check(503);
       assert.doesNotMatch(JSON.stringify(reply), secret);
-      if (fault === 'late list') await wait(250);
+      if (fault === 'late list') await server.releaseFiles();
       const after = await state(server);
       assert.equal(after.pages, pages, fault);
       assert.deepEqual(after.visited, fault === 'stall recheck' ? [1, 2, 1] : [1, 2], fault);

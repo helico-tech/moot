@@ -95,7 +95,7 @@ const worker = `
     }
   }
   import { provider } from './check-provider.mjs';
-  import { withUploadBuffers } from './r2.mjs';
+  import { withBuffers as withUploadBuffers } from './r2.mjs';
   import { mcp_origin, mcp_file_case, mcp_tools, mcp_wire, openapi, scope } from './moot_cloudflare.js';
   import worker, { settings } from './worker.mjs';
   import { bodyTimer, checkLog, capture as captureLog } from './check-log.mjs';
@@ -220,6 +220,58 @@ const worker = `
       }
       if (new URL(request.url).pathname !== '/') return worker.fetch(request, env, ctx);
       if (request.headers.has('file-memory')) return Response.json(await env.SERVER.getByName('server').fileMemory());
+      if (request.headers.has('buffer-owners')) {
+        const site = env.MOOT_URL, session = '__Host-moot_session=not-a-real-session-ana';
+        const peer = '2001:db8:1:1::1', other = '2001:db8:2::1';
+        const gate = Promise.withResolvers(), pending = [];
+        let entered, count = 0, forwarded = true;
+        const SERVER = { getByName: () => ({ request(message) {
+          const value = JSON.parse(message);
+          if (value.address === other) return withUploadBuffers(value.raw ? 5 * 1024 * 1024 : 0, () => JSON.stringify([200, '{}']), 'other');
+          if (value.bytes) {
+            forwarded &&= value.cookie === session;
+            count++;
+            // Charge a second copy like Server, but do not retain another actual string.
+            return withUploadBuffers(2 * message.length, () => gate.promise);
+          }
+          throw Error('Unexpected request');
+        } }) };
+        const fetch = input => worker.fetch(input, { SERVER, MOOT_URL: site }, ctx);
+        const headers = { 'cf-connecting-ip': peer, cookie: 'other=' + 'x'.repeat(120000) + '; ' + session + '; trailing=1' };
+        const path = site + '/harbour/files/1/a';
+        const file = new Request(path, { headers });
+        for (let i = 0; i < 178; i++) pending.push(fetch(file));
+        const statuses = [];
+        for (const op of ['api/v1/server.info', 'harbour/api/v1/files?name=a']) {
+          const reply = await fetch(new Request(site + '/' + op, { method: 'POST', headers: { 'cf-connecting-ip': other }, body: ' '.repeat(180000) }));
+          statuses.push(reply.status);
+        }
+        const compact = await withUploadBuffers(49 * 1024 * 1024, () => true).catch(() => false);
+        gate.resolve(JSON.stringify([200, '{}']));
+        await Promise.all(pending);
+        const oversized = [];
+        for (const [name, max] of [['authorization', 512], ['cookie', 128], ['range', 512], ['if-range', 512], ['if-none-match', 2048]]) {
+          const value = (name === 'cookie' ? session : '').padEnd(max + 1, 'x');
+          const reply = await fetch(new Request(path, { headers: { [name]: value } }));
+          oversized.push([reply.status, (await reply.json()).error.code]);
+        }
+        const tooLong = await fetch(new Request(path + '?key=' + 'k'.repeat(4097)));
+        oversized.push([tooLong.status, (await tooLong.json()).error.code]);
+        // Keep two 960 KB RPCs per /64 open after the JSON buffers have gone.
+        // The third exceeds that address's share; the fifth /64 exceeds the /48.
+        const calls = [], held = Promise.withResolvers();
+        SERVER.getByName = () => ({ request() { entered.resolve(200); return held.promise; } });
+        for (const address of [peer, peer, peer, ...[2, 3, 4, 5].flatMap(i => Array(2).fill('2001:db8:1:' + i + '::1')), other]) {
+          entered = Promise.withResolvers();
+          const reply = fetch(new Request(site + '/api/v1/server.info', { method: 'POST',
+            headers: { 'cf-connecting-ip': address }, body: ' '.repeat(240000) }));
+          pending.push(reply);
+          calls.push(await Promise.race([entered.promise, reply.then(r => r.status)]));
+        }
+        held.resolve(JSON.stringify([200, '{}']));
+        await Promise.all(pending);
+        return withUploadBuffers(50 * 1024 * 1024, () => Response.json({ forwarded, count, compact, statuses, oversized, calls }));
+      }
       if (request.headers.has('phone-body')) {
         const clock = Date.now, input = await request.bytes();
         let now = clock(), at = 0;
