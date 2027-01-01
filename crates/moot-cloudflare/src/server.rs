@@ -580,6 +580,14 @@ impl Server {
         Ok(())
     }
 
+    /// A page that only shows the grace does not depend on writing it down.
+    fn grace(&self, now: Time) -> store::Result<Time> {
+        match self.db.write(|tx, _| lifecycle::heartbeat(tx, now), |_| {}) {
+            Err(error) if error.is_storage() => self.db.read(|tx| lifecycle::grace(tx, now)),
+            answer => answer,
+        }
+    }
+
     async fn mine(&self, me: &SignedIn, floor: Time) -> Result<AccountShown> {
         let (mut shown, keys) = self.db.read(|tx| {
             let candidates = store::workspaces_of(tx, me.id)?;
@@ -1038,7 +1046,7 @@ impl Server {
                 self.charge_address(AddressLimit::Anonymous, from, now)?;
             } else if request.stream.is_none() && request.bytes.is_none() {
                 // One ordinary session across workspaces. Raw uploads charge the uploader instead.
-                if let Err(error) = self.db.charge(&asks, op.limit, now) {
+                if let Err(error) = self.db.charge_call(&asks, &op, now) {
                     if request.mcp_number.is_some() && op.scope == Scope::Server {
                         self.touch_server(&asks, request).await;
                     }
@@ -1378,7 +1386,7 @@ impl Server {
                 json(self.db.read(|tx| directory::there(tx, &address, now))?)
             }
             "workspace.list" => {
-                let floor = self.db.write(|tx, _| lifecycle::heartbeat(tx, now), |_| {})?;
+                let floor = self.grace(now)?;
                 let all = self.db.read(|tx| store::all_workspaces(tx, floor))?;
                 json(directory::by_name(all, |one| (&one.name, one.id)))
             }
@@ -1457,7 +1465,7 @@ impl Server {
                 )?)
             }
             "account.show" => {
-                let floor = self.db.write(|tx, _| lifecycle::heartbeat(tx, now), |_| {})?;
+                let floor = self.grace(now)?;
                 json(self.mine(asks.account()?, floor).await?)
             }
             "invite.join" | "invite.show" => {
@@ -1680,6 +1688,12 @@ pub fn upload_refusal(active: usize) -> std::result::Result<JsValue, JsValue> {
         return Ok(JsValue::UNDEFINED);
     }
     response(Err(attachments::too_many_at_once(attachments::UPLOADS)))
+}
+
+/// Whether a call can be answered from storage that takes no more writes.
+#[wasm_bindgen]
+pub fn looks(op: Option<String>) -> bool {
+    op.and_then(|op| row::find(&op)).is_some_and(|op| op.only_looks())
 }
 
 fn needs_access_alarm(op: &str) -> bool {

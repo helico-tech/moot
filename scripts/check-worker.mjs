@@ -18,6 +18,7 @@ import { incoming } from './check-incoming.mjs';
 import { exact, wire } from './check-mcp-wire.mjs';
 import { admission as mcpAdmission } from './check-mcp.mjs';
 import { deliveryRouting, fileDelete, filePages, messageDelete, profileRetry, profileUpdate, routing, uploadCleanup, uploadLimits, workspacePurge } from './check-routing.mjs';
+import { faults } from './check-faults.mjs';
 import { streams } from './check-streams.mjs';
 import { reconnect } from './check-reconnect.mjs';
 import assert from 'node:assert/strict';
@@ -742,6 +743,7 @@ try {
   const page = readFileSync('../../docs/design/contract.md', 'utf8').split('| `Content-Security-Policy` | `')[1].split('`')[0];
   await filePages((check, assets) => controlled(check, join(dir, 'file-pages'), assets), page);
   await routing((check, folder = '') => controlled(check, join(dir, folder)));
+  await faults(config, join(dir, 'faults'));
   await streams(config, join(dir, 'sockets'));
   await reconnect(config, join(dir, 'reconnect'));
 } finally { rmSync(dir, { recursive: true, force: true }); }

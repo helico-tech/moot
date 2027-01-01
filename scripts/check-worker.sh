@@ -38,7 +38,7 @@ cp scripts/check-outbound.mjs scripts/check-r2.mjs scripts/check-access-expiry.m
   scripts/check-push-queue.mjs scripts/check-push-refresh.mjs \
   crates/moot-cloudflare/push.mjs \
   scripts/check-log.mjs scripts/check-http-problems.mjs scripts/check-server-check.mjs scripts/check-timings.mjs scripts/check-producers.mjs scripts/check-report.mjs scripts/check-temporary-log.mjs \
-  scripts/check-hibernation.mjs scripts/check-streams.mjs scripts/check-reconnect.mjs \
+  scripts/check-hibernation.mjs scripts/check-faults.mjs scripts/check-streams.mjs scripts/check-reconnect.mjs \
   crates/moot-cloudflare/presence.mjs crates/moot-cloudflare/streams.mjs \
   crates/moot-cloudflare/memory.mjs crates/moot-cloudflare/storage.mjs crates/moot-cloudflare/r2.mjs crates/moot-cloudflare/worker.mjs \
   crates/moot-server/src/store/check-storage.mjs crates/moot-server/src/store/check-routing-objects.mjs "$out/"

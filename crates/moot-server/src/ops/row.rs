@@ -1,5 +1,5 @@
 //! Lookup is common to both hosts. A row is metadata, not permission to run its handler.
-use moot_api::{ApiError, ErrorCode, Limit, OPS, Right, STEPS, Scope, Who};
+use moot_api::{ApiError, ErrorCode, Kind, Limit, OPS, Right, STEPS, Scope, Who};
 
 use crate::VERSION;
 use serde_json::Value;
@@ -30,6 +30,11 @@ impl Row {
             Slot::Operation(i) => OPS.get(i)?.noting,
             Slot::Step(_) => None,
         }
+    }
+
+    /// It changes nothing, so its answer is true even when nothing can be stored.
+    pub fn only_looks(&self) -> bool {
+        matches!(self.slot, Slot::Operation(i) if OPS.get(i).is_some_and(|op| op.kind == Kind::Query))
     }
 
     pub fn needs_a_person(&self) -> bool {

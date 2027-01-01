@@ -116,6 +116,13 @@ pub enum Error {
 }
 
 pub type Result<T> = std::result::Result<T, Error>;
+impl Error {
+    /// Storage refused, such as a write to a full database. Not a refusal of ours or a wrong value.
+    pub fn is_storage(&self) -> bool {
+        matches!(self, Self::Storage | Self::Query(QueryError::Storage))
+    }
+}
+
 type QueryResult<T> = std::result::Result<T, QueryError>;
 
 impl From<ApiError> for Error {
@@ -173,6 +180,8 @@ struct Owner {
     // Reject nested transactions, including a write between two frames of the same commit.
     turn: RefCell<()>,
     changes: Cell<(u32, bool)>,
+    /// Calls that storage could not count.
+    unstored: worker_limits::Unstored,
     run: Function,
     exec: Function,
 }
@@ -181,7 +190,14 @@ impl Store {
     /// Both functions are bound to the same object's storage, never supplied by a request.
     pub fn open(kind: Kind, run: Function, exec: Function) -> Result<Self> {
         let store = Self {
-            owner: Rc::new(Owner { kind, turn: RefCell::new(()), changes: Cell::default(), run, exec }),
+            owner: Rc::new(Owner {
+                kind,
+                turn: RefCell::new(()),
+                changes: Cell::default(),
+                unstored: Default::default(),
+                run,
+                exec,
+            }),
             action: None,
         };
         let mut compatible = false;

@@ -5267,7 +5267,7 @@ async function beforeAdmission(server, call, harbour, nowhere) {
   assert.deepEqual((await call('account.show', {}, member)).workspaces, []);
   assert.equal(await server.lastLookup(), '1:Mine');
   assert.deepEqual([await harbour.writes(), await nowhere.writes()], [0, 0]);
-  await call('harbour/channel.show', general, workspaceToken, 503);
+  await call('harbour/channel.mark_read', {}, workspaceToken, 503);
   await call('harbour/message.send', {}, admin, 503);
   await call('harbour/push.unsubscribe', {}, admin, 503);
   assert.equal(await harbour.writes(), 3);
@@ -5313,6 +5313,23 @@ async function syntheticDebt(call, harbour) {
   assert.equal(await harbour.debt('token', 1), 15_000);
   await harbour.refill();
   assert.equal((await workspaceAlarm(harbour)).wake, null);
+}
+
+// A call that only looks is answered without its alarm, and counted. The next one plans the cleanup.
+async function unarmedRead(call, harbour) {
+  const later = await harbour.wake(); // Other work, far away, or nothing.
+  assert.ok(later === null || later > Date.now() + 86_400_000);
+  await harbour.watchAlarms(true);
+  await call('harbour/channel.show', general, workspaceToken);
+  assert.equal(await harbour.debt('token', 1), 50);
+  assert.equal(await harbour.wake(), later);
+  await harbour.watchAlarms(false);
+  await call('harbour/channel.show', general); // A session has no alarm of its own here.
+  const wake = await harbour.wake();
+  assert.ok(wake > Date.now() && wake <= Date.now() + 60_000, 'nothing cleans up after the read');
+  await harbour.refill();
+  await workspaceAlarm(harbour);
+  assert.equal(await harbour.debt('token', 1), undefined);
 }
 
 async function duringPrearm(call, harbour) {
@@ -5374,6 +5391,7 @@ export async function workspaceExpiry(run) {
     await call('missing/channel.show', general, workspaceToken, 401);
     assert.equal(await team(0).wake(), null);
     await syntheticDebt(call, harbour);
+    await unarmedRead(call, harbour);
     // An installation from before the Workspace alarm. The first call after eviction is only a read.
     first = await harbour.seedExpiry(false);
     other = await team(2).seedExpiry(false);

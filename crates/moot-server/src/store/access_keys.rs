@@ -45,20 +45,27 @@ fn observe(
     account: Option<i64>,
     valid: bool,
 ) -> Result<bool> {
+    // Nearly every cold start finds what is already there. Look first, and write only a change: storage
+    // that takes no more writes must not keep the object from starting, or nobody could read either.
     let Some(key) = key else {
-        tx.execute("UPDATE access_keys SET active = 0 WHERE purpose = ?1 AND active = 1", [purpose])?;
+        if tx.prepare_cached("SELECT 1 FROM access_keys WHERE purpose = ?1 AND active = 1")?.exists([purpose])? {
+            tx.execute("UPDATE access_keys SET active = 0 WHERE purpose = ?1 AND active = 1", [purpose])?;
+        }
         return Ok(false);
     };
-    tx.execute(
-        "UPDATE access_keys SET active = 0 WHERE purpose = ?1 AND active = 1
-         AND (fingerprint != ?2 OR binding != ?3 OR NOT ?4)",
-        params![purpose, key, binding, valid],
-    )?;
-    tx.execute(
-        "INSERT INTO access_keys (fingerprint, purpose, binding, account_id, active) VALUES (?1, ?2, ?3, ?4, ?5)
-         ON CONFLICT(fingerprint) DO NOTHING",
-        params![key, purpose, binding, account, valid],
-    )?;
+    let stale = "purpose = ?1 AND active = 1 AND (fingerprint != ?2 OR binding != ?3 OR NOT ?4)";
+    if tx
+        .prepare_cached(&format!("SELECT 1 FROM access_keys WHERE {stale}"))?
+        .exists(params![purpose, key, binding, valid])?
+    {
+        tx.execute(&format!("UPDATE access_keys SET active = 0 WHERE {stale}"), params![purpose, key, binding, valid])?;
+    }
+    if !tx.prepare_cached("SELECT 1 FROM access_keys WHERE fingerprint = ?1")?.exists([key])? {
+        tx.execute(
+            "INSERT INTO access_keys (fingerprint, purpose, binding, account_id, active) VALUES (?1, ?2, ?3, ?4, ?5)",
+            params![key, purpose, binding, account, valid],
+        )?;
+    }
     Ok(tx.prepare_cached("SELECT 1 FROM access_keys WHERE purpose = ?1 AND active = 1 AND fingerprint = ?2 AND binding = ?3 AND account_id IS ?4")?
         .exists(params![purpose, key, binding, account])?)
 }
