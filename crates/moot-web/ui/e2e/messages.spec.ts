@@ -349,6 +349,18 @@ async function holdNewest(page: Page) {
   return { read: read.promise, answer: late.resolve };
 }
 
+test("my own message is in the page before anything is drawn after Enter", async ({ server }) => {
+  const mia = await server.setup(), page = await mia.open("/c/1");
+  await box(page).fill("On my way");
+  // The window hears of the key last, when the app has done what it does with it.
+  const there = page.evaluate((text) => new Promise((then) => {
+    addEventListener("keydown", () => then([...document.querySelectorAll("[data-slot=message-text]")].map((one) => one.textContent).includes(text)), { once: true });
+  }), "On my way");
+  await box(page).press("Enter");
+  expect(await there).toBe(true);
+  await expect(message(page, "On my way")).toHaveCount(1);
+});
+
 test("joining a channel while its messages are still on their way misses none of them", async ({ server }) => {
   const mia = await server.setup(), ben = await server.join("ben", "Ben Okafor"), { id } = await mia.api("channel.create", { name: "plans" });
   const says = (text: string) => mia.api("message.send", { channel: id, text });
