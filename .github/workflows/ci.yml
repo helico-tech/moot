@@ -28,8 +28,6 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - uses: extractions/setup-just@v4
       - run: just rust
-        env:
-          TMPDIR: /dev/shm   # each test server flushes its database, and waited for the disk more than it worked
 
   # What needs a Linux machine or a release build, beside the tests instead of after them.
   host:
@@ -142,7 +140,11 @@ jobs:
           key: wasm-bindgen-0.2.130-${{ runner.os }}
       - if: steps.tools.outputs.cache-hit != 'true'
         run: cargo install --locked --root target/tools wasm-bindgen-cli --version 0.2.130
-      - run: npm ci && npx playwright install --with-deps chromium webkit
+      - run: npm ci && npx playwright install chromium
+        working-directory: crates/moot-web/ui
+      # GitHub's machine has what Chromium needs. Only WebKit wants packages of Ubuntu, and their server is slow on some days.
+      - if: startsWith(matrix.recipe, 'e2e')
+        run: npx playwright install --with-deps webkit
         working-directory: crates/moot-web/ui
       # No account, deployment, secrets or browser recordings, including on fork PRs.
       - run: just ${{ matrix.recipe }}
@@ -174,7 +176,7 @@ jobs:
           cache-dependency-path: crates/moot-web/ui/package-lock.json
       - run: npm ci
         working-directory: crates/moot-web/ui
-      - run: npx playwright install --with-deps chromium webkit
+      - run: npx playwright install --with-deps chromium
         working-directory: crates/moot-web/ui
       - run: just shots "" --shard=${{ matrix.part }}/5
       - uses: actions/upload-artifact@v7

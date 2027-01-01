@@ -23,6 +23,7 @@ if runs lint; then
   node scripts/check-worker-source.mjs
   cargo clippy --locked -p moot-server -p moot-cloudflare --target "$target" --lib -- -D warnings
   cargo clippy --locked -p moot-server -p moot-cloudflare --features worker-checks --target "$target" --lib -- -D warnings
+  cargo clippy --locked -p moot-server -p moot-cloudflare --features browser-checks --target "$target" --lib -- -D warnings
   # Compile the shared store fixtures and portable unit tests. Workerd below runs the host checks.
   cargo test --locked -p moot-server --features worker-checks --target "$target" --lib --no-run
 fi

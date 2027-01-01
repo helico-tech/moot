@@ -27,7 +27,6 @@ if grep -q browser_fixture "$out/default/moot_cloudflare.js"; then echo 'Test ex
 cp scripts/browser-worker.mjs scripts/check-outbound.mjs "$out/"
 if [ "$command" = serve ]; then exec node "$out/browser-worker.mjs"; fi
 # Do not use worker-checks: the storage suite has a different webhook policy for its fixtures.
-cargo clippy --locked -p moot-server -p moot-cloudflare --features browser-checks --target "$target" --lib -- -D warnings
 build browser --features browser-checks
 MOOT_E2E_PIN=$(node "$out/browser-worker.mjs" pin)
 export MOOT_E2E_PIN
