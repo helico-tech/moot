@@ -38,12 +38,13 @@ request() {
   curl -q -fsS --noproxy '*' --max-time 5 -o /dev/null -w '%header{x-request-id}\n' "http://$address/healthz"
 }
 
+# The outage can begin with a line of moot's own, as soon as the disk is full.
+start=$(date -u +%FT%T.%3NZ)
 # Writes can still use the end of the last allocated page. One line will cross its edge.
 if LC_ALL=C dd if=/dev/zero of="$disk/fill" bs=4096 count=257 2>"$work/dd"; then
   fail "the tmpfs did not fill"
 fi
 grep -q 'No space left on device' "$work/dd" || fail "could not fill the tmpfs"
-start=$(date -u +%FT%T.%3NZ)
 for _ in {1..260}; do request; done >"$work/ids"
 wait_for "$(tail -1 "$work/ids")" "$err" 10
 full=$(date -u +%FT%T.%3NZ)

@@ -134,6 +134,8 @@ for (const [height, width, covers] of [[844, 390, 336], [568, 320, 253]] as cons
     await expect(texts(page)).toHaveText("Hello from a phone");
     await fits();
 
+    // It is on the page before the server has it.
+    await expect.poll(async () => (await mia.api("message.list", { channel: 1 })).items.map(({ id }) => id)).toContain(1);
     await mia.api("message.send", { channel: 1, text: "An answer", thread_id: 1 });
     await page.getByRole("button", { name: /^1 reply/ }).tap();
     const pane = page.getByRole("complementary");
