@@ -203,7 +203,7 @@ export class CheckServer extends Server {
     // Keep heartbeat alarms out of the per-commit fanout count, including after eviction.
     if (env.TEST_STREAM_TIME) this.streams.now = () => Number(env.TEST_STREAM_TIME);
     const handoff = this.handoff;
-    this.handoff = async (id, message, deadline, order) => {
+    this.handoff = async (id, message, deadline, order, startup) => {
       if (this.fault === 'defer refresh commit' && JSON.parse(message)[1].Refresh?.commit) {
         this.fault = null;
         this.deferredRefresh = () => handoff(id, message, deadline, order);
@@ -222,13 +222,13 @@ export class CheckServer extends Server {
       if ((this.fault === 'delay join' || this.fault === 'delay receipt') && JSON.parse(message)[1].Join) {
         const before = this.fault === 'delay join';
         const gate = this.hold();
-        const dispatch = () => handoff(id, message, deadline, order);
+        const dispatch = () => handoff(id, message, deadline, order, startup);
         const pending = before ? gate.then(dispatch) : dispatch().then(async answer => { await gate; return answer; });
         this.join = pending.then(() => true, () => false);
         this.ctx.waitUntil(this.join);
         return pending;
       }
-      const answer = await handoff(id, message, deadline, order);
+      const answer = await handoff(id, message, deadline, order, startup);
       const hold = storage.kv.get('delay-reply');
       if (!hold && !this.fault) return answer;
       const command = JSON.parse(message)[1];
@@ -2550,7 +2550,11 @@ export class CheckWorkspace extends Workspace {
     const storage = ctx.storage;
     const transaction = storage.transactionSync.bind(storage);
     const alarmTransaction = storage.transaction.bind(storage);
-    storage.transaction = work => alarmTransaction(tx => {
+    storage.transaction = work => alarmTransaction(async tx => {
+      if (this.fault === 'first guard') {
+        this.fault = null;
+        await new Promise(resolve => setTimeout(resolve, 2100));
+      }
       const set = tx.setAlarm.bind(tx), put = tx.put.bind(tx);
       let changed = false;
       tx.put = async (name, value) => {
@@ -2812,6 +2816,12 @@ export class CheckWorkspace extends Workspace {
   }
   expireUploads() { this.ctx.storage.sql.exec("DELETE FROM rate_buckets WHERE kind = 'uploads'"); }
   freezeAdmission(at) { this.admission = at; }
+
+  async start(...args) {
+    if (this.fault === 'slow reopen') await new Promise(resolve => setTimeout(resolve, 2100));
+    if (this.fault === 'stuck reopen') await new Promise(resolve => setTimeout(resolve, 8000));
+    return super.start(...args);
+  }
 
   // Read only what the real HTTP call could see. No fixture-supplied caller, file id or path.
   async receive(message, deadline, order) {
