@@ -583,12 +583,14 @@ test("sending goes to the newest message, also when the server has it before the
     addEventListener("free-timers", () => { held = false; for (const run of late.splice(0)) run(); });
   });
   const timers = (what: "hold" | "free") => page.evaluate((name) => { dispatchEvent(new Event(name)); }, `${what}-timers`);
-  const sends = async (text: string, before: string, atOnce: number) => {
+  const sends = async (text: string, before: string, atOnce: boolean) => {
     await box(page).pressSequentially(text);
     await timers("hold");
     await box(page).press("Enter");
     await expect.poll(() => drafts(page)).toEqual([]); // the server has it
-    await expect(message(page, text)).toHaveCount(atOnce);
+    // The newest ones can be there or still have to come. Without them it is not shown: below the old ones it would be in the wrong place.
+    const shown = await texts(page).allTextContents();
+    if (atOnce || shown.includes(text)) expect(shown.slice(-2)).toEqual([before, text]);
     await timers("free");
     await expect(message(page, text)).toBeInViewport({ ratio: 1 });
     await expect.poll(() => texts(page).allTextContents().then((all) => all.slice(-2))).toEqual([before, text]);
@@ -600,12 +602,12 @@ test("sending goes to the newest message, also when the server has it before the
   await expect(message(page, "number 10")).toBeInViewport();
   // Let the initial fetches finish before holding new timers. A pending render can otherwise show the send.
   await page.waitForLoadState("networkidle");
-  await sends("from long ago", "number 120", 0); // the newest ones have to come first
+  await sends("from long ago", "number 120", false);
 
   // And above the newest, with nothing missing.
   await log(page).evaluate((el) => { el.scrollTop = 0; });
   await expect(button(page, "Jump to latest")).toBeVisible();
-  await sends("from above", "from long ago", 1);
+  await sends("from above", "from long ago", true);
 });
 
 test("while the messages cannot be loaded one can write, and then they come", async ({ server }) => {
