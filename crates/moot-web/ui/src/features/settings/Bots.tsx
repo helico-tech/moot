@@ -88,7 +88,7 @@ export function Bots() {
     let rest: ReactNode = <p className="px-4 py-3 text-muted-foreground">Posts for a webhook, and has no tokens. <Link to={WEBHOOKS.to} aria-label={`See the webhooks, for ${name}`} className="relative rounded-sm text-link underline underline-offset-2 before:absolute before:inset-x-0 before:-inset-y-1 max-sm:before:-inset-y-3">See the webhooks</Link></p>;
     if (!posts.includes(id)) rest = (
       <>
-        {its.length > 0 ? <TokenRows label={`Access tokens of ${name}`} tokens={its} of={name} onRevoke={(one) => { revoked.current = id; revoke.ask(one); }} className="px-2" />
+        {its.length > 0 ? <TokenRows label={`Access tokens of ${name}`} tokens={its} of={name} onRevoke={(one) => { revoked.current = id; revoke.ask(one); }} focusAfterRemove={() => buttonOf(id)} className="px-2" />
           : <p className="flex h-14 items-center px-4 text-muted-foreground">No tokens</p>}
         <Button id={`new-token-${id}`} size="sm" icon="plus" aria-label={`New token for ${name}`} onClick={makeFor(bot)} className="mx-4 mt-2 mb-4">New token</Button>
       </>

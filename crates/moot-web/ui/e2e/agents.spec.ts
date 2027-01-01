@@ -417,7 +417,8 @@ const shown = (page: Page, name: string) => page.getByRole("dialog").getByRole("
 const post = (url: string, text: string) => fetch(url, { method: "POST", body: JSON.stringify({ text }) });
 
 test("another tool posts through an incoming webhook, until it is deleted", async ({ server }) => {
-  const mia = await server.setup(), page = await mia.open("/settings"), chat = await mia.open("/");
+  // Open the chat first so Chromium doesn't throttle the settings tab's dialog transitions.
+  const mia = await server.setup(), chat = await mia.open("/"), page = await mia.open("/settings");
   await page.getByRole("link", { name: "Webhooks" }).click();
   await expect(page).toHaveTitle("Webhooks · Test");
   await expect(page.getByRole("heading", { name: "No webhooks yet" })).toBeVisible();
@@ -469,6 +470,56 @@ test("another tool posts through an incoming webhook, until it is deleted", asyn
   expect((await post(url, "built again")).status).toBe(404);
   await expect(message(chat, "built")).toBeVisible(); // what it wrote stays
 });
+
+for (const held of ["delete", "list"] as const) {
+  test(`deleting the last webhook returns focus with the ${held} answer held back`, async ({ server }) => {
+    const mia = await server.setup();
+    await mia.api("webhook.create", { kind: "incoming", name: "CI", channel: "general" });
+    const page = await mia.open("/settings/webhooks");
+    const asks = page.getByRole("alertdialog", { name: "Delete “CI”?" });
+    const gone = page.getByRole("heading", { name: "No webhooks yet" });
+    const remove = button(page, "Delete CI, #general");
+    const deleted = Promise.withResolvers<void>(), listed = Promise.withResolvers<void>();
+    const sendDelete = Promise.withResolvers<void>(), sendList = Promise.withResolvers<void>();
+    await page.route("**/api/v1/webhook.delete", async (route) => {
+      const response = await route.fetch();
+      deleted.resolve();
+      await sendDelete.promise;
+      await route.fulfill({ response });
+    });
+    await remove.click();
+    await page.route("**/api/v1/webhook.list", async (route) => {
+      const response = await route.fetch();
+      listed.resolve();
+      if (held === "list") await sendList.promise;
+      await route.fulfill({ response });
+    });
+
+    try {
+      await asks.getByRole("button", { name: "Delete" }).click();
+      await deleted.promise;
+      // Escape closes the question, but cannot undo the deletion already made by the server.
+      await page.keyboard.press("Escape");
+      await expect(asks).toBeHidden();
+      await expect(remove).toBeFocused();
+
+      // Returning to this tab reads the list again, independently of the delete answer.
+      await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange", { bubbles: true })));
+      await listed.promise;
+      if (held === "list") sendDelete.resolve();
+      await expect(gone).toBeVisible();
+      await expect(button(page, "New webhook")).toBeFocused();
+      const last = page.waitForResponse(`**/api/v1/webhook.${held}`);
+      sendDelete.resolve();
+      sendList.resolve();
+      await last;
+      await expect(button(page, "New webhook")).toBeFocused();
+    } finally {
+      sendDelete.resolve();
+      sendList.resolve();
+    }
+  });
+}
 
 test("an outgoing webhook tells another program, and one that is down slows nobody", async ({ server }) => {
   const got: { headers: IncomingHttpHeaders; body: string }[] = [], texts = () => got.map(({ body }) => (JSON.parse(body) as { data: { message?: { text: string } } }).data.message?.text);
