@@ -74,12 +74,14 @@ test("E5-01 Ben changes name, picture and status @webkit", async ({ server }, in
   const response = await page.request.get(server.at(src));
   expect(response.ok()).toBe(true);
   const received = await response.body(), same = sent !== undefined && received.equals(Buffer.from(sent.bytes));
+  let again: number[][] | undefined; // blue the second time: then the picture is good, and reading it was not
   if (!same || !seen.blue || seen.width !== 512 || seen.height !== 512) {
+    again = (await look(page, src)).corners;
     await info.attach("chosen picture", { body: original.buffer, contentType: original.mimeType });
     if (sent) await info.attach("uploaded picture", { body: Buffer.from(sent.bytes), contentType: sent.type });
     await info.attach("downloaded picture", { body: received, contentType: response.headers()["content-type"] });
   }
-  expect({ ...seen, same }, `Corner RGBA (top left, top right, bottom left, bottom right): ${JSON.stringify(corners)}; picture bytes sent: ${sent?.bytes.length}, received: ${received.length}, match: ${same}`).toEqual({ width: 512, height: 512, blue: true, same: true });
+  expect({ ...seen, same }, `Corner RGBA (top left, top right, bottom left, bottom right): ${JSON.stringify(corners)}, read again: ${JSON.stringify(again)}; picture bytes sent: ${sent?.bytes.length}, received: ${received.length}, match: ${same}`).toEqual({ width: 512, height: 512, blue: true, same: true });
   await old.getByRole("button", { name: "Ben O", exact: true }).first().click();
   await expect(page.getByText("At the workshop")).toBeVisible(); // in his profile, beside the conversation
 
