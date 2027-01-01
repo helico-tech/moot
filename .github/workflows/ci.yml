@@ -282,4 +282,4 @@ jobs:
           pattern: calls-*
           path: target/calls
           merge-multiple: true
-      - run: just e2e-whole native worker
+      - run: just e2e-whole native ${{ github.ref_name != 'try/stress' && 'worker' || '' }}
