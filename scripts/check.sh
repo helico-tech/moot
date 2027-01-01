@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # `just check [base]`: only what the changes since base can break, in a few minutes. GitHub runs everything on the push.
 set -euo pipefail
+trap '[ $? = 0 ] || printf "\ncheck: FAILED. Do not push this.\n"' EXIT
 cd "$(dirname "$0")/.."
 base=$(git merge-base "${1:-main}" HEAD)
 changed=$({ git diff --name-only "$base"; git ls-files --others --exclude-standard; } | sort -u)
