@@ -140,22 +140,23 @@ export class Streams {
     const send = this.sequence();
     const first = await this.read(message, since, send).catch(() => [{ close: [1001, 'restarting'], frames: [] }]);
     if (!Array.isArray(first)) return first;
+    let [page] = first;
+    const readers = this.readers();
+    // The entry closes what is refused. A socket that never sleeps ends its connection with the close.
+    if (!page.next) return { close: page.close };
+    if (this.full(readers, page.next)) return { close: [4429, 'too many streams'] };
     const [client, socket] = Object.values(new WebSocketPair());
     this.ctx.acceptWebSocket(socket);
     try {
       await this.wakeAt(this.now() + heartbeat);
-      let [page] = first;
-      const readers = this.readers(socket);
-      if (page.next && this.full(readers, page.next)) socket.close(4429, 'too many streams');
-      else {
-        if (page.more) [page] = await this.read([page.next], undefined, send);
-        const opening = { state: { next: page.next } };
-        if (page.next) this.presence.snapshot([...readers, opening], null, this.now(), false);
-        const sent = this.deliver(socket, page, opening);
-        if (sent && (page.more || sent.drain)) await this.wakeAt(nextWake(sent));
-        if (page.next && readers.some(r => r.state.ready && r.list.tag !== r.state.told)) {
-          await this.wakeAt(await this.flush(true));
-        }
+      const { next } = page;
+      if (page.more) [page] = await this.read([next], undefined, send);
+      const opening = { state: { next: page.next ?? next } };
+      if (page.next) this.presence.snapshot([...readers, opening], null, this.now(), false);
+      const sent = this.deliver(socket, page, opening);
+      if (sent && (page.more || sent.drain)) await this.wakeAt(nextWake(sent));
+      if (page.next && readers.some(r => r.state.ready && r.list.tag !== r.state.told)) {
+        await this.wakeAt(await this.flush(true));
       }
     } catch { restart(socket); }
     return new Response(null, { status: 101, webSocket: client });
@@ -180,6 +181,14 @@ export class Streams {
       if (state) readers.push({ socket, state });
     }
     return readers;
+  }
+
+  // workerd sends the close frame at once, but keeps the connection under a hibernating socket until it
+  // collects the closed one. A browser waits for that end before it tells the page: 2 s in Chromium, longer in
+  // WebKit on Linux. So a page hears `reset` first. Its client.boot then says at once what has ended.
+  end(socket, next, ...close) {
+    if (close[0] === 4401 && next.login.Session) socket.send(this.db.reset());
+    socket.close(...close);
   }
 
   // Scrub every copy before clearing the durable interruption marker. Do not rely on a
@@ -212,7 +221,7 @@ export class Streams {
     this.presence.snapshot(readers, { key, user, active: false, revoked: token }, this.now(), false);
     for (const { socket, state } of closing) {
       socket.serializeAttachment({ ...state, said: undefined, spare: undefined });
-      socket.close(4401, token == null ? 'deactivated' : 'signed out');
+      this.end(socket, state.next, 4401, token == null ? 'deactivated' : 'signed out');
     }
   }
 
@@ -227,7 +236,7 @@ export class Streams {
   deliver(socket, { next, close, frames, more }, { state, list }, typing) {
     // No await between the final check and enqueuing the page. A close never grants the right to read.
     for (const frame of frames) socket.send(frame);
-    if (close) { socket.close(...close); return; }
+    if (close) { this.end(socket, state.next, ...close); return; }
     const now = this.now();
     let ready = state.ready ?? false, due = state.due ?? now, told = state.told;
     if (!more && told !== list.tag) {

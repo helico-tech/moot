@@ -186,9 +186,12 @@ export class BrowserWorker {
           dev: { outboundService: { type: 'fetcher', handler: request => this.outbound(request) } } })] };
     };
     try {
-      await this.#listen();
+      // The Worker has to know its address, so the first start takes a port before it. Later ones open that port only when
+      // the Worker is there, like the native server: until then a page finds it refused, not open and then cut.
+      if (!this.#port) await this.#listen();
       this.#mf = new Miniflare(options());
       this.#upstream = Number((await this.#mf.ready).port);
+      if (!this.#listener.listening) await this.#listen();
       return await trustLocal(this.#port);
     } catch (error) {
       await this.stop();

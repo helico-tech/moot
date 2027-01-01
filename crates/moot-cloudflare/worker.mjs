@@ -441,7 +441,13 @@ async function transfer(request, env, ctx, url, match) {
     for (const key of ['authorization', 'cookie', 'origin', 'sec-fetch-site']) {
       if (get(key) !== null) headers.set(key, get(key));
     }
-    return env.SERVER.getByName('server').fetch(url.href, { headers });
+    const opened = await env.SERVER.getByName('server').fetch(url.href, { headers });
+    if (opened.status !== 200) return opened;
+    // Refused, with the close that says why: a browser cannot read a status. The object need not hold this socket.
+    const [client, socket] = Object.values(new WebSocketPair());
+    socket.accept();
+    socket.close(...await opened.json());
+    return new Response(null, { status: 101, webSocket: client });
   }
   if (request.method === 'GET' || request.method === 'HEAD') {
     const file = /^\/([^/]+)\/files\/([^/]+)\/[^/]+$/.exec(url.pathname);
@@ -767,6 +773,7 @@ export class Server extends DurableObject {
       await this.armCleanup();
       const result = await this.streams.open(request, url.origin, match[1], url.searchParams.getAll('since'));
       if (result instanceof Response) return result;
+      if (result.close) return Response.json(result.close);
       if (result.status === 403) return failure(403, result.error.code, result.error.message);
       return answer(null, result.status, { error: result.error });
     });

@@ -365,6 +365,10 @@ impl Database {
         Ok(js_sys::Array::of2(&tag, &frame.into()))
     }
 
+    pub fn reset(&self) -> std::result::Result<String, JsError> {
+        event(None, EventBody::Reset {}).map_err(|_| JsError::new("Invalid reset"))
+    }
+
     pub fn ping(&self, seq: i64) -> std::result::Result<String, JsError> {
         event(Some(seq), EventBody::Ping { version: VERSION.into() }).map_err(|_| JsError::new("Invalid ping"))
     }

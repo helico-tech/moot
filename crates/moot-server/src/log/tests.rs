@@ -335,6 +335,20 @@ fn a_count_of_app_failures_names_no_page_or_request() {
     );
 }
 
+/// Somebody can ask for more lines for a while, and never for fewer than the host did.
+#[test]
+fn what_the_host_says_of_slow_stays() {
+    let of = |ms: Option<u64>| Policy { levels: Levels::default(), slow: ms.map(Duration::from_millis) };
+    for (host, wish, then) in [
+        (Some(1000), Some(2000), Some(1000)),
+        (Some(1000), Some(200), Some(200)),
+        (Some(1000), None, Some(1000)),
+        (None, Some(200), Some(200)),
+    ] {
+        assert_eq!(of(host).raised(of(wish)).slow, of(then).slow);
+    }
+}
+
 /// One that is slow does not hide behind another one, and what is not in the key is not in the line that counts.
 #[test]
 fn what_says_where_it_was_is_in_the_key() {

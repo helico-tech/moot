@@ -187,10 +187,9 @@ mod set_log {
     async fn works() {
         let s = TestServer::start().await;
         let host = s.outside("host", true).await.with_server_token(May::Manage).await;
-        let on = host.call("server.set_log", json!({"log":"debug", "slow":"2s", "for":"24h"})).await;
+        let on = host.call("server.set_log", json!({"log":"debug", "slow":"off", "for":"24h"})).await;
         assert_eq!(on["expires_at"], s.clock().now().0 + 86_400_000);
         assert_eq!(on["by_id"], host.account);
-        assert_eq!(on["slow"], "1s");
         assert_eq!(on["log"], "debug");
         let off = host.call("server.set_log", nothing()).await;
         assert!(off["by_id"].is_null() && off["expires_at"].is_null());

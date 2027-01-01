@@ -516,15 +516,17 @@ test("with the network gone the app stays, and goes on when it is back @webkit",
   await context.setOffline(true);
   await settings();
   await expect(broken).toBeVisible();
+  expect(opened, "without a network").toBe(1);
   await context.setOffline(false);
   await page.getByRole("link", { name: "Back to chat" }).click();
   await server.stop(); // the same when only the server is gone
   await settings();
   await expect(broken).toBeVisible();
+  expect(opened, "without the server").toBe(1);
   await server.start();
   await button(page, "Try again").click();
   await expect(system).toBeVisible();
-  expect(opened).toBe(1);
+  expect(opened, "with the server back").toBe(1);
 });
 
 for (const [width, height] of [[1280, 900], [1280, 420], [390, 844], [390, 480]] as const) test(`toasts leave a dialog free, also below the bar: ${width}×${height}`, async ({ server }) => {

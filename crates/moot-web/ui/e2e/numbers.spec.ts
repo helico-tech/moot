@@ -145,14 +145,16 @@ test("the number of a message has a line of its own, and nothing moves when it i
 test("a page that asks once more still says why, with the number @webkit", async ({ server }) => {
   const mia = await server.setup(), page = await mia.open("/kit/lists");
   mia.expectErrors(/500/);
-  let answer = Promise.resolve();
+  let answer = Promise.resolve(), asked = 0;
   await page.route("**/api/v1/message.send", (route) => route.fulfill(FAILS));
-  await page.route("**/api/v1/message.list", async (route) => { await answer; await route.fulfill(FAILS); });
+  await page.route("**/api/v1/message.list", async (route) => { asked++; await answer; await route.fulfill(FAILS); });
   await page.goto("/c/1");
   const cannot = page.locator("[data-slot=empty-state]"), again = cannot.getByRole("button", { name: "Try again" });
   await expect(number(cannot)).toBeVisible();
   await send(page, "hello");
   await expect(message(page, "hello")).toContainText("Not sent.");
+  // What is not sent makes the page read the list again by itself, twice like the first time. A button that is busy takes no click.
+  await expect.poll(() => asked).toBe(4);
   await expect(again).not.toHaveAttribute("aria-busy");
   let go = () => {};
   answer = new Promise((done) => { go = done; });

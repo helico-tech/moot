@@ -21,6 +21,15 @@ async function frame(reader, type, seq, ms) {
 async function close(reader, code, reason) {
   assert.deepEqual(await reader.next(50_000), { code, reason });
 }
+// Its connection ends with the close, so nobody waits to hear it.
+async function refused(reader, code, reason) {
+  assert.deepEqual(await reader.next(), { code, reason });
+}
+// A page does not wait for the end of its connection to hear that its session or its place is over.
+async function ended(reader, reason) {
+  await frame(reader, 'reset');
+  await close(reader, 4401, reason);
+}
 async function presence(reader, ids) {
   assert.deepEqual(await frame(reader, 'presence'), { active_user_ids: ids });
 }
@@ -278,8 +287,8 @@ async function membershipChanges(mf, fixture, post) {
   assert.equal(await fixture('eligible'), '2');
   fresh.socket.close();
   // None of the old sockets can receive a frame from a later membership.
-  await Promise.all([close(old, 4401, 'deactivated'), close(program, 4401, 'deactivated'),
-    close(grant, 4401, 'signed out'), close(independent, 4401, 'deactivated'), close(stale, 4401, 'deactivated')]);
+  await Promise.all([ended(old, 'deactivated'), close(program, 4401, 'deactivated'),
+    close(grant, 4401, 'signed out'), close(independent, 4401, 'deactivated'), ended(stale, 'deactivated')]);
   observer.socket.close();
   console.log('PASS: membership previews, no-ops, charging, audit, token grants, subscriptions, repair, epochs and interrupted presence withdrawal');
 }
@@ -594,7 +603,7 @@ async function sessionChanges(mf, fixture, post) {
   await caughtUp(current, 5, [1]); // The presence declaration belongs to this same session id.
   await hibernateServer(mf, 'CheckServer');
   await post('auth.logout', {}, fresh);
-  await close(current, 4401, 'signed out');
+  await ended(current, 'signed out');
   await presence(observer, []);
   assert.equal(await fixture('looking'), '[]');
   observer.socket.close();
@@ -609,7 +618,7 @@ async function upgradeAdmission(mf, fixture, post) {
   const group = '2001:db8:1:2::';
   const from = (who, suffix = '1') => ({ ...who, 'cf-connecting-ip': group + suffix,
     'x-forwarded-for': '192.0.2.1', 'x-moot-address': '192.0.2.2' });
-  const refused = async (who, status) => {
+  const limited = async (who, status) => {
     const response = await mf.dispatchFetch(url, { headers: { ...from(who, 'ffff'), upgrade: 'websocket' } });
     assert.equal(response.status, status);
     const { error } = await response.json();
@@ -624,19 +633,19 @@ async function upgradeAdmission(mf, fixture, post) {
   assert.deepEqual(JSON.parse(await server.addresses()), []);
   for (const [kind, who] of [['site', other], ['session', session('expired')],
     ['token', { ...owner, authorization: 'Bearer moot_not-a-real-expired' }]]) {
-    if (kind === 'site') await refused(who, 403);
+    if (kind === 'site') await limited(who, 403);
     else closing.push([await openSocket(mf, url, from(who)), 'signed out']);
     const bucket = JSON.parse(await server.addresses()).find(row => row.kind === kind);
     assert.equal(bucket?.full_at - bucket?.charged_at, 50, kind);
     assert.equal(await server.addressBucket(kind, group), 1);
-    await refused(who, 429);
+    await limited(who, 429);
   }
   for (const who of [owner, { ...other, ...token }]) {
     const reader = await openSocket(mf, url, from(who));
     await caughtUp(reader, 5);
     reader.socket.close();
   }
-  await Promise.all(closing.map(([reader, why]) => close(reader, 4401, why)));
+  await Promise.all(closing.map(([reader, why]) => refused(reader, 4401, why)));
   console.log('PASS: upgrade site and wrong-key admission before acceptance, separate grouped limits and valid sockets');
 }
 
@@ -923,9 +932,9 @@ async function checkStreams(config, resourcePersistencePath, check) {
     await post('workspace.create', { address: 'broken', name: 'Broken' }, fresh);
     assert.equal(await fixture('repair failure'), '2:19', 'only the old generation closes; current readers keep getting pings');
     await Promise.all([...revoked.map(socket => close(socket, 4401, 'signed out')),
-      close(excess, 4429, 'too many streams'), close(reset, 1000, 'reset'), close(bad, 4400, 'bad since'),
-      close(absent, 4401, 'deactivated'), close(invalid, 4401, 'signed out'),
-      close(one, 1001, 'new cookie'), close(program, 4401, 'signed out'), close(other, 4401, 'signed out')]);
+      refused(excess, 4429, 'too many streams'), close(reset, 1000, 'reset'), refused(bad, 4400, 'bad since'),
+      refused(absent, 4401, 'deactivated'), refused(invalid, 4401, 'signed out'),
+      close(one, 1001, 'new cookie'), close(program, 4401, 'signed out'), ended(other, 'signed out')]);
     console.log('PASS: WebSocket admission and cap, lost join, presence and typing, heartbeat, immediate revocation, interrupted replay and private removal across hibernation');
   } finally { await mf.dispose(); }
 }
