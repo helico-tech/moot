@@ -1,8 +1,8 @@
 {
   "project": "moot",
-  "updated": "2026-12-30T15:26:48.339Z",
+  "updated": "2027-01-01T09:59:09.357Z",
   "phase": "build",
-  "now": "M5.9: 01–09 integrated. Local CI and deployment checks in progress. Hosted verification authorized on moot.helico.app with a $5 total additional budget, subject to safe preflight. Publication not authorized.",
+  "now": "M5.9: paused on 1 January 2027 after integrating fault handling, the sign-out fix and the benchmark. Publication of 0.11.0 is approved once its gates pass.",
   "milestones": [
     {
       "id": "M0",
@@ -859,8 +859,8 @@
         {
           "id": "M5.7-06",
           "title": "Release 0.10.0",
-          "status": "doing",
-          "note": "Verify the merged milestone and release 0.10.0 only after all gates pass.",
+          "status": "done",
+          "note": "v0.10.0 is tagged and released.",
           "ui": false,
           "release": true
         }
@@ -892,8 +892,8 @@
         {
           "id": "M5.8-02",
           "title": "Release 0.10.1",
-          "status": "doing",
-          "note": "Check the exact 0.10.1 release commit before tagging.",
+          "status": "done",
+          "note": "v0.10.1 is tagged and released.",
           "ui": false,
           "release": true
         }
@@ -979,21 +979,21 @@
           "id": "M5.9-10",
           "title": "Shared end-to-end tests and permanent CI",
           "status": "doing",
-          "note": "On lane/M5.9-all: all 377 Worker groups passed, including 4,309 access cases per host. After the last fixture fix the affected 340 groups were warning-free. The remaining two browser timing fixes at b2d28c9f passed 40 focused cases on each host. Full paired runs in progress.",
+          "note": "On lane/M5.9-all. GitHub run 53118787243: everything native passed. On the Worker the sign-out cases pass now; seven other browser cases failed (issue worker-browser-on-linux). The timing fix for the routing check passed locally, GitHub has not run it yet.",
           "ui": false
         },
         {
           "id": "M5.9-11",
           "title": "Deployment package, button and upgrades",
           "status": "doing",
-          "note": "Isolated A and B builds from 03cd1a7c on lane/M5.9-all verified 162 files per copy. Offline Wrangler dry runs and Chromium key generation passed. Hosted installation and upgrade still need account checks, billing headroom and teardown. No resources created, no publication.",
+          "note": "On lane/M5.9-all. A trial deployment has run since 30 December: healthy after two idle days, usage far within the included amounts. Still to do: the deploy button, the browser upgrade, rollback, recovery and teardown.",
           "ui": false
         },
         {
           "id": "M5.9-12",
           "title": "Performance, reliability and cost verification",
-          "status": "todo",
-          "note": "",
+          "status": "doing",
+          "note": "On lane/M5.9-all: fault handling and cloudflare-bench, both reviewed. Own-message speed is ready on lane/M5.9-12-speed, not integrated. Still to do: hosted workloads and dead sockets.",
           "ui": false
         },
         {
@@ -1080,6 +1080,26 @@
     }
   ],
   "log": [
+    {
+      "at": "2027-01-01T09:59:09.331Z",
+      "text": "M5.9-12 doing: On lane/M5.9-all: fault handling and cloudflare-bench, both reviewed. Own-message speed is ready on lane/M5.9-12-speed, not integrated. Still to do: hosted workloads and dead sockets."
+    },
+    {
+      "at": "2027-01-01T09:59:09.304Z",
+      "text": "M5.9-11 doing: On lane/M5.9-all. A trial deployment has run since 30 December: healthy after two idle days, usage far within the included amounts. Still to do: the deploy button, the browser upgrade, rollback, recovery and teardown."
+    },
+    {
+      "at": "2027-01-01T09:59:09.278Z",
+      "text": "M5.9-10 doing: On lane/M5.9-all. GitHub run 53118787243: everything native passed. On the Worker the sign-out cases pass now; seven other browser cases failed (issue worker-browser-on-linux). The timing fix for the routing check passed locally, GitHub has not run it yet."
+    },
+    {
+      "at": "2027-01-01T09:59:09.249Z",
+      "text": "M5.8-02 done: v0.10.1 is tagged and released."
+    },
+    {
+      "at": "2027-01-01T09:59:09.222Z",
+      "text": "M5.7-06 done: v0.10.0 is tagged and released."
+    },
     {
       "at": "2026-12-30T15:26:48.338Z",
       "text": "M5.9-11 doing: Isolated A and B builds from 03cd1a7c on lane/M5.9-all verified 162 files per copy. Offline Wrangler dry runs and Chromium key generation passed. Hosted installation and upgrade still need account checks, billing headroom and teardown. No resources created, no publication."
@@ -1179,26 +1199,6 @@
     {
       "at": "2026-12-30T08:45:01.806Z",
       "text": "M5.9-09 doing: Integrated 1a7c07d3 on lane/M5.9-all. Owner approved atomic log changes, configured level before a Server reply and no addresses in delayed warnings. Implementing and testing these rules in lane/M5.9-09."
-    },
-    {
-      "at": "2026-12-30T08:45:01.780Z",
-      "text": "M5.9-08 doing: Combining 02d9564f with diagnostics. Owner approved pursuing a Worker outbound policy, not weaker protections. Collect documented isolation guarantees and verify the checks before enabling either sender."
-    },
-    {
-      "at": "2026-12-30T08:45:01.751Z",
-      "text": "M5.9-06 doing: Owner accepted Cloudflare-managed dead connections. Reviewed a 61-second trace: one visible poll, no hidden poll, current unread and mention counts after menu and tab changes. Combine the measurement script with 08; measure dead-peer cost before release."
-    },
-    {
-      "at": "2026-12-30T08:25:24.646Z",
-      "text": "M5.9-06 doing: Verified live sessions, grants and replay on lane/M5.9-all. Measuring visible and hidden tab requests and wakeups in lane/M5.9-06. Protocol Ping decision pending."
-    },
-    {
-      "at": "2026-12-30T08:25:24.621Z",
-      "text": "M5.9-08 doing: Reviewed 02d9564f with login, push and webhook approvals, session cleanup, CLI and MCP. Fixed six review findings, completed interrupted fixture groups separately. Combining with 1a7c07d3 in lane/M5.9-08. Outbound transports remain off."
-    },
-    {
-      "at": "2026-12-30T08:25:24.593Z",
-      "text": "M5.9-09 doing: Integrated 1a7c07d3 on lane/M5.9-all. 214 Worker checks on cb67e3cd, then five targeted regressions. Native CI, Wasm docs, dependency comparison and 112 PostgreSQL cases passed. Checking delivery measures with 08. Temporary logging and counted address decisions pending."
     }
   ]
 }

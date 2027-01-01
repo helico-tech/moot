@@ -1722,6 +1722,10 @@ export class CheckServer extends Server {
   seedExpiredAddress() {
     this.ctx.storage.sql.exec(`INSERT INTO address_buckets VALUES ('site', zeroblob(32), 1, 0)`);
   }
+  async armExpiredAddress() {
+    this.seedExpiredAddress();
+    await this.armNow();
+  }
   hasExpiredAddress() {
     return this.ctx.storage.sql.exec(`SELECT 1 FROM address_buckets WHERE kind = 'site' AND address = zeroblob(32)`).toArray().length === 1;
   }
