@@ -709,7 +709,7 @@ export class CheckServer extends Server {
         if (page === 1) await new Promise(resolve => { this.resumeList = resolve; });
         break;
       case 'late list':
-        await new Promise(resolve => setTimeout(resolve, 200));
+        await new Promise(resolve => { this.resumeList = resolve; });
         return more;
       case 'list failure': throw Error('not-a-real-secret');
       case 'second page':
@@ -1068,16 +1068,17 @@ export class CheckServer extends Server {
   }
   // Advance only the test Server, for one request at a time.
   at(now) { this.now = now; }
-  async request(message, body, number, cli) {
-    this.lookup = undefined;
-    if (number && (this.reportLevel || this.#healthSample)) return this.diagnostic(message, number, cli);
-    // Only the isolated clock scenarios advance time; restore it even if the request fails.
+  async #atClock(work) {
     const now = Date.now;
     if (this.faultTime) this.approvalClock = now;
     if (this.now) Date.now = () => this.now;
-    let reply;
-    try { reply = await super.request(message, body); }
+    try { return await work(); }
     finally { this.approvalClock = undefined; if (Date.now !== now) Date.now = now; }
+  }
+  async request(message, body, number, cli) {
+    this.lookup = undefined;
+    if (number && (this.reportLevel || this.#healthSample)) return this.diagnostic(message, number, cli);
+    const reply = await this.#atClock(() => super.request(message, body));
     if (this.fault === 'after role request' && JSON.parse(message).op === 'user.set_role') throw Error('Lost reply');
     if (this.fault === 'after webhook request' && JSON.parse(message).op === 'webhook.create') throw Error('Lost reply');
     if (this.fault === 'after token request' && JSON.parse(message).op === 'token.create') throw Error('Lost reply');
@@ -1104,9 +1105,16 @@ export class CheckServer extends Server {
       ? { upload: this.#healthSample.upload, visited: [], measured: 0, pages: 0 } : null;
     // A preview and a commit use the same handoff deadline, starting at admission.
     const at = health || this.clock?.[3] != null ? this.clock?.[1] : undefined;
-    const budget = ['stall', 'late list', 'stall recheck'].includes(this.fault) ? 100 : undefined;
-    const clock = this.fault === 'shared deadline' ? () => 1100 * (health.visited.length + health.pages) : Date.now;
-    const read = health && checkReads(budget, clock);
+    // Leave one millisecond only for the read that will stall. Slow setup or a
+    // real R2 list must not spend that millisecond before the recheck begins.
+    const wall = Date.now;
+    const clock = () => {
+      if (this.fault === 'shared deadline') return 1100 * (health.visited.length + health.pages);
+      if (this.fault === 'late list') return health.visited.length === 2 ? 4999 : 0;
+      if (this.fault === 'stall recheck') return health.pages === 2 ? 4999 : 0;
+      return wall();
+    };
+    const read = health && checkReads(this.fault === 'stall' ? 1 : undefined, clock);
     const gated = work => this.ctx.blockConcurrencyWhile(async () => {
       const original = Date.now;
       if (at != null) Date.now = () => at;
@@ -1318,10 +1326,10 @@ export class CheckServer extends Server {
   addresses() {
     return JSON.stringify(this.ctx.storage.sql.exec('SELECT kind, hex(address) AS digest, full_at, charged_at FROM address_buckets ORDER BY address').toArray());
   }
-  mcpSite(site, address, number) { return super.mcpSite(site, this.peer, number); }
+  mcpSite(site, address, number) { return this.#atClock(() => super.mcpSite(site, this.peer, number)); }
   mcp(head, bytes, number) {
     if (this.fault === 'Server RPC') throw Error('private Server failure');
-    return super.mcp(JSON.stringify({ ...JSON.parse(head), address: this.peer }), bytes, number);
+    return this.#atClock(() => super.mcp(JSON.stringify({ ...JSON.parse(head), address: this.peer }), bytes, number));
   }
   usedToken(name) { return this.ctx.storage.sql.exec('SELECT last_used_at FROM tokens WHERE name = ? ORDER BY id LIMIT 1', name).one().last_used_at; }
   setClock(now) {

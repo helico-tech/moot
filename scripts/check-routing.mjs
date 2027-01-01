@@ -1744,6 +1744,9 @@ async function bufferOwners(_, mf) {
   const { server, call, create, team } = await fixture(mf);
   await server.seed();
   await create('harbour');
+  const long = 'folder/' + 'a'.repeat(5000) + '.txt';
+  const named = await post(mf, files + '?name=' + encodeURIComponent(long), 'file', admin);
+  assert.equal(named.name, 'a'.repeat(196) + '.txt');
   const { file } = await call('harbour/file.upload', { name: 'note', content: 'aGk=' });
   await server.stallBodies(20);
   const pictures = Array.from({ length: 20 }, async () => {
@@ -1767,7 +1770,7 @@ async function bufferOwners(_, mf) {
   await server.at(null);
   const pressure = await mf.dispatchFetch(site + '/', { headers: { 'buffer-owners': 'yes' } });
   assert.deepEqual({ ...await pressure.json(), queue, starts }, {
-    forwarded: true, count: 178, compact: true, statuses: [200, 200], oversized: Array(6).fill(503),
+    forwarded: true, count: 178, compact: true, statuses: [200, 200], oversized: Array(6).fill([400, 'invalid']),
     calls: [200, 200, 503, 200, 200, 200, 200, 200, 200, 503, 503, 200],
     queue: [80, 178], starts: [1, 1, 2],
   });
@@ -1789,12 +1792,16 @@ async function uploadCapacity(mf, server, call, writer, large) {
         headers: { ...admin, 'content-type': 'application/json' }, body: JSON.stringify(large), signal: disconnected.signal,
       }), { name: 'AbortError' }));
     }
-    while (pending.length < 10) pending.push(send(large, pending.length % 2 ? writer : admin, fail ? 503 : 200));
-    const stop = Date.now() + 5000;
-    while (await server.isHeld() !== 10 && Date.now() < stop) await wait(10);
-    assert.equal(await server.isHeld(), 10);
-    if (fail) disconnected.abort();
     try {
+      // Ten unfinished bodies exceed the 2 MiB address share. Finish reading
+      // five at a time, keeping all ten in R2 together for the slot check.
+      const stop = Date.now() + 5000;
+      for (const count of [5, 10]) {
+        while (pending.length < count) pending.push(send(large, pending.length % 2 ? writer : admin, fail ? 503 : 200));
+        while (await server.isHeld() !== count && Date.now() < stop) await wait(10);
+        assert.equal(await server.isHeld(), count);
+      }
+      if (fail) disconnected.abort();
       for (const who of [admin, writer]) {
         const { error } = await send(small, who, 429);
         assert.deepEqual([error.code, error.retry_after, error.message], ['rate_limited', 10,
@@ -1807,8 +1814,10 @@ async function uploadCapacity(mf, server, call, writer, large) {
       assert.equal(await server.fits(budget - 14_000_000), false);
       await send(small, member);
       await call('bikes/file.upload', small, admin);
-    } finally { await server.release(fail); }
-    await Promise.all(pending);
+    } finally {
+      await server.release(fail);
+      await Promise.all(pending);
+    }
     await post(mf, address, 'hi');
     await send(large, writer);
     assert.equal(await server.fits(budget), true);

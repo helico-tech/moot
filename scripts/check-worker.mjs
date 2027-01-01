@@ -252,9 +252,11 @@ const worker = `
         const oversized = [];
         for (const [name, max] of [['authorization', 512], ['cookie', 128], ['range', 512], ['if-range', 512], ['if-none-match', 2048]]) {
           const value = (name === 'cookie' ? session : '').padEnd(max + 1, 'x');
-          oversized.push((await fetch(new Request(path, { headers: { [name]: value } }))).status);
+          const reply = await fetch(new Request(path, { headers: { [name]: value } }));
+          oversized.push([reply.status, (await reply.json()).error.code]);
         }
-        oversized.push((await fetch(new Request(path + '?key=' + 'k'.repeat(4097)))).status);
+        const tooLong = await fetch(new Request(path + '?key=' + 'k'.repeat(4097)));
+        oversized.push([tooLong.status, (await tooLong.json()).error.code]);
         // Keep two 960 KB RPCs per /64 open after the JSON buffers have gone.
         // The third exceeds that address's share; the fifth /64 exceeds the /48.
         const calls = [], held = Promise.withResolvers();
