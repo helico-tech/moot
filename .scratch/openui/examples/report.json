@@ -1,0 +1,41 @@
+{
+  "version": 1,
+  "components": [
+    { "kind": "markdown", "text": "Bookings for the first week of March." },
+    {
+      "kind": "table", "key": "bookings", "title": "Workshop bookings",
+      "columns": [
+        { "key": "day", "label": "Day", "type": "date" },
+        { "key": "category", "label": "Job", "type": "text" },
+        { "key": "count", "label": "Bookings", "type": "number", "decimals": 0 }
+      ],
+      "rows": [
+        { "day": "2027-03-01", "category": "Repair", "count": 9 },
+        { "day": "2027-03-01", "category": "Service", "count": 4 },
+        { "day": "2027-03-02", "category": "Repair", "count": 13 },
+        { "day": "2027-03-02", "category": "Service", "count": null },
+        { "day": "2027-03-04", "category": "Repair", "count": 0 }
+      ],
+      "filter_by": ["category"],
+      "views": [
+        { "key": "summary", "label": "Summary", "type": "figures", "figures": [
+          { "label": "Total", "calculate": "sum", "column": "count" },
+          { "label": "Busiest day", "calculate": "sum", "column": "count", "group_by": "day", "pick": "highest" }
+        ] },
+        { "key": "per_day", "label": "Per day", "type": "bars", "group_by": "day", "calculate": "sum", "column": "count" }
+      ]
+    },
+    {
+      "kind": "question", "key": "shift", "prompt": "Can you take an extra shift?",
+      "rule": "once_per_respondent", "can_revise": true, "can_withdraw": true,
+      "sharing": "Planning Bot will post the final rota.", "context": "bookings",
+      "form": { "submit_label": "Offer shift", "fields": [
+        { "key": "day", "label": "Day", "type": "date", "required": true, "min": "2027-03-01", "max": "2027-03-07" },
+        { "key": "shift", "label": "Shift", "type": "single_choice", "required": true,
+          "options": [ { "key": "early", "label": "Early" }, { "key": "late", "label": "Late" } ] },
+        { "key": "keys", "label": "Do you have keys?", "type": "boolean" },
+        { "key": "note", "label": "Note", "type": "textarea", "hint": "Only Planning Bot reads this.", "max_length": 500 }
+      ] }
+    }
+  ]
+}
