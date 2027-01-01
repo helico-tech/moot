@@ -1,5 +1,6 @@
-import { useQueryClient } from "@tanstack/react-query";
+import { notifyManager, useQueryClient } from "@tanstack/react-query";
 import { type ComponentProps, useEffect, useEffectEvent, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 import { call } from "@/api/client";
 import { sorry } from "@/api/failed";
 import type { Boot } from "@/api/events";
@@ -47,7 +48,8 @@ export function Editor({ message, channel, boot, keyed, reopened = false, onDone
 
   const leave = () => {
     keep(editKey(message), "");
-    if (keyed) box.current?.closest("article")?.focus();
+    if (!box.current) return;
+    if (keyed) box.current.closest("article")?.focus();
     else focusPage(pageOf(box.current));
     onDone();
   };
@@ -58,7 +60,9 @@ export function Editor({ message, channel, boot, keyed, reopened = false, onDone
     setSending(true);
     try {
       changed(qc, await call("message.edit", { message_id: message.id, text: shown }));
-      leave();
+      // Wait behind the cache notification so the old text never shows. Close at once there:
+      // otherwise the list can flush the close while measuring the open editor in ResizeObserver.
+      notifyManager.schedule(() => flushSync(leave));
     } catch (error) {
       sorry(error);
       setSending(false);

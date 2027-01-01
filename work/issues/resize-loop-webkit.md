@@ -7,5 +7,13 @@ is an error event on the window, so the test fails. It means that a row changed 
 an observed height once more in the same frame. TanStack Virtual draws at once (`flushSync`) when a row changes while the list scrolls, which
 could be it, but nobody has seen the step in which it happens. Not known: whether 0.2.0 has it too.
 
-**Do:** the next time it fails, read its trace before another run throws it away, and find the row. See also "`ResizeObserver` loop" in
-`docs/references/web-stack.md`. Do not make the tests overlook the message.
+**Fixed in M5.9-10.** This was not a scroll or an older page arriving. With only four messages, Enter saved the edit of “three”.
+The answer gave focus back to the article but left the close waiting for React. WebKit reported row 3 at 86 px. During that very
+observer callback the list flushed the pending close and the same row shrank to 26 px. The other rows and the list box kept
+their heights. WebKit could not report the second height in that frame.
+
+To catch it, record the row heights and whether the editor is there before and after each observer callback. One of 80 runs
+caught it. Repeating E, ! and Enter 20 times in the same test caught it in 3 of 12 runs. Closing at once on the answer alone
+can show the old text for a frame. The editor now closes in one synchronous render after the cache has told the page about
+the save. In 20 more runs of 20 saves, no callback closed the editor and no frame showed the old text. The browser error
+check stays in place.

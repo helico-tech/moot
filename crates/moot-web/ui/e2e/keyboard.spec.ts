@@ -349,6 +349,49 @@ test.describe("with the demo team", () => {
     await expect(on).toBeInViewport({ ratio: 1 });
   });
 
+  test("older messages arriving between Page Down and Space keep the reader in place @webkit", async ({ page }) => {
+    await page.goto("/c/general");
+    const keys = page.keyboard, log = page.getByRole("log"), last = log.getByRole("article").last(), on = log.locator("article:focus"), id = () => on.getAttribute("data-message").then(Number);
+    await expect(last).toBeInViewport();
+    await last.focus();
+    const newest = await id(), list = "**/api/v1/message.list", answer = Promise.withResolvers<void>();
+    await page.route(list, async (route) => {
+      const response = await route.fetch();
+      await answer.promise;
+      await route.fulfill({ response });
+    });
+    const requested = page.waitForRequest(list), arrived = page.waitForResponse(list);
+    await keys.press("Home");
+    await requested;
+    await expect.poll(id).toBeLessThan(newest);
+    await expect(on).toBeInViewport({ ratio: 1 });
+    const top = await id(), height = () => log.evaluate((el) => el.scrollHeight), before = await height();
+    // The browser has moved the list but has not reported the scroll when the older page arrives.
+    await log.evaluate((el) => el.addEventListener("scroll", (event) => event.stopImmediatePropagation(), { capture: true, once: true }));
+    await keys.press("PageDown");
+    const firstSeen = () => log.evaluate((el) => {
+      const top = el.getBoundingClientRect().top;
+      const row = [...el.querySelectorAll("article")].find((row) => row.getBoundingClientRect().bottom > top)!;
+      return { id: row.dataset.message, y: row.getBoundingClientRect().top };
+    });
+    const afterDown = await firstSeen();
+    answer.resolve();
+    await (await arrived).finished();
+    await log.evaluate(async (el) => {
+      for (let i = 0; i < 2; i++) await new Promise(requestAnimationFrame);
+      el.dispatchEvent(new Event("scroll"));
+    });
+    await expect.poll(height).toBeGreaterThan(before + 1000);
+    await expect.poll(id).toBeGreaterThan(top);
+    const afterLoad = await firstSeen();
+    expect(afterLoad.id).toBe(afterDown.id);
+    expect(Math.abs(afterLoad.y - afterDown.y)).toBeLessThan(2);
+    const next = await id();
+    await keys.press("Space");
+    await expect.poll(id).toBeGreaterThan(next);
+    await expect(on).toBeInViewport({ ratio: 1 });
+  });
+
   test("Esc takes the focus of a message along to the newest one @webkit", async ({ page }) => {
     await page.goto("/c/general");
     const keys = page.keyboard, log = page.getByRole("log"), last = log.getByRole("article").last(), on = log.locator("article:focus"), id = () => on.getAttribute("data-message").then(Number);
