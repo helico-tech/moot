@@ -121,6 +121,7 @@ pub struct Owner {
 
 #[derive(Serialize, Deserialize)]
 pub struct UploadPlan {
+    pub account: Uid,
     pub key: Key,
     pub membership: Membership,
     pub digest: String,
@@ -143,6 +144,7 @@ pub struct Staged {
 #[derive(Clone, Serialize, Deserialize)]
 pub enum Stream {
     Start { length: Option<u64> },
+    Check { membership: Membership },
     Inspect { membership: Membership, size: u64, digest: String },
     Publish { coming: upload::Coming, head: Vec<u8>, size: u64 },
 }
@@ -916,7 +918,7 @@ impl Database {
                         }
                     }
                     access::key_opens(&asks, &row, None)?;
-                    let answer = streamed_upload(db, key, caller.id, *step, staged.map(|s| *s), max_upload);
+                    let answer = streamed_upload(db, key, caller, *step, staged.map(|s| *s), max_upload);
                     let failed = initial && granted.is_none() && self.touch_token(caller, now);
                     return reply(answer.map(CallResult::Answer), failed);
                 }
@@ -1208,7 +1210,7 @@ fn inline_upload(
     }
     let file = coming.inline(&bytes);
     let Some(staged) = staged else {
-        let plan = plan(db, key, me, file.size, file.sha256)?;
+        let plan = plan(db, key, caller, file.size, file.sha256)?;
         // Canonical base64 transports only bytes accepted by the shared Rust decoder.
         let content = String::from(Uint8Array::from(bytes.as_slice()).to_base64());
         return json(Prepared::Inline(plan, content));
@@ -1219,27 +1221,34 @@ fn inline_upload(
 fn streamed_upload(
     db: &Store,
     key: Key,
-    me: i64,
+    caller: &Caller,
     step: Stream,
     staged: Option<Staged>,
     max_upload: u64,
 ) -> Result<Value, ApiError> {
+    let me = caller.id;
     match step {
         Stream::Start { length } => {
             // For a known length, avoid a doomed write. Report the refusal only after
             // the slot and header checks, in the same order as for an unknown length.
-            let (membership, quota) = db.read(|tx| {
+            let (membership, account, quota) = db.read(|tx| {
                 let membership = lifecycle::active_membership(tx, me)?;
                 let quota = length
                     .filter(|n| (1..=max_upload).contains(n))
                     .map_or(Ok(()), |size| store::check_upload_size(tx, me, size))
                     .map_err(ApiError::from);
-                Ok((membership, quota))
+                Ok((membership, upload_account(tx, caller)?, quota))
             })?;
-            json((Owner { key, membership }, quota))
+            json((Owner { key, membership }, account, quota))
+        }
+        Stream::Check { membership } => {
+            if db.read(|tx| lifecycle::active_membership(tx, me))? != membership {
+                return Err(identity::no_workspace());
+            }
+            Ok(Value::Bool(true))
         }
         Stream::Inspect { membership, size, digest } => {
-            let plan = plan(db, key, me, size, digest)?;
+            let plan = plan(db, key, caller, size, digest)?;
             if membership != plan.membership {
                 return Err(identity::no_workspace());
             }
@@ -1253,12 +1262,23 @@ fn streamed_upload(
     }
 }
 
-fn plan(db: &Store, key: Key, me: i64, size: u64, digest: String) -> Result<UploadPlan, ApiError> {
-    let (membership, checked) = db.read(|tx| {
-        store::check_upload_size(tx, me, size)?;
-        Ok((lifecycle::active_membership(tx, me)?, uploads::key(tx, &digest)?))
+// A bot has no account. Charge its token to the person who issued it.
+fn upload_account(tx: &store::Transaction, caller: &Caller) -> store::Result<Uid> {
+    let user = if caller.is_bot {
+        let id = caller.token().ok_or_else(identity::sign_in_first)?;
+        store::token(tx, id, store::View { now: Clock.now(), mine: None })?.created_by
+    } else {
+        caller.id
+    };
+    Ok(store::uid_of(tx, user)?.ok_or_else(identity::sign_in_first)?)
+}
+
+fn plan(db: &Store, key: Key, caller: &Caller, size: u64, digest: String) -> Result<UploadPlan, ApiError> {
+    let (membership, account, checked) = db.read(|tx| {
+        store::check_upload_size(tx, caller.id, size)?;
+        Ok((lifecycle::active_membership(tx, caller.id)?, upload_account(tx, caller)?, uploads::key(tx, &digest)?))
     })?;
-    Ok(UploadPlan { key, membership, digest, checked })
+    Ok(UploadPlan { account, key, membership, digest, checked })
 }
 
 fn publish(db: &Store, key: Key, me: i64, file: store::NewFile, staged: Staged) -> Result<Option<File>, ApiError> {

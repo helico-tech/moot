@@ -31,13 +31,27 @@ const worker = `
       pending.push(result);
       held.push(await Promise.race([ready.promise, result]));
     }
-    const extra = await outcome(upload(bucket, workspace, new Response('x').body, 1));
+    // Drive only the wait clock. No read, even the first, before a part is available.
+    let reads = 0, expire, deadline;
+    const queued = new ReadableStream({
+      pull(controller) { reads++; controller.enqueue(Uint8Array.of(1)); controller.close(); },
+    }, { highWaterMark: 0 });
+    const timer = globalThis.setTimeout;
+    let pendingPart;
+    try {
+      globalThis.setTimeout = (fn, ms) => { expire = fn; deadline = ms; };
+      pendingPart = outcome(write(bucket, workspace, queued, 1, 1, stage, 'another'));
+    } finally { globalThis.setTimeout = timer; }
+    expire();
+    const extra = await pendingPart;
     for (const [i, controller] of held.entries()) {
       if (typeof controller === 'string') continue; // An early return fails the results check.
       if (i % 2) controller.close();
       else controller.error(new Error('interrupted'));
     }
-    return Response.json({ extra, results: await Promise.all(pending) });
+    const results = await Promise.all(pending);
+    await withUploadBuffers(50 * 1024 * 1024, () => true);
+    return Response.json({ extra, deadline, reads, results });
   }
 
   // Leave room for one decoded comparison and its incoming chunk. Neither another
@@ -69,6 +83,23 @@ const worker = `
       const put = () => { puts++; };
       results.push(await outcome(stageInline({ put }, workspace, null, content, digest)), puts);
     });
+    // The same account in other workspaces leaves just enough for the decoded
+    // file and Blob, not the write part. Never queue while holding those bytes.
+    const account = 'owner', share = 21 * 1024 * 1024, waits = [];
+    await withUploadBuffers(share - 2 * size, async () => {
+      const timer = globalThis.setTimeout;
+      try {
+        globalThis.setTimeout = (fn, ms, ...args) => {
+          if (ms !== 7_200_000) return timer(fn, ms, ...args);
+          waits.push(ms);
+          queueMicrotask(fn);
+        };
+        for (const checked of [null, name]) {
+          results.push(await outcome(inline({ get: () => null }, workspace, checked, content, digest, stage, account)));
+        }
+      } finally { globalThis.setTimeout = timer; }
+    }, account);
+    results.push(waits, await outcome(withUploadBuffers(share, () => true, account)));
     results.push(await outcome(withUploadBuffers(budget, () => true)));
     return Response.json(results);
   }
@@ -342,16 +373,16 @@ try {
 
   const inline = await send(null, { 'inline-pressure': 'yes' }, 5_000);
   assert.deepEqual(await inline.json(), ['unavailable', 'unavailable', 'unavailable', 'unavailable',
-    'unavailable', 'unavailable', 'unavailable', 'ok', 'unavailable', 0, 'ok']);
-  console.log('PASS: stalled inline comparisons reserve before decoding, fresh writes charge a separate part, every exit releases');
+    'unavailable', 'unavailable', 'unavailable', 'ok', 'unavailable', 0, 'unavailable', 'unavailable', [], 'ok', 'ok']);
+  console.log('PASS: stalled inline comparisons reserve before decoding, fresh and repair writes never wait with bytes, every exit releases');
 
-  // A queued request would wait for the stalls to time out. Repeat to catch leaked reservations.
+  // An expired waiter must not take a later release. Repeat to catch leaked reservations.
   for (let round = 0; round < 2; round++) {
     const reply = await send(null, { pressure: 'yes' }, 5_000);
-    assert.deepEqual(await reply.json(), { extra: 'unavailable',
+    assert.deepEqual(await reply.json(), { extra: 'unavailable', deadline: 7_200_000, reads: 0,
       results: Array.from({ length: 11 }, (_, i) => i % 2 ? 'stored' : 'interrupted') });
   }
-  console.log('PASS: shared buffer budget refuses without waiting and recovers after success and interruption');
+  console.log('PASS: waiting ends without reading, and success and interruption both return every byte');
 } finally {
   await mf.dispose();
   rmSync(dir, { recursive: true, force: true });

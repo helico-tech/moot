@@ -103,6 +103,12 @@ fn peer(value: Option<&str>) -> IpAddr {
     identity::address_group(value.and_then(|s| s.parse().ok()).unwrap_or(Ipv4Addr::UNSPECIFIED.into()))
 }
 
+/// Use the same trusted address group for in-flight bodies and rate limits.
+#[wasm_bindgen]
+pub fn body_peer(value: Option<String>) -> String {
+    peer(value.as_deref()).to_string()
+}
+
 fn bearer(value: &str) -> Option<&str> {
     let (scheme, token) = value.split_once(' ').unwrap_or((value, ""));
     scheme.eq_ignore_ascii_case("bearer").then(|| token.trim())

@@ -4,11 +4,11 @@ import { Pushes } from './push.mjs';
 import { MemoryLease } from './memory.mjs';
 import {
   StageRefused, checkReads, discardFresh, downloadInline, downloadStream, present, purgePage, removeUploads, shareable,
-  stageInline, upload, uploadSizes, withUploadBuffers,
+  BufferFull, inputCredit, reserveBody, stageInline, upload, uploadSizes, withUploadBuffers,
 } from './r2.mjs';
 import { empty as isEmpty, open } from './storage.mjs';
 import { Streams } from './streams.mjs';
-import { incoming_hash, looks, mcp_broken_body, mcp_origin, transport_unavailable } from './moot_cloudflare.js';
+import { body_peer, incoming_hash, looks, mcp_broken_body, mcp_origin, transport_unavailable } from './moot_cloudflare.js';
 import { RequestLog, ServerSettings, worker_settings, wrong_method, download_refusal, initSync, missing_download, nothing_here, openapi, page_policy, upload_refusal, web_asset } from './moot_cloudflare.js';
 import wasm from './moot_cloudflare_bg.wasm';
 initSync({ module: wasm });
@@ -63,40 +63,66 @@ function decode(buffer) {
   }
 }
 
-// One deadline for the whole body, including acquisition of the app shell.
-// A fixed buffer avoids keeping an arbitrary number of tiny chunks alive.
-async function timedBody(source, raw = false) {
+// Grow on input, not Content-Length. Keep raw bytes charged through the RPC.
+// Only the app shell has a fixed deadline (including acquisition).
+async function timedBody(source, work) {
+  const page = typeof source === 'function';
+  const peer = page ? undefined : body_peer(source.headers.get('cf-connecting-ip'));
+  const slack = page ? 30_000 : 4000;
+  let end = Date.now() + slack;
+  const capacity = work ? limit + 1 : limit;
+  const charges = [];
   let timer, reader, ended = false;
   const read = async () => {
-    const body = (await source())?.body;
-    if (!body) return raw ? new Uint8Array() : '';
+    const body = page ? (await source())?.body : source.body;
+    if (!body) return work ? new Uint8Array() : '';
     if (ended) { body.cancel().catch(() => {}); return; }
     reader = body.getReader();
-    const bytes = new Uint8Array(raw ? limit + 1 : limit);
-    let used = 0;
+    let used = 0, bytes = new Uint8Array();
+    const grow = needed => {
+      const size = Math.min(capacity, Math.max(1024, 2 * bytes.length, needed));
+      charges.push(reserveBody(size - bytes.length, peer));
+      const larger = new Uint8Array(size);
+      larger.set(bytes);
+      bytes = larger;
+    };
+    if (work) grow(1);
     for (;;) {
       const { done, value } = await reader.read();
-      if (done) return raw ? bytes.subarray(0, used) : decode(bytes.subarray(0, used));
-      if (value.byteLength > limit - used) {
-        if (!raw) return null;
-        bytes.set(value.subarray(0, bytes.length - used), used);
-        return bytes;
-      }
-      bytes.set(value, used);
-      used += value.byteLength;
+      const now = Date.now();
+      if (now >= end) throw Error('Body interrupted');
+      if (done) return work ? bytes.subarray(0, used) : decode(bytes.subarray(0, used));
+      if (!page) end = Math.min(now + slack, end + inputCredit(value.byteLength));
+      if (!work && value.byteLength > limit - used) return null;
+      if (used + value.length > bytes.length) grow(used + value.length);
+      const chunk = value.subarray(0, capacity - used);
+      bytes.set(chunk, used);
+      used += chunk.length;
+      if (used > limit) return bytes;
       if (!value.byteLength) await new Promise(resolve => setTimeout(resolve, 0));
     }
   };
   try {
-    const deadline = new Promise((_, reject) => { timer = setTimeout(reject, 30_000); });
-    return await Promise.race([read(), deadline]);
-  } catch { return undefined; }
-  finally {
-    ended = true;
-    clearTimeout(timer);
-    reader?.cancel().catch(() => {});
-    reader?.releaseLock();
-  }
+    const deadline = new Promise((_, reject) => {
+      // One timer even for a stream of tiny chunks. Empty chunks earn no time.
+      const expire = () => {
+        const left = end - Date.now();
+        if (left <= 0) reject();
+        else timer = setTimeout(expire, left);
+      };
+      timer = setTimeout(expire, slack);
+    });
+    let body;
+    try { body = await Promise.race([read(), deadline]); }
+    catch (error) { if (error instanceof BufferFull) throw error; }
+    finally {
+      ended = true;
+      clearTimeout(timer);
+      reader?.cancel().catch(() => {});
+      reader?.releaseLock();
+    }
+    return work ? await work(body) : body;
+  } finally { for (const release of charges) release(); }
 }
 
 // Only a catalogue name at the trusted origin. Never forward a deep link, file key or credentials.
@@ -112,7 +138,7 @@ const pageHeaders = { 'x-content-type-options': 'nosniff', 'referrer-policy': 's
 async function appPage(env, site, policy, status, head) {
   try {
     if (!env.ASSETS) return;
-    const html = await withUploadBuffers(limit, () => timedBody(() => builtAsset(env, site + '/index.html', true)));
+    const html = await timedBody(() => builtAsset(env, site + '/index.html', true));
     if (!html?.trim() || html.includes('\0')) return;
     return new Response(head ? null : html, { status, headers: {
       'content-type': 'text/html; charset=utf-8', 'content-security-policy': policy,
@@ -165,7 +191,7 @@ async function route(request, env, log, match, number, cli) {
   if (!match || match[2] === 'openapi.json') return unpack(nothing_here());
   if (request.method !== 'POST') return unpack(wrong_method(match[2], !!match[1]));
   const began = Date.now();
-  const body = await withUploadBuffers(limit, () => timedBody(() => request));
+  const body = await timedBody(request);
   log.apart(Date.now() - began);
   const get = name => request.headers.get(name);
   const message = JSON.stringify({ site, max_upload: log.max_upload, workspace: match[1], op: match[2],
@@ -175,16 +201,14 @@ async function route(request, env, log, match, number, cli) {
   // The trusted request number travels separately from anything supplied by the browser.
   // Reserve both UTF-16 strings until the one pending RPC settles, even after disconnect.
   const result = await withUploadBuffers(2 * ((body?.length ?? 0) + message.length),
-    () => env.SERVER.getByName('server').request(message, undefined, number, cli));
+    () => env.SERVER.getByName('server').request(message, undefined, number, cli), match[2] === 'file.upload');
   return unpack(result);
 }
 
-// Keep the full byte buffer (including the overflow marker) until the object call settles.
 // A partial body must never become an actionable JSON prefix.
 function withBytes(request, log, work) {
-  return withUploadBuffers(limit + 1, async () => {
-    const began = Date.now();
-    const bytes = await timedBody(() => request, true);
+  const began = Date.now();
+  return timedBody(request, bytes => {
     log.apart(Date.now() - began);
     return work(bytes);
   });
@@ -482,7 +506,7 @@ async function transfer(request, env, ctx, url, match) {
       authorization: key === undefined ? get('authorization') : null, cookie: key === undefined ? get('cookie') : null,
       origin: get('origin'), fetch_site: get('sec-fetch-site'), content_type: get('content-type') });
     const send = () => env.SERVER.getByName('server').request(message, request.body);
-    return answer(null, ...unpack(await finish(ctx, withUploadBuffers(2 * message.length, send))));
+    return answer(null, ...unpack(await finish(ctx, withUploadBuffers(2 * message.length, send, true))));
   }
   return new Response(null, { status: 404 });
 }
@@ -1151,10 +1175,10 @@ export class Server extends DurableObject {
   async #transfer(message, body, first, observe) {
     if (first[0] === 'stream') {
       const [, plan, incoming] = first;
-      const transfer = withUploadBuffers(2 * (message.length + 2 * plan.length), () => {
-        const owner = JSON.parse(plan);
-        return withUploadSlot(this.#uploads, owner, () => this.#upload(owner.key, incoming, body));
-      });
+      const [owner, uid] = JSON.parse(plan);
+      const account = uid.join(',');
+      const transfer = withUploadBuffers(2 * (message.length + 2 * plan.length), () =>
+        withUploadSlot(this.#uploads, owner, () => this.#upload(owner.key, incoming, body, account)), account);
       // Dropping the claim consumes or releases its address before we read the deadline.
       return finish(this.ctx, this.#remember(transfer.finally(() => incoming.free())));
     }
@@ -1170,11 +1194,12 @@ export class Server extends DurableObject {
 
     // Hold the original request, serialized plan and parsed strings as UTF-16. Only
     // admission supplies the plan. No storage wait inside either object's turn.
+    const [plan, content] = JSON.parse(first[1]);
+    const account = plan.account.join(',');
     const transfer = withUploadBuffers(2 * (message.length + 2 * first[1].length), async () => {
-      const [plan, content] = JSON.parse(first[1]);
       return withUploadSlot(this.#uploads, plan, async () => {
         let file;
-        try { file = await stageInline(this.env.FILES, plan.key, plan.checked, content, plan.digest, this.#stage(plan.key)); }
+        try { file = await stageInline(this.env.FILES, plan.key, plan.checked, content, plan.digest, this.#stage(plan.key), account); }
         catch (error) {
           if (error instanceof StageRefused) return turn(this.ctx, () => this.db.inline_stage_refused(message));
           throw error;
@@ -1187,7 +1212,7 @@ export class Server extends DurableObject {
         if (file.name !== plan.checked) await this.#discard(plan.key, file);
         return result[1];
       });
-    });
+    }, account);
     return finish(this.ctx, transfer);
   }
 
@@ -1208,13 +1233,18 @@ export class Server extends DurableObject {
     try { await this.send(String(key.id), message, Date.now() + handoffBudget); } catch { /* The alarm can repeat this removal. */ }
   }
 
-  async #upload(key, incoming, body) {
+  async #upload(key, incoming, body, account) {
     const headers = incoming.headers();
     if (typeof headers === 'string') return headers;
     const bucket = this.env.FILES;
-    let file;
-    try { file = await upload(bucket, key, body, ...headers, this.#stage(key)); }
+    let file, refused;
+    const check = async () => {
+      refused = await turn(this.ctx, () => incoming.check(this.sequence()));
+      if (refused) throw Error('Upload ended');
+    };
+    try { file = await upload(bucket, key, body, ...headers, this.#stage(key), account, { check }); }
     catch (error) {
+      if (refused) return refused;
       if (error instanceof StageRefused) return turn(this.ctx, () => incoming.stage_refused());
       return incoming.failure(error.message);
     }
@@ -1224,7 +1254,7 @@ export class Server extends DurableObject {
       const result = await turn(this.ctx, () => incoming.inspect(metadata, this.sequence()));
       if (typeof result === 'string') return result;
       const [checked] = result;
-      const shared = checked !== null && await shareable(bucket, key, checked, file);
+      const shared = checked !== null && await shareable(bucket, key, checked, file, account);
       // Once publication starts we can lose its reply. The fresh name is safe to remove
       // only if we published a different object or got a definite refusal.
       discard = shared;

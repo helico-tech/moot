@@ -55,7 +55,7 @@ async function stream(mf, token, mode, status, address = 'boats') {
   });
   const check = await response.json();
   assert.equal(check.status, status, JSON.stringify(check));
-  assert.deepEqual(check.deadlines, [30_000]);
+  assert.deepEqual(check.deadlines, [4000]);
   assert.deepEqual([check.retained, check.dispatches, check.locked, check.cancelled],
     [true, 1, false, mode === 'stall' || mode === 'oversize']);
   assert.equal(check.sent, mode === 'complete' || mode === 'oversize' ? body.length : null);

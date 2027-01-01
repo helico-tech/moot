@@ -78,10 +78,10 @@ async function piece(reader) {
   }
 }
 
-async function next(reader) {
+async function next(reader, left) {
   let timer;
   try {
-    const idle = new Promise((_, reject) => { timer = setTimeout(reject, 30_000); });
+    const idle = new Promise((_, reject) => { timer = setTimeout(reject, left); });
     return await Promise.race([piece(reader), idle]);
   } catch {
     throw new UploadError('interrupted');
@@ -91,18 +91,63 @@ async function next(reader) {
 // R2 needs a known length even for uploadPart. Keep one part, the smallest allowed before
 // the last. Await each write before taking more input. No tee with an unbounded slow side.
 const partSize = 5 * 1024 * 1024;
-// One isolate shares 128 MB with Wasm, incoming chunks and R2. Reserve before reading,
-// without waiting or changing the uploader's allowance. Never share buffers across requests.
-let bufferBytesLeft = 50 * 1024 * 1024;
+// The isolate also needs room for Wasm, incoming chunks and R2. Together
+// uploads and POST bodies leave 4 MiB for downloads and pages.
+const mib = 1024 * 1024;
+let bufferBytesLeft = 50 * mib, incomingLeft = 46 * mib;
+const uploads = { left: 42 * mib, share: 21 * mib };
+const posts = { left: 16 * mib, share: 2 * mib };
+const owners = new Map(), waiting = new Set();
+export class BufferFull extends Error {}
 
-function reserve(size) {
-  if (!Number.isSafeInteger(size) || size < 0 || size > bufferBytesLeft) throw new Error('unavailable');
-  bufferBytesLeft -= size;
-  return () => { bufferBytesLeft += size; };
+function fits(size, owner, pool) {
+  return size <= bufferBytesLeft && (!pool || (size <= incomingLeft && size <= pool.left &&
+    (typeof owner !== 'string' || (owners.get(owner) ?? 0) + size <= pool.share)));
 }
 
-export async function withUploadBuffers(size, work) {
-  const release = reserve(size);
+function reserve(size, owner, pool = owner && uploads) {
+  if (!Number.isSafeInteger(size) || size < 0 || !fits(size, owner, pool)) throw new BufferFull('unavailable');
+  bufferBytesLeft -= size;
+  if (pool) { pool.left -= size; incomingLeft -= size; }
+  if (typeof owner === 'string') owners.set(owner, (owners.get(owner) ?? 0) + size);
+  return () => {
+    bufferBytesLeft += size;
+    if (pool) { pool.left += size; incomingLeft += size; }
+    if (typeof owner === 'string') {
+      const left = owners.get(owner) - size;
+      if (left) owners.set(owner, left);
+      else owners.delete(owner);
+    }
+    for (const take of waiting) take();
+  };
+}
+
+export function reserveBody(size, peer) {
+  return peer ? reserve(size, 'post:' + peer, posts) : reserve(size);
+}
+
+export const inputCredit = bytes => bytes * 1000 / 16_384;
+
+// Never wait with a partly filled part. Hand space to the oldest request that
+// fits, so a busy account cannot block somebody else's turn.
+async function partBuffer(size, owner) {
+  if (!owner || fits(size, owner, uploads)) return reserve(size, owner);
+  const ready = Promise.withResolvers();
+  const take = () => {
+    if (!fits(size, owner, uploads)) return;
+    waiting.delete(take);
+    ready.resolve(reserve(size, owner));
+  };
+  waiting.add(take);
+  const timer = setTimeout(() => {
+    if (waiting.delete(take)) ready.reject(new Error('unavailable'));
+  }, 2 * 60 * 60 * 1000);
+  try { return await ready.promise; }
+  finally { clearTimeout(timer); }
+}
+
+export async function withUploadBuffers(size, work, owner) {
+  const release = reserve(size, owner);
   try { return await work(); }
   finally { release(); }
 }
@@ -116,7 +161,7 @@ async function begin(bucket, key) {
   }
 }
 
-export async function upload(bucket, workspace, body, length, limit, stage) {
+export async function upload(bucket, workspace, body, length, limit, stage, account, { check, inline } = {}) {
   let reader, multipart, release;
   try {
     reader = body?.getReader();
@@ -124,7 +169,12 @@ export async function upload(bucket, workspace, body, length, limit, stage) {
         (length !== null && (!Number.isSafeInteger(length) || length < 0))) throw new Error('unavailable');
     if (length !== null && length > limit) throw new UploadError('too_large');
     const reserved = Math.min(partSize, length ?? limit);
-    release = reserve(reserved);
+    let checked = Date.now();
+    // Inline writes already hold the decoded bytes and Blob. Waiting here
+    // could strand the whole account behind its own unfinished writes.
+    release = inline ? reserve(reserved, account) : await partBuffer(reserved, account);
+    // Thirty seconds of slack, replenished at 16 KiB/s. Count input waits, not R2.
+    let slack = 30_000;
     const name = crypto.getRandomValues(new Uint8Array(32)).toHex();
     const key = path(workspace, name);
     const digest = new crypto.DigestStream('SHA-256');
@@ -133,15 +183,23 @@ export async function upload(bucket, workspace, body, length, limit, stage) {
     const parts = [];
     let size = 0, used = 0, part;
     while (reader) {
-      const { value, done } = await next(reader);
+      if (check && Date.now() - checked >= 30_000) {
+        await check();
+        checked = Date.now();
+      }
+      const start = Date.now();
+      const { value, done } = await next(reader, slack);
+      slack -= Date.now() - start;
+      if (slack <= 0) throw new UploadError('interrupted');
       if (done) break;
+      slack = Math.min(30_000, slack + inputCredit(value.byteLength));
       if (size + value.byteLength > limit) throw new UploadError('too_large');
       if (length !== null && size + value.byteLength > length) throw new UploadError('interrupted');
       if (size < head.length) head.set(value.subarray(0, head.length - size), size);
       size += value.byteLength;
       await hash.write(value);
-      // A short chunked body need not allocate the full reservation.
-      part ??= new Uint8Array(length === null ? Math.min(reserved, 64 * 1024) : reserved);
+      // Even a declared large body can stop after its first few bytes.
+      part ??= new Uint8Array(Math.min(reserved, 64 * 1024));
       if (part.length < reserved && used + value.length > part.length) {
         const larger = new Uint8Array(reserved);
         larger.set(part);
@@ -277,13 +335,14 @@ async function bounded(operation) {
 
 // Canonical base64 from the workspace. Count the decoded array and either a comparison
 // chunk or a Blob copy before allocating. A fresh upload reserves its own part as well.
-export function stageInline(bucket, workspace, checked, content, digest, stage) {
+export function stageInline(bucket, workspace, checked, content, digest, stage, account) {
   const maximum = 3 * Math.ceil(content.length / 4);
-  return withUploadBuffers(2 * maximum, () => stageBytes(bucket, workspace, checked, Uint8Array.fromBase64(content), digest, stage));
+  return withUploadBuffers(2 * maximum,
+    () => stageBytes(bucket, workspace, checked, Uint8Array.fromBase64(content), digest, stage, account), account);
 }
 
 // Only an absent object (not a failed or short read) permits a new generation.
-async function stageBytes(bucket, workspace, checked, bytes, digest, stage) {
+async function stageBytes(bucket, workspace, checked, bytes, digest, stage, account) {
   if (checked !== null) {
     const body = await acquire(bucket, workspace, checked, bytes.length, digest);
     if (body !== null) {
@@ -294,7 +353,7 @@ async function stageBytes(bucket, workspace, checked, bytes, digest, stage) {
       } finally { reader.cancel().catch(() => {}); }
     }
   }
-  const staged = await upload(bucket, workspace, new Blob([bytes]).stream(), bytes.length, bytes.length, stage);
+  const staged = await upload(bucket, workspace, new Blob([bytes]).stream(), bytes.length, bytes.length, stage, account, { inline: true });
   if (staged.sha256 !== digest) throw new Error('unavailable');
   return { name: staged.name, intent: staged.intent };
 }
@@ -311,8 +370,10 @@ async function compare(reader, bytes) {
 
 // Even a multipart object without checksum metadata must match every byte of the
 // incoming digest before another file can refer to it. Only a genuine miss allows repair.
-export function shareable(bucket, workspace, checked, { size, sha256 }) {
-  return withUploadBuffers(Math.min(size, partSize), () => verifyBytes(bucket, workspace, checked, size, sha256));
+export async function shareable(bucket, workspace, checked, { size, sha256 }, account) {
+  const release = await partBuffer(Math.min(size, partSize), account);
+  try { return await verifyBytes(bucket, workspace, checked, size, sha256); }
+  finally { release(); }
 }
 
 async function verifyBytes(bucket, workspace, checked, size, sha256) {
