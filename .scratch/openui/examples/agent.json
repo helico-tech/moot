@@ -1,0 +1,17 @@
+{
+  "version": 1,
+  "components": [
+    { "kind": "markdown", "key": "finding", "text": "The slow page is the invoice list. It asks the database once for **each** row." },
+    { "kind": "progress", "key": "work", "label": "Checking the fix" },
+    { "kind": "question", "key": "next", "prompt": "May I change the query?", "rule": "once",
+      "choices": [ { "key": "yes", "label": "Yes, change it" }, { "key": "no", "label": "No, only report" } ] },
+    { "kind": "group", "key": "details", "mode": "disclosure", "title": "Work and code", "children": [
+      { "kind": "steps", "key": "checks", "items": [
+        { "key": "measure", "label": "Measure the page", "state": "succeeded", "children": [
+          { "kind": "markdown", "key": "evidence", "text": "1 240 ms before, 212 queries." }
+        ] },
+        { "key": "patch", "label": "Try one query", "state": "running" }
+      ] }
+    ] }
+  ]
+}
