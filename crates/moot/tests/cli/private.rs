@@ -510,13 +510,19 @@ async fn other_ways(site: &mut Site, data: &Path, provider: &Small) {
     let mut request = site.http.post(format!("http://{}/{at}/api/v1/message.send", site.server.addr()));
     request = request.header("host", site.server.url().replace("http://", "")).header("cookie", cookie);
     request = request.header("sec-fetch-site", "same-origin").json(&json!({"channel": channel, "text": site.mark()}));
-    let held = workspace.write(|_, _| {
-        thread::sleep(Duration::from_millis(600));
+    let (begun, has_it) = tokio::sync::oneshot::channel();
+    let (gone, is_gone) = std::sync::mpsc::channel::<()>();
+    let held = workspace.write(move |_, _| {
+        let _ = begun.send(());
+        let _ = is_gone.recv();
+        thread::sleep(Duration::from_millis(400)); // for the server to see that nobody waits
         Ok(())
     });
     let (held, gone) = tokio::join!(held, async {
-        tokio::time::sleep(Duration::from_millis(100)).await;
-        request.timeout(Duration::from_millis(100)).send().await
+        has_it.await.unwrap();
+        let answer = request.timeout(Duration::from_millis(100)).send().await;
+        drop(gone);
+        answer
     });
     held.unwrap();
     assert!(gone.unwrap_err().is_timeout());
