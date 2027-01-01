@@ -7,3 +7,5 @@ With four copies running at once, the admission group in `scripts/check-routing.
 One full run of `just test-cloudflare` also stopped once with "real cleanup did not finish". It did not happen again and the cause is not known.
 
 Make the group wait for what it checks instead of for an amount of time. Do this before the groups run side by side.
+
+It also failed on GitHub in run 53118787243, in `repairAlarm`: the witness row was gone before the next call, most likely removed by an alarm that was already due. The row and the alarm are now set in one turn. Whether that was the only cause is not established: repeat the group under load.

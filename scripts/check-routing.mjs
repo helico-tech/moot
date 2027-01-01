@@ -4894,9 +4894,8 @@ function waitForCleanup(server) {
 
 async function repairAlarm(server) {
   // A new expired row witnesses each real delivery, including a failed probe or a duplicate alarm.
-  await server.seedExpiredAddress();
-  assert.equal(await server.hasExpiredAddress(), true);
-  await server.armNow();
+  // In one turn: an alarm that was already due could remove the row between two calls.
+  await server.armExpiredAddress();
   const stop = Date.now() + 5000;
   while (await server.hasExpiredAddress() && Date.now() < stop) await wait(25);
   assert.equal(await server.hasExpiredAddress(), false);

@@ -14,3 +14,5 @@ The comparison does not show a new regression or establish the cause.
 
 Check the sender’s timeline in `crates/moot-web/ui/e2e/speed.spec.ts` on an idle machine. Separate the time spent
 waiting for a browser frame from the work of sending, updating the cache and drawing the message. Keep the budget.
+
+M5.9-12, 1 January 2027: two causes in moot are fixed in `6f80d5f5` on `lane/M5.9-12-speed`, not integrated yet. A sent message waited for a timer, and each send drew every other message again. Measured with the screen unlocked, old and new in turn, five runs each, at a load of 8 to 14 on 18 cores: p95 from 86–128 ms to 57–62 ms. Switching to a channel seen before took 81–103 ms and 72–113 ms, so no clear slowdown. The budget of 50 ms is still missed. With a locked screen the browser draws late, even on an empty page: never measure then.
