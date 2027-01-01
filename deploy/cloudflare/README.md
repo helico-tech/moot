@@ -37,6 +37,8 @@ No tag or published release is needed for this trial. The browser tester needs n
 2. Use the official button for the **approved candidate template**, not the main source repository. Check the
    version in `package.json`, the destination account and the new repository for your copy. Leave `release.txt`
    at `bundled` and its version. Check Workers Builds: **no build command**, **deploy command `npm run deploy`**.
+   Leave automatic dependency installation on. [Workers Builds uses `npm ci` with `package-lock.json`](https://developers.cloudflare.com/workers/ci-cd/builds/troubleshoot/#npm-ci-reports-that-packagejson-and-package-lockjson-are-out-of-sync).
+   Keep the supplied lockfile and `.npmrc` unchanged. If installing locally, use `npm ci`, not `npm install`.
    Stop if the command is missing or bypasses the script. Choose a new Worker (default `moot`) and a private,
    empty bucket. Never expose the bucket publicly.
    Stop if the form does not offer both prompts in `.dev.vars.example` as **Worker secrets**, or suggests reusing
@@ -97,21 +99,30 @@ names. Never copy secret values into a change request.
    secrets are retained. If anything is uncertain, stop. Do not add a setup key.
 2. In your browser, choose an [official moot release](https://github.com/helico-tech/moot/releases). Check
    the upgrade guide for your **running** version and the proposed one. The script checks the package format,
-   bindings and Wrangler version, not database or protocol compatibility. It requires a normal `X.Y.Z` newer
+   bindings, dependency lock and Wrangler version, not database or protocol compatibility. It requires a normal `X.Y.Z` newer
    than the bundled version in `package.json`. It cannot tell if you picked an older version than the one
    running now. Never use that as a way to downgrade.
 3. Download `moot-X.Y.Z-cloudflare.tar.gz` intact. On a new branch in your deployment repository, upload it at
    the top level, beside `release.txt`. Do not unpack or rename it. Open `SHA256SUMS` from the **same release**.
    Replace the entire contents of `release.txt` with just that archive's line: 64 lowercase hex digits, **two
    spaces**, then the filename. The checksum checks the download, not the publisher. Use only the official files.
-4. Review the change request. Only the uploaded archive and `release.txt` should change. Compare the line with
-   the official one again. Merge to the production branch to deploy. Each deployment checks the pinned archive
-   before unpacking it and uses only its Worker and web files, with your existing configuration. Leave the pin
-   and that archive in place. A failed check stops deployment; do not switch back to `bundled` or bypass it.
+4. Review the change request. Only the uploaded archive and `release.txt` should change, except for the one-time
+   update below. Compare the line with the official one again. Merge to the production branch to deploy. Each
+   deployment checks the pinned archive and installs its locked dependencies with `npm ci` before deploying its
+   Worker and web files with your existing configuration. Leave the pin and archive in place. A failed check
+   stops deployment; do not switch back to `bundled` or bypass it.
 5. Verify the deployment ID, reported version, names and bindings, domains, variables and secrets, existing
    sessions, passkeys, private uploads and history. After interruption check which version and data are present
    before retrying. Each object migrates on use. A code rollback does not undo migrations. Older code can refuse
    a newer database. Only follow a tested rollback guide for this exact change.
+
+### One-time update from a copy without `package-lock.json`
+
+In Workers Builds, set the build variable [`SKIP_DEPENDENCY_INSTALL=1`](https://developers.cloudflare.com/workers/ci-cd/builds/build-image/#skip-dependency-install)
+so Cloudflare does not run an unlocked install from the old copy. The deploy script installs from the pinned
+archive instead. In the same change request as the archive and pin, replace only `tools/deploy.mjs`,
+`tools/package.mjs` and `tools/release.mjs` with the files from the verified new release. Keep the existing
+`package.json` and `wrangler.json`. Do not merge the tool changes without the new pin and archive.
 
 ## Licences and source
 
