@@ -38,10 +38,11 @@ An implementation-ready specification and phased plan for one message model, fro
 - [What exactly can an author put in a versioned message document?](issues/19-document-schema.md): The exact JSON, with checked examples. A changed question is a new one unless the author calls it cosmetic. Totals are the same for every reader.
 - [Which operations and events carry the message lifecycle?](issues/17-contract.md): Existing operations grow and ten are added. Plain edits keep working. Live runs stop delayed writes, and answers say whether they came by browser or token.
 - [What must survive a restart or missed updates?](issues/18-recovery.md): Keep only the newest document. Events of structured messages refer to it, and everything about one change commits together.
+- [What should moot build first, and how does each part ship?](issues/20-plan.md): After 1.0.0, in four releases: structured messages, live messages, questions, charts. Each must prove itself in use before the next.
 
 ## Not yet specified
 
-Nothing. What is left is in the open ticket.
+Nothing. The way is clear. Next, the owner decides when to put [the four releases](issues/20-plan.md) in the queue.
 
 ## Out of scope
 
