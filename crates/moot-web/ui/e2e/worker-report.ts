@@ -2,7 +2,7 @@ import type { FullConfig, Reporter, Suite, TestCase, TestError, TestResult } fro
 
 // What was expected and what came, and the failing source lines. A sign-in URL, a cookie or a key in it becomes "…".
 // Never the action log, captured stdout or attachments: those can contain a DOM snapshot or a whole form.
-const KEY = /(#|[?&][\w-]+=)[^\s"'<>&]+|[\w-]{20,}/g;
+const KEY = /(#|[?&][\w-]+=)[^\s"'<>&]+|(?<![\w-])(?!ERR_[A-Z_]+\b)[\w-]{20,}/g;
 export const reason = (message = "") =>
   message.replace(/\x1b\[[0-9;]*m/g, "").split(/\n\s*Call log:/)[0]!.replace(KEY, (_, start = "") => `${start}…`)
     .split("\n").filter((line) => line.trim()).slice(0, 12).map((line) => `    ${line.trimEnd().slice(0, 300)}`).join("\n");

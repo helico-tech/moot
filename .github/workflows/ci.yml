@@ -147,7 +147,8 @@ jobs:
         run: npx playwright install --with-deps webkit
         working-directory: crates/moot-web/ui
       # No account, deployment, secrets or browser recordings, including on fork PRs.
-      - run: just ${{ matrix.recipe }}
+      # A push to try/stress runs every browser test five times, to find all that fail now and then in one go.
+      - run: just ${{ matrix.recipe }}${{ startsWith(matrix.recipe, 'e2e') && github.ref_name == 'try/stress' && ' --repeat-each=5' || '' }}
       - if: startsWith(matrix.recipe, 'e2e')   # only names of operations, fields and paths
         run: echo "calls=calls-worker-$(echo '${{ matrix.recipe }}' | tr -dc 0-9)" >> "$GITHUB_ENV"
       - if: startsWith(matrix.recipe, 'e2e')

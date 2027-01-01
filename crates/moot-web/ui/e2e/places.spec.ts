@@ -193,9 +193,9 @@ test("what the end of a full run says of a row, a field and a call that do not f
 
 test("the report of the Worker says why a test failed, without a key, a link that lets in, or the log", () => {
   const key = "not-a-real-token-".repeat(3), said = reason([
-    "\x1b[31mexpect\x1b[39m(received).toBe(expected)", "", "Expected: 0", "Received: 1", `cookie moot=${key}`, `https://moot.test/setup#${key}`, "https://moot.test/a?code=short&b=2",
+    "\x1b[31mexpect\x1b[39m(received).toBe(expected)", "", "Expected: 0", "Received: 1", `cookie moot=${key}`, `https://moot.test/setup#${key}`, "https://moot.test/a?code=short&b=2", "net::ERR_INTERNET_DISCONNECTED",
     "Call log:", "  - waiting for <input value=hers>",
   ].join("\n"));
-  expect(said).toBe(["expect(received).toBe(expected)", "Expected: 0", "Received: 1", "cookie moot=…", "https://moot.test/setup#…", "https://moot.test/a?code=…&b=…"].map((line) => `    ${line}`).join("\n"));
+  expect(said).toBe(["expect(received).toBe(expected)", "Expected: 0", "Received: 1", "cookie moot=…", "https://moot.test/setup#…", "https://moot.test/a?code=…&b=…", "net::ERR_INTERNET_DISCONNECTED"].map((line) => `    ${line}`).join("\n"));
   expect(reason()).toBe("");
 });
