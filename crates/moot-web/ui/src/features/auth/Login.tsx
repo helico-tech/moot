@@ -25,13 +25,13 @@ export function Login() {
   const [saves, setSaves] = useState(false);
   useLayoutEffect(() => { hidePushes().catch(() => {}); }, []); // a browser that keeps nothing: then there are none
   if (needsSetup && cloudflare) return (
-    <Card title="This server isn’t set up yet" text="Use your Cloudflare setup key to create the first account.">
+    <Card title="This server isn’t set up yet" text="Set up moot to create the first account.">
       <TextLink href="/setup">Set up moot</TextLink>
     </Card>
   );
   if (needsSetup) return (
     <Card title="This server isn’t set up yet" text={<>Run{"\u00a0"}<Command>setup-link</Command> on the server, and open the link it prints.</>}>
-      <p className="text-sm text-muted-foreground">Have a setup key? <TextLink href="/setup">Set up moot</TextLink></p>
+      <p className="text-sm text-muted-foreground">If you already have a setup key, you can use it instead. <span className="whitespace-nowrap"><TextLink href="/setup">Set up moot</TextLink></span></p>
     </Card>
   );
 

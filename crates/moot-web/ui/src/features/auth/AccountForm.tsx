@@ -55,7 +55,7 @@ export function AccountForm({ page, workspace: first = false, setupKey, start, f
     if (first && !workspace.trim()) missing.workspace_name = "Enter a name for the workspace.";
     if (first && !address.trim()) missing.workspace_address = "Enter an address.";
     if (!name.trim()) missing.name = "Enter a name.";
-    if (!handle.trim()) missing.handle = "Enter a handle.";
+    if (!handle.trim()) missing.handle = first ? "Enter a handle. People use it to mention you." : "Enter a handle.";
     setWrong(missing);
     setJudged({ handle, address });
     if ((setupKey && !key) || Object.keys(missing).length > 0) { forget(); return false; }

@@ -360,12 +360,13 @@ export const screens: Screen[] = [
   { id: "setup/errors", path: (server) => server.setupLink, server: "empty", reach: async (page) => { await make(page); await samePort(page); } },
   { id: "setup/no-token", path: "/setup", server: "empty" },
   { id: "setup/cloudflare", path: "/setup", server: "empty", before: cloudflare, reach: (page) => page.getByText("MOOT_SETUP_KEY").waitFor() },
-  { id: "setup/key", path: "/setup", server: "empty", reach: (page) => press(page, "Use a setup key") },
-  { id: "setup/key-error", path: "/setup", server: "empty", reach: async (page) => { await press(page, "Use a setup key"); await press(page, "Continue"); } },
+  { id: "setup/key", path: "/setup", server: "empty", before: cloudflare, reach: (page) => press(page, "Use a setup key") },
+  { id: "setup/key-error", path: "/setup", server: "empty", before: cloudflare, reach: async (page) => { await press(page, "Use a setup key"); await press(page, "Continue"); } },
   {
     id: "setup/key-retry",
     path: "/setup",
     server: "empty",
+    before: cloudflare,
     reach: async (page) => {
       await press(page, "Use a setup key");
       await page.getByLabel("Setup key").fill("not-a-real-operator-key".padEnd(43, "_"));
@@ -403,7 +404,7 @@ export const screens: Screen[] = [
   },
   { id: "signin/empty", path: "/login", server: "empty", before: setUp },
   { id: "signin/not-set-up", path: "/login", server: "empty" },
-  { id: "signin/cloudflare", path: "/login", server: "empty", before: cloudflare, reach: (page) => page.getByText("Use your Cloudflare setup key to create the first account.").waitFor() },
+  { id: "signin/cloudflare", path: "/login", server: "empty", before: cloudflare, reach: (page) => page.getByText("Set up moot to create the first account.").waitFor() },
   { id: "signin/failed", path: "/login", server: "empty", before: setUp, reach: signInWith() },
   { id: "signin/unknown", path: "/login", server: "empty", before: setUp, reach: signInWith(stranger()), allow: [/401/] },
   { id: "signin/named", path: "https://chat.example.com/login", server: "empty", before: async (page, server) => { await server.setup(); await under(page, server, "https://chat.example.com"); } },
@@ -438,9 +439,9 @@ export const screens: Screen[] = [
     path: "/link",
     as: "nobody",
     before: cloudflare,
-    reach: (page) => page.getByText(/^Deployment:/).waitFor(),
+    reach: (page) => page.getByText("Running version. It changes after you deploy.").waitFor(),
   },
-  { id: "link/rescue-error", path: "/link", as: "nobody", reach: (page) => press(page, "Sign in on this device") },
+  { id: "link/rescue-error", path: "/link", as: "nobody", before: cloudflare, reach: (page) => press(page, "Sign in on this device") },
   { id: "link/ready", path: signInLink, as: "nobody" },
   { id: "link/passkey", path: signInLink, as: "nobody", reach: async (page) => { await press(page, "Sign in on this device"); await page.getByRole("button", { name: "Make a passkey" }).waitFor(); } },
   {

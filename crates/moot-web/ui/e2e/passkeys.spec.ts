@@ -114,7 +114,7 @@ test("E7-07 a second device", async ({ browser, server, expectErrors, page: phon
   await expect(phone.getByText("This link works once, and only for a short time.")).toBeVisible();
   await button(phone, USE).click();
   await expect(heading(phone, "This link doesn’t work any more")).toBeVisible();
-  await expect(phone.getByText("It works once, and only for a short time. Make a new one")).toBeVisible();
+  await expect(phone.getByText("A sign-in link works once, and only for a short time. Make a new one where you are signed in, or ask a server admin.", { exact: true })).toBeVisible();
 
   // Out, and in with it.
   await phone.goto("/settings/account");
@@ -494,7 +494,7 @@ test("E7-10 an address of numbers has no passkeys, also with HTTPS", async ({ pa
 test("a command that a page shows has the address of that page", async ({ page, server }) => {
   await page.goto("/login");
   if (server.worker) {
-    await expect(page.getByText("Use your Cloudflare setup key to create the first account.")).toBeVisible();
+    await expect(page.getByText("Set up moot to create the first account.")).toBeVisible();
     await expect(page.getByRole("main")).not.toContainText("setup-link");
   } else {
     await expect(page.getByText("Run moot setup-link on the server, and open the link it prints.")).toBeVisible();
