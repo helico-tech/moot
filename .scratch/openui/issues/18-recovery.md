@@ -19,3 +19,5 @@ How should SQLite, Postgres and the web cache keep the latest document and recov
 Trace a migration from ordinary text, a restart after an append commits but before its reply arrives, an inactivity deadline that passes while moot is down, and a reader returning after an event reset. Show how receipts, component occurrences, question attempts and private submissions survive only as long as needed. Check the storage and cache costs against the agreed limits on both database backends.
 
 Include what the browser keeps for an author: document drafts, edits with their original revision and [unsent messages](14-composer.md). Which survive an event reset or an app update that no longer writes their format, and what clears them when access is lost while the browser is closed?
+
+Include the derived text and search index from [What text represents a structured message outside the conversation?](15-text.md): they commit with the document, and go from earlier events on correction or deletion.

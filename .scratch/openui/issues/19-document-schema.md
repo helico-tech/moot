@@ -21,3 +21,5 @@ Work through three cases:
 - Show an agent appending Markdown and replacing a step’s evidence. Which identities are local keys and which are targets for [live writes](07-live-writes.md)?
 
 Give representative valid and invalid examples that the generated contract and renderer can be tested against. Include JSON Pointer paths and stable reasons for nested failures. Show how selected definitions describe allowed children without expanding the whole recursive schema. What makes an added property safe for older readers to ignore, especially on a question or its context? Which changes must advance the catalogue revision? Leave request envelopes, events and rights to [Which operations and events carry the message lifecycle?](17-contract.md).
+
+Specify the exact text that each kind contributes under [What text represents a structured message outside the conversation?](15-text.md), including a table, a missing value and nested steps, and which of those words are moot’s own and stay out of search.

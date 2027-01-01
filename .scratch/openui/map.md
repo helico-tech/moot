@@ -32,6 +32,7 @@ An implementation-ready specification and phased plan for one message model, fro
 - [Which native components earn a place in the catalogue?](issues/12-catalogue.md): Combine Markdown, attachments, groups, status, progress, steps, tables and questions. Charts are table views. Only questions collect answers.
 - [How do authors discover a compatible document format?](issues/13-discovery.md): Advertise readable and writable formats. Offer catalogue details, examples and validation on demand. Known documents need no extra calls, and unsupported input is never silently downgraded.
 - [How can people author and preview documents without slowing down chat?](issues/14-composer.md): The message box stays as it is. An optional JSON editor adds reference, simulated preview and separate drafts. Never merge or overwrite a newer version automatically.
+- [What text represents a structured message outside the conversation?](issues/15-text.md): Moot derives one text from the shared document for search, notifications, copying and the CLI. Live updates never call anyone. Programs ask for the document when they need it.
 
 ## Not yet specified
 

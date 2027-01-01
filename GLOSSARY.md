@@ -16,6 +16,9 @@ A part of a **Message document**, such as a Markdown passage, a progress indicat
 **Document draft**:
 A **Message document** its author has not published, kept on their own device. It can be temporarily invalid. An unfinished answer to a **Message question** is not one.
 
+**Message text**:
+The shared words of a **Message document** in reading order, for places that cannot show its components. It never includes a **Submission** or **Local presentation**.
+
 **Component catalogue**:
 The kinds of **Message component** moot understands and the rules for combining them in a **Message document**.
 
