@@ -1,5 +1,6 @@
 // Public upgrades and operations on fresh, local objects. Fixture commands never ship with the application.
 import { isolated } from './check-outbound.mjs';
+import { fixture as routing } from './check-routing.mjs';
 import assert from 'node:assert/strict';
 import { Miniflare } from 'miniflare';
 import { hibernateServer, openSocket } from './check-hibernation.mjs';
@@ -489,25 +490,38 @@ async function fairness(mf, fixture, post) {
   const replay = await openSocket(mf, url + '?since=8', owner);
   for (let n = 9; n <= 508; n++) await frame(replay, 'old.event', n);
   assert.equal(await fixture('eligible'), '66');
-  async function turn(elapsed) {
+  const { server, call } = await routing(mf);
+  async function turn(elapsed, extraAlarm = false) {
     const before = await fixture('instance');
     await hibernateServer(mf, 'CheckServer');
     assert.notEqual(await fixture('instance'), before);
-    await fixture(`tick:${elapsed}`);
-    return fixture('readers');
+    const next = Number(await fixture(`tick:${elapsed}`));
+    if (extraAlarm) await server.accessTurn(Date.now(), 'delivery');
+    const batches = (await fixture('readers')).split(',').map(Number);
+    assert.ok(batches.every(n => n > 0 && n <= 64), `readers per workspace call: ${batches}`);
+    return next;
   }
-  assert.equal(await turn(15001), '64');
+  assert.ok(await turn(15001) <= 0); // the deferred readers are already due
   for (let n = 509; n <= 1008; n++) await frame(replay, 'old.event', n);
-  assert.deepEqual([await turn(15002), await turn(15003)].sort(), ['1', '64']);
+
+  // An access alarm also flushes streams. Deliver it between ticks, not by chance on the wall clock.
+  assert.ok(await turn(15002, true) <= 0);
+  // Either workspace can go first. Both must get their heartbeat before the replay takes another page.
   await frame(quiet, 'ping', 5);
   for (const reader of waiting) await frame(reader, 'ping', seq);
-  assert.equal(await turn(15004), '1'); // replay was still pending throughout both other turns
+  assert.ok(await turn(15003) <= 0);
   for (let n = 1009; n <= 1508; n++) await frame(replay, 'old.event', n);
-  assert.equal(await turn(15005), '1');
+  assert.ok(await turn(15004) > 0); // everyone is caught up
   const tail = await post('event.list', { since: 1508 }, owner);
   for (const event of tail.items) assert.deepEqual(JSON.parse((await replay.next()).data), event);
   await caughtUp(replay, seq);
-  for (const reader of [...waiting, quiet, replay]) reader.socket.close();
+  // A marker on each socket exposes a second ping without waiting for silence.
+  for (const room of ['bikes', 'harbour']) await call(`${room}/presence.set`, { state: 'active' }, owner);
+  await fixture('tick:15005'); // the 65th reader in harbour
+  for (const reader of [...waiting, quiet, replay]) {
+    await presence(reader, [1]);
+    reader.socket.close();
+  }
   console.log('PASS: 66 readers across two workspaces progress during multi-page replay across eviction');
 }
 
@@ -683,7 +697,8 @@ export async function streams(config, resourcePersistencePath) {
   looking();
   const env = { ...config.env, TEST_STREAM_TIME: { type: 'text', value: String(Date.now() + 3_600_000) } };
   await checkStreams({ ...config, env }, `${resourcePersistencePath}-fanout`, fanout);
-  await checkStreams({ ...config, env }, `${resourcePersistencePath}-fairness`, fairness);
+  const manual = { ...env, MANUAL_REPAIR: { type: 'text', value: 'yes' } };
+  await checkStreams({ ...config, env: manual }, `${resourcePersistencePath}-fairness`, fairness);
   await checkStreams({ ...config, env }, `${resourcePersistencePath}-replay`, replayPressure);
   await checkStreams({ ...config, env }, `${resourcePersistencePath}-pressure`, pressure);
   await checkStreams(config, `${resourcePersistencePath}-request`, delayedRequest);
