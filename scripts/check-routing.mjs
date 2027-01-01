@@ -4868,9 +4868,7 @@ async function cleanup(server, wake) {
   const resumed = await cleanupState(server);
   assert.equal(resumed.addresses, 1);
   assert.equal(resumed.wake, wake);
-  // No second address or other request after eviction. Allow both 50 ms charges to refill
-  // even if the restart was faster than that.
-  await wait(100);
+  // Both charges are already due. No second address or other request after eviction.
   assert.equal((await cleanupAlarm(server, empty)).wake, null);
   const start = await server.seedCleanup();
   const backlog = await cleanupAlarm(server, [66, 2, 2, 2]);
@@ -4913,15 +4911,25 @@ async function repairAlarm(server) {
   return { id, ready, memberships, actions };
 }
 
+// Match both ends of a handoff, including the lookup for a missing workspace.
+// Workspace cleanup uses a separate clock from request admission.
+async function limitsAt(server, team, at) {
+  await server.at(at);
+  for (const id of [0, 1, 2]) await team(id).freezeAdmission(at);
+  await team(1).at(at);
+}
+
 export async function admission(run) {
   let audit, wake;
   await run(async (_, mf) => {
     const { server, call } = await fixture(mf);
     assert.equal(await server.armed(), false);
+    const at = Date.now() - 2 * 50; // Both anonymous calls refill before the first cleanup.
+    await server.at(at);
     const anonymous = () => call('server.info', { unknown: true }, { 'cf-connecting-ip': '192.0.2.7' }, 400);
     await anonymous();
     wake = (await cleanupState(server)).wake;
-    assert.ok(wake > Date.now() && wake <= Date.now() + 60_000);
+    assert.equal(wake, at + 60_000);
     await anonymous();
     assert.equal((await cleanupState(server)).wake, wake);
   });
@@ -4934,7 +4942,9 @@ export async function admission(run) {
     assert.equal((await call('workspace.create', { name: 'Team bikes', address: 'bikes' }, serverManager)).id, 2);
     await team(1).seed();
     await requestLog(mf);
+    await limitsAt(server, team, Date.now());
     await addressLimits(server, call);
+    await limitsAt(server, team, null);
     await call('client.report', { unknown: true }, admin, 400);
     assert.equal((await call('harbour/channel.show', general)).name, 'general');
     assert.equal((await call('bikes/channel.show', general)).name, 'general');
@@ -5016,6 +5026,7 @@ export async function admission(run) {
     assert.equal((await server.info('repair')).ready, 0);
 
     // Start with a full creator bucket. Failed rights and input checks also cost one each.
+    await limitsAt(server, team, Date.now());
     await server.bucket('creator', 11, 0);
     await call('workspace.create', {}, serverToken, 403);
     for (let i = 0; i < 9; i++) await call('workspace.create', {}, admin, 400);
@@ -5039,22 +5050,24 @@ export async function admission(run) {
   await run(async (_, mf) => {
     const { server, call, create, team } = await fixture(mf);
     await server.syntheticClock(true);
+    const at = Date.now();
+    await limitsAt(server, team, at);
     assert.equal(await server.publicLimits(true), true);
     console.log('PASS: rolling report windows, active account cap and wrong-key refill across eviction and clock correction');
     assert.equal(await server.specialLimits(true), true);
     assert.equal(await team(1).specialLimits(true), true);
+    // Let a real cleanup observe the backwards jump. The token must still owe all 300 calls.
+    await team(1).armNow();
+    await until(async () => (await team(1).tokenAllowances(1)).token === at + 15_000, 'token debt after cleanup');
     // Same installation after eviction. Neither the workspace address nor role and input errors
     // distinguish private places when a session is exhausted. An invalid key still gets its 401.
     for (const address of ['harbour', 'bikes', 'missing']) {
       await call(`${address}/channel.show`, {}, admin, 429);
       await call(`${address}/channel.show`, {}, { ...admin, ...serverToken }, 401);
-      // A refused call rebases the clock. Start the next case empty without racing a 50 ms refill.
-      await server.bucket('session', 1, 15_000);
     }
     await call('bikes/channel.show', general, member, 404);
     assert.ok(await server.bucket('session', 2, 15_000));
     await call('bikes/channel.show', general, member, 429);
-    await server.bucket('session', 2, 15_000);
     await call('missing/channel.show', general, member, 429);
     // Message and search admission uses the workspace user, not the exhausted session.
     // A failed lookup has no user and falls back to the same ordinary session as native.
@@ -5067,9 +5080,7 @@ export async function admission(run) {
     assert.ok(await team(1).bucket(1, 10_000, 'searches'));
     await call('harbour/message.search', invalid, admin, 429);
     await call('bikes/message.search', invalid, admin, 400);
-    await server.bucket('session', 2, 15_000);
     await call('bikes/message.send', invalid, member, 429);
-    await server.bucket('session', 2, 15_000);
     await call('missing/message.search', invalid, member, 429);
     await call('missing/message.send', invalid, workspaceToken, 401);
     console.log('PASS: authenticated user, upload, webhook, maker and destructive limits, rollback and exact refill across eviction');
@@ -5088,6 +5099,7 @@ export async function admission(run) {
     await server.bucket('session', 1, 0);
     await server.bucket('token', 1, 0);
     await team(1).bucket(1, 0);
+    await limitsAt(server, team, null);
     await server.syntheticClock(false);
     await call('harbour/channel.show', general, workspaceToken);
     await call('account.show', {}, serverToken);
@@ -5140,8 +5152,8 @@ export async function admission(run) {
     assert.equal(saved, Math.min(armed, otherWake ?? Infinity));
     // Let the correction alarm run by itself. It must not repeat a failed directory
     // handoff early or delay the original minute retry.
-    const until = Date.now() + 5000;
-    while ((await server.corrections())[0] && Date.now() < until) await wait(25);
+    const stop = Date.now() + 5000;
+    while ((await server.corrections())[0] && Date.now() < stop) await wait(25);
     const [left, probe, wake, afterWake] = await server.corrections();
     assert.equal(left, 0);
     assert.deepEqual(probe, beforeReply);
