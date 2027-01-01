@@ -38,6 +38,17 @@ export const test = base.extend<Fixtures, object>({
 
   serve: [{}, { option: true }],
 
+  // Says where the focus was when a test failed. The Worker's tests keep no trace: a key could be in it.
+  page: async ({ page }, use, info) => {
+    await use(page);
+    if (info.status === info.expectedStatus) return;
+    const focus = await page.evaluate(() => {
+      const { tagName, dataset, role } = document.activeElement as HTMLElement;
+      return `window ${document.hasFocus() ? "has" : "without"} focus, on ${[tagName, role, dataset.slot].filter(Boolean).join(" ")}; toasts: ${document.querySelectorAll("[data-slot=toast]").length}`;
+    }).catch(() => "page closed");
+    info.annotations.push({ type: "focus", description: focus });
+  },
+
   // Around all others, so that it ends last.
   calls: [async ({}, use, info) => {
     takeCalls(); // of one that broke off

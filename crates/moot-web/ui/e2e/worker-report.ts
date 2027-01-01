@@ -20,6 +20,9 @@ export default class WorkerReport implements Reporter {
   onTestEnd(test: TestCase, result: TestResult) {
     const status = result.status === "skipped" ? "SKIP" : result.status === test.expectedStatus ? "PASS" : "FAIL";
     console.log(`${status} ${test.titlePath().slice(1).join(" › ")}`);
-    if (result.status !== test.expectedStatus) result.errors.forEach(failure);
+    if (result.status !== test.expectedStatus) {
+      result.errors.forEach(failure);
+      for (const { type, description } of result.annotations) if (type === "focus") console.log(`  ${description}`);
+    }
   }
 }
