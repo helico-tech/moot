@@ -1864,6 +1864,8 @@ async function downloads(mf, server, team, call, file, avatar, png, object) {
   await get(url, {}, 503);
   await issue(file.id, true, admin, 503);
   await server.faultAt(null);
+  // Unlike attaching an upload, replacing its object invalidates the read in flight.
+  await held(server, 'hold get', () => get(path, direct, 503), () => team.changeObject(file.id, 'a'.repeat(64)));
   await team.changeObject(file.id, '../other');
   await get(url, {}, 404);
   await issue(file.id, true, admin, 404);
@@ -2432,6 +2434,14 @@ async function liveUploads(_, mf) {
   assert.equal((await delivered('user.updated')).user.avatar_url, null);
   reader.socket.close();
   console.log('PASS: real uploads, lost send, file and message deletion, profile retry and private notification agree live and on replay');
+
+  // The sender's page can start reading a picture before message.send attaches it.
+  const preview = await upload('preview');
+  const picture = await held(server, 'hold get', () => mf.dispatchFetch(site + preview.url, { headers: admin }),
+    () => call('harbour/message.send', { ...general, file_ids: [preview.id] }));
+  assert.equal(picture.status, 200);
+  assert.equal(await picture.text(), 'GIF89apreview');
+  console.log('PASS: sending a picture during its R2 read still gives the sender the original bytes');
 
   const bot = await call('harbour/user.create_bot', { handle: 'stock', name: 'Bot' });
   const rename = { user: 'stock', handle: 'stores' };
