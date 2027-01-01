@@ -1740,6 +1740,40 @@ export async function sharedBuffers(mf, authenticator) {
   console.log('PASS: one /64 stalls 132 KiB bodies while a different /64 sends 8 KiB, registers a passkey and uses MCP');
 }
 
+async function bufferOwners(_, mf) {
+  const { server, call, create, team } = await fixture(mf);
+  await server.seed();
+  await create('harbour');
+  const { file } = await call('harbour/file.upload', { name: 'note', content: 'aGk=' });
+  await server.stallBodies(20);
+  const pictures = Array.from({ length: 20 }, async () => {
+    const reply = await mf.dispatchFetch(site + file.url, { headers: admin });
+    assert.equal(await reply.text(), 'hi');
+  });
+  let queue;
+  try {
+    await until(async () => await server.isHeld() === 20, 'twenty pictures');
+    queue = await server.downloadQueue(JSON.stringify({ site, max_upload: 50_000_000, workspace: 'harbour', op: 'file.download',
+      cookie: admin.cookie, bytes: { id: String(file.id), head: false } }));
+  } finally { await server.release(); }
+  await Promise.all(pictures);
+  const ws = team(1), now = Date.now() + 60_000, starts = [];
+  await ws.faultAt('offline');
+  for (const delta of [0, 29_999, 30_000]) {
+    await server.at(now + delta);
+    await call('harbour/channel.show', general, admin, 503);
+    starts.push(await ws.failedStarts());
+  }
+  await server.at(null);
+  const pressure = await mf.dispatchFetch(site + '/', { headers: { 'buffer-owners': 'yes' } });
+  assert.deepEqual({ ...await pressure.json(), queue, starts }, {
+    forwarded: true, count: 178, compact: true, statuses: [200, 200], oversized: Array(6).fill(503),
+    calls: [200, 200, 503, 200, 200, 200, 200, 200, 200, 503, 503, 200],
+    queue: [80, 178], starts: [1, 1, 2],
+  });
+  console.log('PASS: bounded file metadata, 80 waiters, JSON charged through RPC by /64 and /48, 30 s cooldown after a failed start');
+}
+
 async function uploadCapacity(mf, server, call, writer, large) {
   const budget = 50 * 1024 * 1024;
   const small = { name: 'small', content: 'aGk=' };
@@ -2956,6 +2990,14 @@ async function fileCookies(_, mf) {
   assert.equal(answer.content, picture.toString('base64'));
   assert.equal(await server.fits(50 * 1024 * 1024), true);
   console.log('PASS: maximum inline picture refreshes its cookie before releasing the transfer budget');
+  // Another full-size picture would exceed the account share, but a small read still fits.
+  await server.stallGets(1);
+  const pictureRead = () => send('file.download', { file_id: frame.id, inline: true }, false);
+  await held(server, null, pictureRead, async () => {
+    await send('file.download', { file_id: frame.id, inline: true }, false, 503);
+    await send('file.download', { file_id: file.id, inline: true }, false);
+  });
+  assert.equal((await pictureRead()).content, answer.content);
   await age();
   await send('file.upload', { name: 'inline.txt', content: 'aGk=' }, true);
   const direct = `${files}?name=direct.txt`;
@@ -3113,6 +3155,7 @@ export async function routing(run) {
     assert.deepEqual((await call('account.list', {})).items[1].workspace_addresses, []);
     await call('account.update', { handle: 'keeper' }, member, 409);
   }, 'accounts');
+  await run(bufferOwners, 'buffer-owners');
   await run(rawCalls, 'raw-calls');
   await startup(check => run(check, 'startup'));
   await run(upgradedAlarm, 'upgraded-alarm');

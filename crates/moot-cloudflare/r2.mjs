@@ -95,35 +95,41 @@ const partSize = 5 * 1024 * 1024;
 // uploads and POST bodies leave 4 MiB for downloads and pages.
 const mib = 1024 * 1024;
 let bufferBytesLeft = 50 * mib, incomingLeft = 46 * mib;
-const uploads = { left: 42 * mib, share: 21 * mib };
-const posts = { left: 16 * mib, share: 2 * mib };
-const owners = new Map(), waiting = new Set();
+const pool = (total, share) => ({ left: total * mib, share: share * mib, wide: total * mib / 2, used: new Map() });
+export const uploads = pool(42, 21);
+// A maximum inline picture needs 12,000,000 bytes plus the request and plan.
+export const posts = pool(16, 2), reads = pool(24, 12);
+const waiting = new Set();
 export class BufferFull extends Error {}
 
-function fits(size, owner, pool) {
-  return size <= bufferBytesLeft && (!pool || (size <= incomingLeft && size <= pool.left &&
-    (typeof owner !== 'string' || (owners.get(owner) ?? 0) + size <= pool.share)));
+function fits(size, groups, pool) {
+  if (size > bufferBytesLeft) return false;
+  if (!pool) return true;
+  if (size > pool.left || (pool !== reads && size > incomingLeft)) return false;
+  return groups.every((id, i) => (pool.used.get(id) ?? 0) + size <= (i ? pool.wide : pool.share));
 }
 
-function reserve(size, owner, pool = owner && uploads) {
-  if (!Number.isSafeInteger(size) || size < 0 || !fits(size, owner, pool)) throw new BufferFull('unavailable');
-  bufferBytesLeft -= size;
-  if (pool) { pool.left -= size; incomingLeft -= size; }
-  if (typeof owner === 'string') owners.set(owner, (owners.get(owner) ?? 0) + size);
-  return () => {
-    bufferBytesLeft += size;
-    if (pool) { pool.left += size; incomingLeft += size; }
-    if (typeof owner === 'string') {
-      const left = owners.get(owner) - size;
-      if (left) owners.set(owner, left);
-      else owners.delete(owner);
+// One verified account, or an edge address plus its enclosing IPv6 /48.
+// Both groups must fit before taking any bytes. Only tests reserve without an owner.
+export function reserve(size, owner, pool = owner && uploads) {
+  const groups = Array.isArray(owner) ? owner : owner ? [owner] : [];
+  if (!Number.isSafeInteger(size) || size < 0 || !fits(size, groups, pool)) throw new BufferFull('unavailable');
+  const charge = bytes => {
+    bufferBytesLeft -= bytes;
+    if (!pool) return;
+    if (pool !== reads) incomingLeft -= bytes;
+    pool.left -= bytes;
+    for (const id of groups) {
+      const used = (pool.used.get(id) ?? 0) + bytes;
+      if (used) pool.used.set(id, used);
+      else pool.used.delete(id);
     }
+  };
+  charge(size);
+  return () => {
+    charge(-size);
     for (const take of waiting) take();
   };
-}
-
-export function reserveBody(size, peer) {
-  return peer ? reserve(size, 'post:' + peer, posts) : reserve(size);
 }
 
 export const inputCredit = bytes => bytes * 1000 / 16_384;
@@ -131,10 +137,11 @@ export const inputCredit = bytes => bytes * 1000 / 16_384;
 // Never wait with a partly filled part. Hand space to the oldest request that
 // fits, so a busy account cannot block somebody else's turn.
 async function partBuffer(size, owner) {
-  if (!owner || fits(size, owner, uploads)) return reserve(size, owner);
+  const groups = [owner];
+  if (!owner || fits(size, groups, uploads)) return reserve(size, owner);
   const ready = Promise.withResolvers();
   const take = () => {
-    if (!fits(size, owner, uploads)) return;
+    if (!fits(size, groups, uploads)) return;
     waiting.delete(take);
     ready.resolve(reserve(size, owner));
   };
@@ -146,8 +153,8 @@ async function partBuffer(size, owner) {
   finally { clearTimeout(timer); }
 }
 
-export async function withUploadBuffers(size, work, owner) {
-  const release = reserve(size, owner);
+export async function withBuffers(size, work, owner, pool) {
+  const release = reserve(size, owner, pool);
   try { return await work(); }
   finally { release(); }
 }
@@ -337,7 +344,7 @@ async function bounded(operation) {
 // chunk or a Blob copy before allocating. A fresh upload reserves its own part as well.
 export function stageInline(bucket, workspace, checked, content, digest, stage, account) {
   const maximum = 3 * Math.ceil(content.length / 4);
-  return withUploadBuffers(2 * maximum,
+  return withBuffers(2 * maximum,
     () => stageBytes(bucket, workspace, checked, Uint8Array.fromBase64(content), digest, stage, account), account);
 }
 

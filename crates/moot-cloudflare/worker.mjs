@@ -4,7 +4,7 @@ import { Pushes } from './push.mjs';
 import { MemoryLease } from './memory.mjs';
 import {
   StageRefused, checkReads, discardFresh, downloadInline, downloadStream, present, purgePage, removeUploads, shareable,
-  BufferFull, inputCredit, reserveBody, stageInline, upload, uploadSizes, withUploadBuffers,
+  BufferFull, inputCredit, posts, reads, reserve, stageInline, upload, uploads, uploadSizes, withBuffers,
 } from './r2.mjs';
 import { empty as isEmpty, open } from './storage.mjs';
 import { Streams } from './streams.mjs';
@@ -65,9 +65,8 @@ function decode(buffer) {
 
 // Grow on input, not Content-Length. Keep raw bytes charged through the RPC.
 // Only the app shell has a fixed deadline (including acquisition).
-async function timedBody(source, work) {
+async function timedBody(source, peer, work) {
   const page = typeof source === 'function';
-  const peer = page ? undefined : body_peer(source.headers.get('cf-connecting-ip'));
   const slack = page ? 30_000 : 4000;
   let end = Date.now() + slack;
   const capacity = work ? limit + 1 : limit;
@@ -81,7 +80,7 @@ async function timedBody(source, work) {
     let used = 0, bytes = new Uint8Array();
     const grow = needed => {
       const size = Math.min(capacity, Math.max(1024, 2 * bytes.length, needed));
-      charges.push(reserveBody(size - bytes.length, peer));
+      charges.push(reserve(size - bytes.length, peer, page ? reads : posts));
       const larger = new Uint8Array(size);
       larger.set(bytes);
       bytes = larger;
@@ -135,10 +134,10 @@ async function builtAsset(env, url, html) {
 }
 
 const pageHeaders = { 'x-content-type-options': 'nosniff', 'referrer-policy': 'same-origin' };
-async function appPage(env, site, policy, status, head) {
+async function appPage(env, site, policy, status, head, peer) {
   try {
     if (!env.ASSETS) return;
-    const html = await timedBody(() => builtAsset(env, site + '/index.html', true));
+    const html = await timedBody(() => builtAsset(env, site + '/index.html', true), peer);
     if (!html?.trim() || html.includes('\0')) return;
     return new Response(head ? null : html, { status, headers: {
       'content-type': 'text/html; charset=utf-8', 'content-security-policy': policy,
@@ -153,13 +152,13 @@ function pagePath(path) {
     !/\.(?:mjs|wasm|gz)$/.test(path) && !path.includes('%');
 }
 
-async function web(env, site, path, head) {
+async function web(env, site, path, head, peer) {
   const hashed = path.startsWith('/assets/');
   const file = web_asset(path);
   if (!file && hashed) return new Response(null, { status: 404, headers: { 'cache-control': 'no-cache', ...pageHeaders } });
   if (!file || path === '/index.html') {
     const policy = web_asset('/index.html')?.[1];
-    const page = policy && await appPage(env, site, policy, 200, head);
+    const page = policy && await appPage(env, site, policy, 200, head, peer);
     if (!page) throw Error('App unavailable');
     return page;
   }
@@ -191,7 +190,8 @@ async function route(request, env, log, match, number, cli) {
   if (!match || match[2] === 'openapi.json') return unpack(nothing_here());
   if (request.method !== 'POST') return unpack(wrong_method(match[2], !!match[1]));
   const began = Date.now();
-  const body = await timedBody(request);
+  const peer = body_peer(request.headers.get('cf-connecting-ip'));
+  const body = await timedBody(request, peer);
   log.apart(Date.now() - began);
   const get = name => request.headers.get(name);
   const message = JSON.stringify({ site, max_upload: log.max_upload, workspace: match[1], op: match[2],
@@ -200,17 +200,18 @@ async function route(request, env, log, match, number, cli) {
     fetch_site: get('sec-fetch-site'), content_type: get('content-type') });
   // The trusted request number travels separately from anything supplied by the browser.
   // Reserve both UTF-16 strings until the one pending RPC settles, even after disconnect.
-  const result = await withUploadBuffers(2 * ((body?.length ?? 0) + message.length),
-    () => env.SERVER.getByName('server').request(message, undefined, number, cli), match[2] === 'file.upload');
+  const result = await withBuffers(2 * ((body?.length ?? 0) + message.length),
+    () => env.SERVER.getByName('server').request(message, undefined, number, cli), peer, match[2] === 'file.upload' ? uploads : posts);
   return unpack(result);
 }
 
 // A partial body must never become an actionable JSON prefix.
 function withBytes(request, log, work) {
   const began = Date.now();
-  return timedBody(request, bytes => {
+  const peer = body_peer(request.headers.get('cf-connecting-ip'));
+  return timedBody(request, peer, bytes => {
     log.apart(Date.now() - began);
-    return work(bytes);
+    return work(bytes, peer);
   });
 }
 
@@ -222,8 +223,8 @@ function incomingRequest(request, env, log, [, workspace, token]) {
   try { capturePart(workspace); decoded = capturePart(token); } catch { /* Not a credential. */ }
   const hash = decoded === undefined ? null : Array.from(incoming_hash(decoded));
   const head = JSON.stringify({ site: log.site, workspace, hash, number: log.number, address: request.headers.get('cf-connecting-ip') });
-  return withBytes(request, log, bytes => withUploadBuffers(2 * head.length + (bytes?.buffer.byteLength ?? 0),
-    () => env.SERVER.getByName('server').incoming(head, bytes))).then(unpack);
+  return withBytes(request, log, (bytes, peer) => withBuffers(2 * head.length + (bytes?.buffer.byteLength ?? 0),
+    () => env.SERVER.getByName('server').incoming(head, bytes), peer, posts)).then(unpack);
 }
 
 async function mcpRequest(request, env, log, workspace, number) {
@@ -232,13 +233,13 @@ async function mcpRequest(request, env, log, workspace, number) {
   const server = env.SERVER.getByName('server');
   const refusal = mcp_origin(log.site, get('origin'), number);
   if (refusal) return await server.mcpSite(log.site, address, number) ?? refusal;
-  return withBytes(request, log, bytes => {
+  return withBytes(request, log, (bytes, peer) => {
     if (!bytes) return mcp_broken_body(number);
     const names = ['accept', 'content-type', 'mcp-method', 'mcp-name', 'mcp-protocol-version', 'mcp-session-id'];
     const headers = Object.fromEntries(names.map(name => [name, get(name)]));
     const head = JSON.stringify({ site: log.site, workspace, address, max_upload: log.max_upload,
       method: request.method, authorization: get('authorization'), headers });
-    return withUploadBuffers(2 * head.length + bytes.buffer.byteLength, () => server.mcp(head, bytes, number));
+    return withBuffers(2 * head.length + bytes.buffer.byteLength, () => server.mcp(head, bytes, number), peer, posts);
   });
 }
 
@@ -392,7 +393,8 @@ async function respond(request, env, url, match, ctx, mcp, hook) {
       refusal = result.refusal;
       if (result.diagnostics) [temporary, context] = diagnostics(result.diagnostics);
     } else if (env.ASSETS && !match && ['GET', 'HEAD'].includes(request.method) && pagePath(url.pathname)) {
-      response = await finish(ctx, web(env, log.site, url.pathname, request.method === 'HEAD'));
+      const peer = body_peer(request.headers.get('cf-connecting-ip'));
+      response = await finish(ctx, web(env, log.site, url.pathname, request.method === 'HEAD', peer));
       response.headers.set('x-request-id', number);
     } else if (!match && !hook && !/^\/(?:files|(?:[^/]+\/)?api)(?:\/|$)/.test(url.pathname)) {
       response = answer(number, 404);
@@ -447,6 +449,27 @@ async function observe(env, observation, line) {
   finally { clearTimeout(timer); }
 }
 
+// Match Request::cookie: the first exact session pair. Never truncate a
+// credential or a range into a different, valid one.
+function fileMessage(get, key, fields) {
+  const bounded = (value, limit) => {
+    if (value?.length > limit) throw new BufferFull('unavailable');
+    return value;
+  };
+  if (key === undefined) {
+    fields.authorization = bounded(get('authorization'), 512);
+    const session = get('cookie')?.split(';').find(pair => pair.trim().startsWith('__Host-moot_session='));
+    fields.cookie = bounded(session?.trim(), 128);
+  }
+  if (fields.bytes) {
+    fields.bytes.range = bounded(get('range'), 512);
+    fields.bytes.if_range = bounded(get('if-range'), 512);
+    fields.bytes.if_none_match = bounded(get('if-none-match'), 2048);
+  }
+  fields.address = bounded(get('cf-connecting-ip'), 64);
+  return bounded(JSON.stringify(fields), 4096);
+}
+
 async function transfer(request, env, ctx, url, match) {
   const { site, max_upload } = settings(env);
   if (url.protocol !== 'https:' || url.origin !== site) return new Response(null, { status: 404 });
@@ -480,19 +503,18 @@ async function transfer(request, env, ctx, url, match) {
     const key = url.searchParams.getAll('key').at(-1);
     let id;
     try { id = decodeURIComponent(file[2]); } catch { id = ''; }
-    const bytes = { id, key, head, range: get('range'), if_range: get('if-range'), if_none_match: get('if-none-match') };
-    const message = JSON.stringify({ site, max_upload, address: get('cf-connecting-ip'), workspace: file[1], op: 'file.download', bytes,
-      authorization: key === undefined ? get('authorization') : null, cookie: key === undefined ? get('cookie') : null });
-    const result = await finish(ctx, withUploadBuffers(2 * message.length,
-      () => env.SERVER.getByName('server').request(message)));
+    const message = fileMessage(get, key, { site, max_upload, workspace: file[1], op: 'file.download', bytes: { id, key, head } });
+    const peer = body_peer(get('cf-connecting-ip'));
+    const policy = page_policy(get('sec-fetch-mode'), get('accept'));
+    const result = await finish(ctx, withBuffers(2 * message.length,
+      () => env.SERVER.getByName('server').request(message), peer, reads));
     const response = typeof result === 'string' ? answer(null, ...unpack(result)) : result;
     if (response.status === 401 || response.status === 404) {
-      const policy = page_policy(get('sec-fetch-mode'), get('accept'));
       // The native web app returns an empty 404 for a missing asset, never the shell.
       if (policy && file[1] === 'assets') {
         return new Response(null, { status: 404, headers: { 'cache-control': 'no-cache', ...pageHeaders } });
       }
-      const page = policy && await finish(ctx, appPage(env, site, policy, response.status, head));
+      const page = policy && await finish(ctx, appPage(env, site, policy, response.status, head, peer));
       if (page) return page;
     }
     return head ? new Response(null, response) : response;
@@ -502,11 +524,11 @@ async function transfer(request, env, ctx, url, match) {
     const last = name => url.searchParams.getAll(name).at(-1);
     const key = last('key');
     const raw = { key, name: last('name'), width: last('width'), height: last('height'), length: get('content-length') };
-    const message = JSON.stringify({ site, max_upload, address: get('cf-connecting-ip'), workspace: match[1], op: 'file.upload', raw,
-      authorization: key === undefined ? get('authorization') : null, cookie: key === undefined ? get('cookie') : null,
+    const message = fileMessage(get, key, { site, max_upload, workspace: match[1], op: 'file.upload', raw,
       origin: get('origin'), fetch_site: get('sec-fetch-site'), content_type: get('content-type') });
+    const peer = body_peer(get('cf-connecting-ip'));
     const send = () => env.SERVER.getByName('server').request(message, request.body);
-    return answer(null, ...unpack(await finish(ctx, withUploadBuffers(2 * message.length, send, true))));
+    return answer(null, ...unpack(await finish(ctx, withBuffers(2 * message.length, send, peer))));
   }
   return new Response(null, { status: 404 });
 }
@@ -616,6 +638,8 @@ async function downloadSlot(active, { key, membership: { user } }) {
     active.set(owner, slots);
     slots.count++;
   } else {
+    // Four more waves of twenty let a page ask for a hundred pictures.
+    if (slots.waiting.size >= 80) return refused;
     const ready = Promise.withResolvers();
     slots.waiting.add(ready);
     const timer = setTimeout(() => {
@@ -801,13 +825,21 @@ export class Server extends DurableObject {
 
   #recent = new Map();
 
+  #rememberStart(id, failed) {
+    this.#recent.delete(id);
+    if (this.#recent.size >= 256) this.#recent.delete(this.#recent.keys().next().value);
+    this.#recent.set(id, { at: Date.now(), failed });
+  }
+
   send = async (id, message, budget) => {
     const [key, command] = JSON.parse(message);
     const now = Date.now();
     const deadline = typeof budget === 'number' ? budget : budget.deadline ??= now + handoffBudget;
     const creating = !!command.Initialize;
-    const idle = now - (this.#recent.get(id) ?? -Infinity);
-    const startup = budget.left && id !== '0' && (creating || idle < 0 || idle >= 10_000)
+    const recent = this.#recent.get(id);
+    const idle = now - (recent?.at ?? -Infinity);
+    const cooling = recent?.failed && idle >= 0 && idle < 30_000;
+    const startup = budget.left && id !== '0' && !cooling && (creating || idle < 0 || idle >= 10_000)
       ? { key, creating, left: budget.left } : null;
     try {
       const result = await handoffReply(deadline, () => {
@@ -818,8 +850,7 @@ export class Server extends DurableObject {
         budget.left -= startup.spent;
         budget.deadline += startup.spent;
       }
-      if (this.#recent.size >= 256) this.#recent.clear();
-      this.#recent.set(id, Date.now());
+      if (!cooling) this.#rememberStart(id, false);
       if (result.recheck) this.streams.changed.add(id);
       if (result.count) this.streams.publish(result.key, result.count);
       if (result.signal) {
@@ -830,6 +861,7 @@ export class Server extends DurableObject {
       }
       return result.reply;
     } catch (error) {
+      if (startup && startup.spent === undefined) this.#rememberStart(id, true);
       // A transport failure may have happened after commit, except on the private warning read.
       if (!command.DeliveryWarning) this.streams.changed.add(id);
       throw error;
@@ -1177,7 +1209,7 @@ export class Server extends DurableObject {
       const [, plan, incoming] = first;
       const [owner, uid] = JSON.parse(plan);
       const account = uid.join(',');
-      const transfer = withUploadBuffers(2 * (message.length + 2 * plan.length), () =>
+      const transfer = withBuffers(2 * (message.length + 2 * plan.length), () =>
         withUploadSlot(this.#uploads, owner, () => this.#upload(owner.key, incoming, body, account)), account);
       // Dropping the claim consumes or releases its address before we read the deadline.
       return finish(this.ctx, this.#remember(transfer.finally(() => incoming.free())));
@@ -1188,7 +1220,9 @@ export class Server extends DurableObject {
       : this.db.finish_file(message, this.sequence(), plan, bytes);
     if (first[0] === 'download') {
       const budget = 2 * (message.length + 3 * first[1].length);
-      return finish(this.ctx, withUploadBuffers(budget, () => this.#download(message, first[1], confirm, observe)));
+      const plan = JSON.parse(first[1]);
+      const account = plan[0].account.join(',');
+      return finish(this.ctx, withBuffers(budget, () => this.#download(message, plan, confirm, observe, account), account, reads));
     }
     if (first[0] !== 'stage') throw new Error('Invalid upload plan');
 
@@ -1196,7 +1230,7 @@ export class Server extends DurableObject {
     // admission supplies the plan. No storage wait inside either object's turn.
     const [plan, content] = JSON.parse(first[1]);
     const account = plan.account.join(',');
-    const transfer = withUploadBuffers(2 * (message.length + 2 * first[1].length), async () => {
+    const transfer = withBuffers(2 * (message.length + 2 * first[1].length), async () => {
       return withUploadSlot(this.#uploads, plan, async () => {
         let file;
         try { file = await stageInline(this.env.FILES, plan.key, plan.checked, content, plan.digest, this.#stage(plan.key), account); }
@@ -1268,8 +1302,7 @@ export class Server extends DurableObject {
     }
   }
 
-  async #download(message, plan, recheck, observe) {
-    const [source, delivery, error] = JSON.parse(plan);
+  async #download(message, [source, delivery, error], recheck, observe, account) {
     const checked = JSON.stringify(source);
     const confirm = bytes => turn(this.ctx, async () => {
       const reply = await this.#remember(recheck(checked, bytes));
@@ -1280,10 +1313,10 @@ export class Server extends DurableObject {
     if (!delivery) {
       // Room for incoming bytes, the Wasm copy, and the encoded answer and its serialization.
       if (!source.inline) return await present(bucket, source) ? confirm() : missing_download();
-      return withUploadBuffers(12 * source.file.size, async () => {
+      return withBuffers(12 * source.file.size, async () => {
         const bytes = await downloadInline(bucket, source);
         return bytes ? confirm(bytes) : missing_download();
-      });
+      }, account, reads);
     }
     const { status, start, count } = delivery;
     const headers = [...delivery.headers, ['referrer-policy', pageHeaders['referrer-policy']]];
