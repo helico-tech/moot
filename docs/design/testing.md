@@ -1200,7 +1200,7 @@ is evidence about storage only. The [local check](../references/worker.md#local-
 | `just test-cloudflare` | every CI run | compile Wasm, run shared storage and access tests and Worker-specific fault tests |
 | `just e2e-cloudflare` | every CI run | same browser scenarios against the local Worker, including WebKit on Linux |
 | `just build-cloudflare` | every CI run | build and verify the self-contained deployment package |
-| `just cloudflare-bench` (planned) | authorized hosted test | measure the workloads below before release |
+| `just cloudflare-bench personal`, `small` or `busy` | local; a hosted test only when authorized | measure a sample of a workload below and write a dated report with a monthly estimate into `target/cloudflare-bench/` |
 
 CI uses pinned tools and local bindings, never credentials. Keep one list of cases specific to a host, with reasons and
 replacement coverage. A failed shared scenario is not an exception. Exercise eviction between sign-in steps, hibernation
@@ -1224,6 +1224,12 @@ hibernation, rows read and written, database growth, R2 operations and bytes, an
 with the current [Worker](https://developers.cloudflare.com/workers/platform/limits/), [object](https://developers.cloudflare.com/durable-objects/platform/pricing/)
 and [R2](https://developers.cloudflare.com/r2/pricing/) allowances. Separate measured usage from projected monthly costs.
 Free for the small team is a target, not a gate. Never trade features or security for it.
+
+[The script](../../scripts/cloudflare-bench.mjs) starts its own workerd and counts calls at its bindings and storage. Each report lists its assumptions and
+keeps what was measured apart from what was calculated. Billed CPU, object duration and hibernation come only from a hosted run. That needs a fresh,
+disposable deployment for each workload and `--hosted URL --setup-key-file PATH --max-requests N --max-minutes N`. The script refuses a
+plan above the limit on requests, and stops at either limit.
+`--plan` says how many requests a run sends, and sends none. Run `node scripts/cloudflare-bench.mjs` directly for a hosted run, without a build.
 
 ### Flaky tests
 

@@ -39,6 +39,12 @@ e2e-cloudflare *args: _worker-ui _browser
     cargo build --locked -p moot
     sh scripts/browser-worker.sh test {{args}}
 
+# Measure a workload on a local Worker: personal, small or busy. A hosted one needs limits; see the script.
+cloudflare-bench *args: _worker-ui
+    CARGO_PROFILE_RELEASE_STRIP=none cargo build --locked --release --target-dir target/check-worker/build --target wasm32-unknown-unknown -p moot-cloudflare
+    target/tools/bin/wasm-bindgen --target web --no-typescript --out-dir target/check-worker/default target/check-worker/build/wasm32-unknown-unknown/release/moot_cloudflare.wasm
+    node scripts/cloudflare-bench.mjs {{args}}
+
 # Build and verify the precompiled Worker archive and deployment repository locally.
 build-cloudflare: _worker-tools _npm
     node scripts/check-cloudflare-distribution.mjs
