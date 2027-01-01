@@ -46,7 +46,8 @@ pub fn sample(id: &str) -> Value {
         | "passkey.start"
         | "passkey.list"
         | "push.key" => json!({}),
-        "server.set_log" => json!({"log": "push=debug", "slow": "200ms", "for": "30m"}),
+        // The tests share one log, in which nothing may be slow: see `numbers::listen`.
+        "server.set_log" => json!({"log": "push=debug", "slow": "off", "for": "30m"}),
         "event.list" => json!({"since": 0}),
         "setup.start" => json!({
             "token": "nothing", "workspace_name": "Test", "workspace_address": "test", "handle": "olga", "name": "Olga",

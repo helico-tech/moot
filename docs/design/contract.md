@@ -2280,6 +2280,10 @@ again, after the commit of anything that ends one or gives it another secret. It
 gone, or its user is not active in this workspace any more; and with 1001 `new cookie` when the session goes on with another secret
 than the one that this socket came with. It does the same with every ping. A database that is busy is not a sign-out.
 
+On Cloudflare a stream that a browser opened with its cookie gets a `reset` just before this 4401. There the connection can stay open
+after the close, and a browser tells its page of a close only when the connection ends, seconds later. After `reset` the page asks for
+`client.boot`, and that answer says at once what is over: 401 or 404. A program with a token hears 4401 alone, as on the native server.
+
 | What | Which sockets look |
 |---|---|
 | `auth.logout`, `auth.revoke_session`, `passkey.delete`, `passkey.finish`; `auth.finish` and `auth.use_link` when they give a session a new secret, or end the oldest of 50 | those of the account, **in every workspace** |

@@ -382,6 +382,14 @@ cp scripts/check-hibernation.mjs target/check-worker/
 
 `unsafeEvictDurableObject` with `webSockets: 'hibernate'` evicted a local test object with two open sockets. A call woke a new instance. It found the sockets by tag, read the saved tags and attachment and sent on the original connection. The client saw 4401 `signed out` after that frame. For an unknown attachment version the first event was 1001 `restarting`, with no frame. These are sample closes, not tests of sign-out or access checks. Allow about 30 seconds for Miniflare to report the closes.
 
+**The end of the connection is not the close.** Checked on 1 January 2027 with workerd 1.20261217.1. A client got the close frame of a hibernating
+socket after 6 to 28 ms and answered it. The TLS connection stayed open until the object had been idle for ten seconds, 10.5 s in all, or until
+JavaScript collected the closed socket. An object that stays busy can keep it longer. The `webSocketClose` handler, a second `close()` and the
+close reply flags changed nothing. A socket that was accepted with `accept()` ended within 5 ms, but it cannot hibernate. A browser fires `close`
+only when the connection ends or its own patience does, 2.1 s in Chromium. Playwright’s WebKit on Linux seems to wait for 5 s. That is why
+[`end`](../../crates/moot-cloudflare/streams.mjs) sends `reset` to a page whose session or place is over, and why the entry and not `Server` closes an upgrade that is refused. Whether the connection of a hosted
+Worker ends sooner was not measured.
+
 The same check opens two other sockets, each in its own object, without forcing eviction. Four 15-second alarms advance a counter in each attachment. Locally the idle object had a new instance on every wake. The one with a 33-second timer kept the same instance for the first two wakes, then slept. A timer can keep an object active and cost money. A deadline for an outstanding passkey prompt is not a reason to run a timer continuously. A timer cannot guarantee survival across restart.
 
 The [stream](../design/contract.md#the-stream) needs a fresh cursor and access check every 15 seconds. A fixed reply cannot do that. The local socket exposed no `ping()` or `pong()` method. A separate local client saw no incoming control Ping in 60 seconds, although its own Ping received a Pong. A JSON `ping` is not a protocol Ping. Cloudflare detects dead connections. Unlike native, the Worker does not promise to remove one after 45 seconds. A dead socket may occupy a slot and cause extra wakes until the runtime closes it.

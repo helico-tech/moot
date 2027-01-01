@@ -13,6 +13,7 @@ use serde_json::{Value, json};
 use tokio::time::{Instant, sleep};
 
 use crate::hooks::{incoming, post};
+use crate::samples::sample;
 use crate::server::{Client, Options, TestServer, nothing};
 
 /// What the tests of this process wrote so far. All of them share one log, so each looks for its own numbers, or for an address that no
@@ -32,8 +33,10 @@ impl Write for Page {
 
 static PAGE: OnceLock<Page> = OnceLock::new();
 
+/// Nothing is slow in the log that the tests share. On a busy machine any request can be, and then `http.slow` takes the place of its line:
+/// one for the first of its kind, and after that only a count, without a number.
 pub(crate) fn listen() {
-    listen_with(Settings::default().slow);
+    listen_with(None);
 }
 
 fn listen_with(slow: Option<Duration>) {
@@ -199,29 +202,17 @@ async fn an_answer_is_one_line_and_names_nobody() {
 }
 
 /// Also one that somebody sends does not count: it could be a text.
-#[test]
-fn each_request_has_its_own_number() {
-    let run = std::process::Command::new(std::env::current_exe().unwrap())
-        .args(["--exact", "numbers::concurrent_sends", "--ignored", "--nocapture"])
-        .output()
-        .unwrap();
-    let output = String::from_utf8_lossy(&run.stdout);
-    assert!(run.status.success() && output.contains("1 passed"), "{output}{}", String::from_utf8_lossy(&run.stderr));
-}
-
 #[tokio::test]
-#[ignore = "each_request_has_its_own_number runs this with its own log"]
-async fn concurrent_sends() {
-    // Repeated http.slow warnings are counted together, without individual request numbers.
-    listen_with(None);
-    let s = TestServer::start().await;
+async fn each_request_has_its_own_number() {
+    let s = server().await;
+    s.owner().call("server.set_log", sample("server.set_log")).await; // another test does it too, to the same log
     let ada = s.member("ada").await.with("x-request-id", "7k2m9xqd");
     let one = async |i: usize| {
         let input = json!({"channel": "general", "text": format!("{i}")});
         let (_, number, _) = ask(&ada, Method::POST, "/test/api/v1/message.send", input).await;
         (i, number)
     };
-    // Queue the sends behind a write long enough to cross the default slow threshold.
+    // All of them wait for longer than the default of `slow`, as on a busy machine, and each has its line all the same.
     let (held, mut all) = tokio::join!(s.app.store.write(sleeps(1200)), join_all((0..10).map(one)));
     held.unwrap();
     // Each line has the event of its own message.
@@ -249,9 +240,21 @@ fn sleeps(ms: u64) -> impl FnOnce(&store::Transaction, &mut store::Out) -> store
 }
 
 /// The one that waits is not the one to blame.
+#[test]
+fn a_slow_answer_says_who_had_the_database() {
+    let run = std::process::Command::new(std::env::current_exe().unwrap())
+        .args(["--exact", "numbers::slow_answer", "--ignored", "--nocapture"])
+        .output()
+        .unwrap();
+    let output = String::from_utf8_lossy(&run.stdout);
+    assert!(run.status.success() && output.contains("1 passed"), "{output}{}", String::from_utf8_lossy(&run.stderr));
+}
+
 #[tokio::test]
-async fn a_slow_answer_says_who_had_the_database() {
-    let s = server().await;
+#[ignore = "a_slow_answer_says_who_had_the_database runs this with its own log"]
+async fn slow_answer() {
+    listen_with(Settings::default().slow);
+    let s = TestServer::start().await;
     let ada = s.member("ada").await;
     let store = s.app.store.clone();
     let held = tokio::spawn(log::within(Request::new("message.search", "web", Some(1)), async move {
