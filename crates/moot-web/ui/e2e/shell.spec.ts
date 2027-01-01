@@ -1,6 +1,7 @@
 import type { Page, Route } from "@playwright/test";
 import { box, tabBack } from "./chat";
 import { expect, test } from "./fixtures";
+import { documentLoads } from "./navigation";
 import { MIA, Person, signIn } from "./person";
 
 // The frame around every screen (ui.md, sections 3 and 5.2). How it looks is in the pictures of `home`, `settings` and `not-found`.
@@ -130,15 +131,14 @@ test("a part of the app that does not load says so in its pane, and the rest wor
   const mia = await server.setup(), page = await mia.open("/kit/lists");
   mia.expectErrors(/502/, /import|module script/i);
   const part = "**/assets/Settings*", main = page.getByRole("main"), broken = main.getByRole("heading", { name: "Something broke here", level: 2 });
-  let opened = 0;
-  page.on("domcontentloaded", () => { opened++; });
+  const opened = await documentLoads(page);
   await page.route(part, (route) => route.fulfill({ status: 502 }));
   await page.goto("/");
   await page.getByRole("button", { name: "Test", exact: true }).click();
   await page.getByRole("menuitem", { name: "Settings", exact: true }).click();
   await expect(broken).toBeVisible();
   await expect(main.getByRole("heading", { name: "Profile", level: 1 })).toBeVisible();
-  expect(opened, "one reload, in case the server has a newer app").toBe(2);
+  expect(await opened(), "one reload, in case the server has a newer app").toBe(2);
   if (server.worker) await expect.poll(() => server.log()).toMatch(/kind: 'asset'[^}]*page: '\/settings\/profile'/);
   else await expect.poll(() => server.log()).toContain("kind=asset page=/settings/profile");
   await button(page, "Try again").click();
@@ -153,7 +153,7 @@ test("a part of the app that does not load says so in its pane, and the rest wor
   await button(page, "Try again").click();
   await expect(page.getByRole("radio", { name: "System" })).toBeVisible();
   await expect(broken).toHaveCount(0);
-  expect(opened, "and no other").toBe(3);
+  expect(await opened(), "and no other").toBe(3);
 });
 
 /** The file with the dialogs that make something. */
@@ -505,8 +505,7 @@ test("with the network gone the app stays, and goes on when it is back @webkit",
   const mia = await server.setup(), page = await mia.open("/kit/lists"), context = page.context();
   mia.expectErrors(/internet|connection|network|import|module script|could not connect|WebKit encountered an internal error/i);
   const broken = page.getByRole("heading", { name: "Something broke here" }), system = page.getByRole("radio", { name: "System" });
-  let opened = 0;
-  page.on("domcontentloaded", () => { opened++; });
+  const opened = await documentLoads(page);
   const settings = async () => {
     await page.getByRole("button", { name: "Test", exact: true }).click();
     await page.getByRole("menuitem", { name: "Settings", exact: true }).click();
@@ -516,17 +515,17 @@ test("with the network gone the app stays, and goes on when it is back @webkit",
   await context.setOffline(true);
   await settings();
   await expect(broken).toBeVisible();
-  expect(opened, "without a network").toBe(1);
+  expect(await opened(), "without a network").toBe(1);
   await context.setOffline(false);
   await page.getByRole("link", { name: "Back to chat" }).click();
   await server.stop(); // the same when only the server is gone
   await settings();
   await expect(broken).toBeVisible();
-  expect(opened, "without the server").toBe(1);
+  expect(await opened(), "without the server").toBe(1);
   await server.start();
   await button(page, "Try again").click();
   await expect(system).toBeVisible();
-  expect(opened, "with the server back").toBe(1);
+  expect(await opened(), "with the server back").toBe(1);
 });
 
 for (const [width, height] of [[1280, 900], [1280, 420], [390, 844], [390, 480]] as const) test(`toasts leave a dialog free, also below the bar: ${width}×${height}`, async ({ server }) => {
@@ -738,7 +737,10 @@ test.describe("with the demo team", () => {
     await expect(ideas).toBeVisible();
     const form = page.getByRole("dialog", { name: "New channel" }), address = page.url();
     await page.getByRole("navigation").getByRole("button", { name: "New channel" }).click();
+    const field = form.getByRole("textbox", { name: "Name" });
+    await expect(field).toBeFocused();
     await page.keyboard.type("plans");
+    await expect(field).toHaveValue("plans");
     await page.evaluate(() => history.back());
     await expect(form).toHaveCount(0);
     await expect(page).toHaveURL(address);
