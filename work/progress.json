@@ -1,6 +1,6 @@
 {
   "project": "moot",
-  "updated": "2026-12-30T14:37:06.436Z",
+  "updated": "2026-12-30T15:26:48.339Z",
   "phase": "build",
   "now": "M5.9: 01–09 integrated. Local CI and deployment checks in progress. Hosted verification authorized on moot.helico.app with a $5 total additional budget, subject to safe preflight. Publication not authorized.",
   "milestones": [
@@ -979,14 +979,14 @@
           "id": "M5.9-10",
           "title": "Shared end-to-end tests and permanent CI",
           "status": "doing",
-          "note": "On lane/M5.9-all: 4,309 access cases per host, native CI (738 integration and 495 client tests) and 434 PostgreSQL cases passed. Combined Worker Chromium at c5f213ac: 494 passed, six host-only skips, two timing failures under investigation. Rechecking the combined suite after the fixture fix at 4afc08ae.",
+          "note": "On lane/M5.9-all: all 377 Worker groups passed, including 4,309 access cases per host. After the last fixture fix the affected 340 groups were warning-free. The remaining two browser timing fixes at b2d28c9f passed 40 focused cases on each host. Full paired runs in progress.",
           "ui": false
         },
         {
           "id": "M5.9-11",
           "title": "Deployment package, button and upgrades",
           "status": "doing",
-          "note": "Package and local Git distribution checks passed through e2bc7a09 on lane/M5.9-all. No release or permanent publication authorized. Hosted install and upgrade on hold pending local gates and verified unused allowances: one new duration unit alone costs more than $5.",
+          "note": "Isolated A and B builds from 03cd1a7c on lane/M5.9-all verified 162 files per copy. Offline Wrangler dry runs and Chromium key generation passed. Hosted installation and upgrade still need account checks, billing headroom and teardown. No resources created, no publication.",
           "ui": false
         },
         {
@@ -1080,6 +1080,14 @@
     }
   ],
   "log": [
+    {
+      "at": "2026-12-30T15:26:48.338Z",
+      "text": "M5.9-11 doing: Isolated A and B builds from 03cd1a7c on lane/M5.9-all verified 162 files per copy. Offline Wrangler dry runs and Chromium key generation passed. Hosted installation and upgrade still need account checks, billing headroom and teardown. No resources created, no publication."
+    },
+    {
+      "at": "2026-12-30T15:26:48.309Z",
+      "text": "M5.9-10 doing: On lane/M5.9-all: all 377 Worker groups passed, including 4,309 access cases per host. After the last fixture fix the affected 340 groups were warning-free. The remaining two browser timing fixes at b2d28c9f passed 40 focused cases on each host. Full paired runs in progress."
+    },
     {
       "at": "2026-12-30T14:37:06.435Z",
       "text": "M5.9-11 doing: Package and local Git distribution checks passed through e2bc7a09 on lane/M5.9-all. No release or permanent publication authorized. Hosted install and upgrade on hold pending local gates and verified unused allowances: one new duration unit alone costs more than $5."
@@ -1191,14 +1199,6 @@
     {
       "at": "2026-12-30T08:25:24.593Z",
       "text": "M5.9-09 doing: Integrated 1a7c07d3 on lane/M5.9-all. 214 Worker checks on cb67e3cd, then five targeted regressions. Native CI, Wasm docs, dependency comparison and 112 PostgreSQL cases passed. Checking delivery measures with 08. Temporary logging and counted address decisions pending."
-    },
-    {
-      "at": "2026-12-30T07:44:33.131Z",
-      "text": "M5.9-09 doing: Reviewed 6376d418 including ordered upgrades, shared buffer limits, expiry and terminal observations. Corrected the attachment fixture and passed affected routing, streams and browser checks. Combining 11006b75 with diagnostics and admission in lane/M5.9-09. Temporary logging and counted address decisions pending."
-    },
-    {
-      "at": "2026-12-30T07:44:33.107Z",
-      "text": "M5.9-08 doing: Reviewed 81839251 with real message delivery fixtures, MCP files, CLI transfers and watch replay. 66 focused PostgreSQL cases passed. Corrected the manual alarm and attachment fixtures, then passed affected and remaining checks. Combining 11006b75 with push and webhook approvals in lane/M5.9-08. No production transport."
     }
   ]
 }
