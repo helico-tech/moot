@@ -57,9 +57,10 @@ function FirstAccount({ token, cloudflare }: { token: string; cloudflare?: boole
     }>
       <Button variant={cloudflare ? "primary" : "secondary"} size="lg" className="w-full" onClick={() => setStep("enter")}>Use a setup key</Button>
       {cloudflare && (
-        <div className="mt-4">
+        <div className="mt-6">
+          <p className="mb-2 text-sm">No setup key yet? Make one:</p>
           <KeySteps>
-            <li>Choose Make setup key.</li>
+            <li>Choose Make setup key, then Copy Worker secret.</li>
             <li>In Cloudflare, open this Worker, then Settings, then Variables and Secrets. Add a secret named <Code>MOOT_SETUP_KEY</Code>, paste the key and press Deploy.</li>
             <li>Come back here and press Use a setup key.</li>
           </KeySteps>
