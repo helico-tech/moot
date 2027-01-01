@@ -8,7 +8,7 @@ import {
 } from './r2.mjs';
 import { empty as isEmpty, open } from './storage.mjs';
 import { Streams } from './streams.mjs';
-import { body_peer, incoming_hash, looks, mcp_broken_body, mcp_origin, transport_unavailable } from './moot_cloudflare.js';
+import { body_peer, incoming_hash, looks, mcp_broken_body, mcp_origin, transport_unavailable, upload_name } from './moot_cloudflare.js';
 import { RequestLog, ServerSettings, worker_settings, wrong_method, download_refusal, initSync, missing_download, nothing_here, openapi, page_policy, upload_refusal, web_asset } from './moot_cloudflare.js';
 import wasm from './moot_cloudflare_bg.wasm';
 initSync({ module: wasm });
@@ -336,7 +336,8 @@ export default {
     if ((match?.[1] && ((match[2] === 'events' && request.method === 'GET') ||
         (match[2] === 'files' && request.method === 'POST'))) ||
         (!match && (request.method === 'GET' || request.method === 'HEAD') && /^\/[^/]+\/files\//.test(url.pathname))) {
-      return transfer(request, env, ctx, url, match).catch(() => failure(503, 'unavailable', didNotWork));
+      return transfer(request, env, ctx, url, match).catch(error => error instanceof FileRequestTooLarge
+        ? failure(400, 'invalid', 'The file request is too large.') : failure(503, 'unavailable', didNotWork));
     }
     // Like native Path extraction, decode POST parameters once, after matching literal routes.
     // Reject invalid UTF-8 in either parameter, but keep the workspace's original spelling for lookup.
@@ -449,11 +450,13 @@ async function observe(env, observation, line) {
   finally { clearTimeout(timer); }
 }
 
+class FileRequestTooLarge extends Error {}
+
 // Match Request::cookie: the first exact session pair. Never truncate a
 // credential or a range into a different, valid one.
 function fileMessage(get, key, fields) {
   const bounded = (value, limit) => {
-    if (value?.length > limit) throw new BufferFull('unavailable');
+    if (value?.length > limit) throw new FileRequestTooLarge();
     return value;
   };
   if (key === undefined) {
@@ -523,7 +526,12 @@ async function transfer(request, env, ctx, url, match) {
   if (match[1] && match[2] === 'files') {
     const last = name => url.searchParams.getAll(name).at(-1);
     const key = last('key');
-    const raw = { key, name: last('name'), width: last('width'), height: last('height'), length: get('content-length') };
+    const raw = { key, length: get('content-length') };
+    if (key === undefined) {
+      raw.name = upload_name(last('name'));
+      raw.width = last('width');
+      raw.height = last('height');
+    }
     const message = fileMessage(get, key, { site, max_upload, workspace: match[1], op: 'file.upload', raw,
       origin: get('origin'), fetch_site: get('sec-fetch-site'), content_type: get('content-type') });
     const peer = body_peer(get('cf-connecting-ip'));

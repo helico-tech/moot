@@ -105,6 +105,12 @@ pub struct Incoming {
     stored: Option<(Stored, UploadPlan)>,
 }
 
+/// Keep a long query string out of the private RPC. Apply the same naming rule as native exactly once.
+#[wasm_bindgen]
+pub fn upload_name(name: Option<String>) -> Option<String> {
+    name.as_deref().map(moot_server::text::file_name)
+}
+
 pub(super) async fn start(
     mut server: Server,
     mut request: Request,
@@ -132,7 +138,7 @@ pub(super) async fn start(
     let coming = upload::raw(
         granted,
         request.content_type.as_deref(),
-        headers.name.as_deref(),
+        headers.name,
         headers.width.as_deref(),
         headers.height.as_deref(),
     )

@@ -552,7 +552,7 @@ async fn take(
     let coming = crate::upload::raw(
         claim.as_ref().map(|one| one.coming.clone()),
         header(header::CONTENT_TYPE),
-        query("name"),
+        if claim.is_none() { query("name").map(crate::text::file_name) } else { None },
         query("width"),
         query("height"),
     )?;
