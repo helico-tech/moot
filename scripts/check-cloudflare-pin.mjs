@@ -3,9 +3,9 @@ import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, symlinkSync, truncateSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 import { gzipSync, gunzipSync } from 'node:zlib';
-import { metadata, modules, wrangler } from '../deploy/cloudflare/package.mjs';
+import { metadata, modules, npmCi, npmFiles, wrangler } from '../deploy/cloudflare/package.mjs';
 import { withRelease } from '../deploy/cloudflare/release.mjs';
 
 // Change a header without invalidating its checksum. Never give these archives to a system extractor.
@@ -23,7 +23,7 @@ function entry(header, path, type = '0', body = 'x') {
 }
 
 export function checkPin(temp, files, archive) {
-  const root = join(temp, 'installation');
+  const root = resolve(temp, 'installation');
   const name = archive.slice(0, -7);
   const { version, scripts } = JSON.parse(files.get('package.json'));
   assert.deepEqual(scripts, { deploy: 'node tools/deploy.mjs' });
@@ -42,9 +42,15 @@ export function checkPin(temp, files, archive) {
   };
   mkdirSync(join(root, 'assets'), { recursive: true });
   writeFileSync(join(root, 'assets/stale.js'), 'old');
-  bundled('0.0.0');
+  bundled(version);
   settings();
+  const lock = join(root, 'package-lock.json');
+  reject({ code: 'ENOENT' });
+  writeFileSync(lock, files.get('package-lock.json'));
   assert.equal(withRelease(root, cwd => cwd), root);
+  // An older installation can upgrade without a lock in its own root.
+  rmSync(lock);
+  bundled('0.0.0');
   rmSync(pin);
   reject({ code: 'ENOENT' });
   symlinkSync('package.json', pin);
@@ -96,10 +102,12 @@ export function checkPin(temp, files, archive) {
     assert.notEqual(cwd, root);
     assert.equal(statSync(cwd).mode & 0o077, 0);
     assert.deepEqual(JSON.parse(readFileSync(join(cwd, 'wrangler.json'))), config);
-    const expected = [...modules, ...[...files.keys()].filter(path => path.startsWith('assets/'))];
+    const expected = [...modules, ...npmFiles, ...[...files.keys()].filter(path => path.startsWith('assets/'))];
     for (const path of expected) assert.ok(readFileSync(join(cwd, path)).equals(files.get(path)), 'Wrong staged bytes');
     const actual = readdirSync(cwd, { recursive: true }).filter(path => statSync(join(cwd, path)).isFile());
     assert.deepEqual(actual.sort(), [...expected, 'wrangler.json'].sort());
+    execFileSync('npm', npmCi, { cwd, stdio: 'inherit' });
+    assert.equal(JSON.parse(readFileSync(join(cwd, 'node_modules/wrangler/package.json'))).version, wrangler);
   });
   assert.ok(!existsSync(staged));
   assert.throws(() => withRelease(root, cwd => { staged = cwd; throw Error('deployment failed'); }), /deployment failed/);
@@ -108,16 +116,24 @@ export function checkPin(temp, files, archive) {
   // Run only the trusted template's entry point, with a local recorder instead of Wrangler.
   mkdirSync(join(root, 'tools'));
   for (const [path, data] of files) if (path.startsWith('tools/')) writeFileSync(join(root, path), data);
-  const cli = join(root, 'node_modules/wrangler');
-  mkdirSync(join(cli, 'bin'), { recursive: true });
-  writeFileSync(join(cli, 'package.json'), JSON.stringify({ name: 'wrangler', version: wrangler }));
-  writeFileSync(join(cli, 'bin/wrangler.js'), `
-    const fs = require('node:fs');
-    console.log(JSON.stringify([process.argv.slice(2), JSON.parse(fs.readFileSync('wrangler.json')),
-      fs.existsSync('assets/stale.js'), fs.existsSync('assets/index.html')]));
-  `);
-  const command = JSON.parse(execFileSync(process.execPath, ['tools/deploy.mjs'], { cwd: root, env: {} }));
-  assert.deepEqual(command, [['deploy', '--config', 'wrangler.json'], config, false, true]);
+  const bin = join(root, 'bin');
+  mkdirSync(bin);
+  writeFileSync(join(bin, 'npm'), `#!${process.execPath}
+    import fs from 'node:fs';
+    const cli = 'node_modules/wrangler';
+    fs.mkdirSync(cli + '/bin', { recursive: true });
+    fs.writeFileSync(cli + '/package.json', '${JSON.stringify({ name: 'wrangler', version: wrangler })}');
+    fs.writeFileSync('install.json', JSON.stringify(process.argv.slice(2)));
+    fs.writeFileSync(cli + '/bin/wrangler.js', \`
+      const fs = require('node:fs');
+      const json = name => JSON.parse(fs.readFileSync(name));
+      console.log(JSON.stringify([process.argv.slice(2), json('install.json'), json('wrangler.json'),
+        json('package-lock.json').version, fs.existsSync('assets/stale.js'), fs.existsSync('assets/index.html')]));
+    \`);
+  `, { mode: 0o755 });
+  const command = JSON.parse(execFileSync(process.execPath, ['tools/deploy.mjs'], { cwd: root, env: { PATH: bin } }));
+  assert.deepEqual(command, [['deploy', '--config', 'wrangler.json'],
+    ['ci', '--ignore-scripts', '--include=dev', '--no-audit', '--no-fund'], config, version, false, true]);
 
   const header = gunzipSync(bytes).subarray(0, 512);
   const file = (path, body) => entry(header, `${name}/${path}`, '0', body);
@@ -135,11 +151,13 @@ export function checkPin(temp, files, archive) {
   const pkg = file('package.json', files.get('package.json'));
   refuse([file('package.json', JSON.stringify(metadata('0.0.0')))], /matching release/);
   refuse([file('package.json', JSON.stringify({ ...metadata(version), scripts: { postinstall: 'unexpected' } }))], /package/);
-  refuse([pkg], /bundled release pin/);
+  refuse([pkg], /Missing Worker package lock/);
+  const locked = file('package-lock.json', files.get('package-lock.json'));
+  refuse([pkg, locked], /bundled release pin/);
   const marker = file('release.txt', files.get('release.txt'));
   const incompatible = JSON.parse(files.get('wrangler.json'));
   incompatible.migrations.push({ tag: 'v2' });
-  refuse([pkg, marker, file('wrangler.json', JSON.stringify(incompatible))], /bindings/);
-  refuse([pkg, marker, file('wrangler.json', files.get('wrangler.json'))], /Missing Worker Wasm/);
+  refuse([pkg, locked, marker, file('wrangler.json', JSON.stringify(incompatible))], /bindings/);
+  refuse([pkg, locked, marker, file('wrangler.json', files.get('wrangler.json'))], /Missing Worker Wasm/);
   console.log('Checked the bundled Worker, pinned replacement, staging cleanup and unsafe or incompatible uploads.');
 }

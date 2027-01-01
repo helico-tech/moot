@@ -11,6 +11,7 @@ function checkSecrets(bytes) {
 const wasm = 'moot_cloudflare_bg.wasm';
 export function verifyPackage(files, inputs) {
   checkRelease(files);
+  assert.ok(files.get('.npmrc')?.toString() === 'ignore-scripts=true\ninclude=dev\n', 'Expected safe npm install settings');
   assert.ok(files.get('.dev.vars.example')?.toString() === 'MOOT_URL=\nMOOT_SETUP_KEY=\n', 'Expected empty deployment prompts');
   assert.ok(files.size === inputs.size, 'Unexpected package contents');
   for (const [path, bytes] of files) {
@@ -46,6 +47,22 @@ export function negativeChecks(files) {
     assert.throws(() => checkExports(names.filter(name => name !== missing)), /Missing production export/);
   }
   const broken = new Map(files);
+  const lockFile = 'package-lock.json';
+  broken.delete(lockFile);
+  assert.throws(() => verifyPackage(broken, files), /Missing Worker package lock/);
+  for (const [change, reason] of [
+    [lock => delete lock.packages[''].version, /does not match package.json/],
+    [lock => delete lock.packages[''].devDependencies.wrangler, /does not match package.json/],
+    [lock => delete lock.packages['node_modules/wrangler'].version, /does not match package.json/],
+    [lock => delete lock.packages['node_modules/esbuild'].integrity, /npm integrity hash/],
+    [lock => lock.packages['node_modules/esbuild'].resolved = 'https://registry.npmjs.org.example/esbuild.tgz', /public npm registry/],
+  ]) {
+    const lock = JSON.parse(files.get(lockFile));
+    change(lock);
+    broken.set(lockFile, Buffer.from(JSON.stringify(lock)));
+    assert.throws(() => verifyPackage(broken, files), reason);
+  }
+  broken.set(lockFile, files.get(lockFile));
   broken.delete(wasm);
   assert.throws(() => verifyPackage(broken, files), /Missing Worker Wasm/);
   broken.set(wasm, files.get(wasm));

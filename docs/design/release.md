@@ -654,7 +654,9 @@ not the product site in section 9. Use the same version, tag and release workflo
   **Contents: read and write** for `helico-tech/moot-cloudflare` only. Only the push step needs it.
 - **Step 8:** [release.yml](../../.github/workflows/release.yml) runs `just build-cloudflare` on the tag without
   publishing permission. It verifies the Worker entry point, precompiled Wasm, web assets, Wrangler configuration,
-  package metadata, empty secret prompts, licences and instructions. A separate job checks the archive's SHA-256
+  package metadata and npm lock, empty secret prompts, licences and instructions. Refresh the deployment lock with
+  `node scripts/lock-cloudflare.mjs` and commit it with the Wrangler pin. The build uses that lock, not a fresh
+  resolution. A separate job checks the archive's SHA-256
   before unpacking it. Its Git tree must match `target/cloudflare/repository` byte for byte, including hidden files.
   The GitHub release checks the digest again and includes `moot-<version>-cloudflare.tar.gz` and its line in
   `SHA256SUMS` beside the three programs.

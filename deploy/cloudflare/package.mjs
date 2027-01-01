@@ -6,6 +6,8 @@ import { gunzipSync } from 'node:zlib';
 export const modules = ['worker.mjs', 'push.mjs', 'memory.mjs', 'storage.mjs', 'r2.mjs', 'streams.mjs',
   'presence.mjs', 'moot_cloudflare.js', 'moot_cloudflare_bg.wasm'];
 export const wrangler = '4.168.0';
+export const npmFiles = ['package.json', 'package-lock.json'];
+export const npmCi = ['ci', '--ignore-scripts', '--include=dev', '--no-audit', '--no-fund'];
 export const releaseVersion = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/;
 
 export function metadata(version) {
@@ -19,6 +21,24 @@ export function checkMetadata(bytes) {
   try { pkg = JSON.parse(bytes); } catch { throw Error('Invalid Worker package JSON'); }
   assert.ok(same(pkg, metadata(pkg.version)), 'Unsupported Worker package');
   return pkg.version;
+}
+
+export function checkLock(bytes, version) {
+  assert.ok(bytes, 'Missing Worker package lock');
+  let lock;
+  try { lock = JSON.parse(bytes); } catch { throw Error('Invalid Worker package lock'); }
+  const { name, license, devDependencies } = metadata(version);
+  assert.ok(lock?.lockfileVersion === 3 && lock.name === name && lock.version === version &&
+    same(lock.packages?.[''], { name, version, license, devDependencies }) &&
+    lock.packages['node_modules/wrangler']?.version === wrangler, 'Worker package lock does not match package.json');
+  for (const [path, entry] of Object.entries(lock.packages)) {
+    if (path === '') continue;
+    assert.ok(typeof entry?.resolved === 'string' &&
+      /^https:\/\/registry\.npmjs\.org\/[-\w@./]+\.tgz$/.test(entry.resolved), 'Expected the public npm registry');
+    assert.ok(typeof entry.integrity === 'string' && /^sha512-[A-Za-z0-9+/]{86}==$/.test(entry.integrity),
+      'Missing or invalid npm integrity hash');
+  }
+  return lock;
 }
 
 // The button can set only these two names. Everything else must match the release template.
@@ -88,6 +108,7 @@ function checkAssets(files) {
 export function checkRelease(files, expectedVersion) {
   const version = checkMetadata(files.get('package.json'));
   assert.ok(expectedVersion === undefined || version === expectedVersion, 'Expected a matching release');
+  checkLock(files.get('package-lock.json'), version);
   assert.ok(files.get('release.txt')?.toString() === `bundled ${version}\n`, 'Expected bundled release pin');
   checkConfig(files.get('wrangler.json'));
   checkExports(workerExports(files.get(wasm)));

@@ -4,7 +4,7 @@ import { createHash } from 'node:crypto';
 import { lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { gunzipSync } from 'node:zlib';
-import { checkConfig, checkMetadata, checkRelease, modules, releaseVersion } from './package.mjs';
+import { checkConfig, checkLock, checkMetadata, checkRelease, modules, npmFiles, releaseVersion } from './package.mjs';
 
 const MiB = 1024 * 1024;
 function read(root, name, limit) {
@@ -67,6 +67,7 @@ export function withRelease(root, deploy) {
   const pin = read(root, 'release.txt', 256).toString('latin1').replace(/\r?\n$/, '');
   if (pin === `bundled ${bundled}`) {
     assert.ok(!readdirSync(root).some(name => name.endsWith('.tar.gz')), 'Set release.txt for the uploaded archive');
+    checkLock(read(root, 'package-lock.json', MiB), bundled);
     return deploy(root);
   }
   const match = /^([a-f0-9]{64})  (moot-([\d.]+)-cloudflare)\.tar\.gz$/.exec(pin);
@@ -83,7 +84,7 @@ export function withRelease(root, deploy) {
   try {
     writeFileSync(join(stage, 'wrangler.json'), JSON.stringify(config), { flag: 'wx' });
     for (const [path, data] of files) {
-      if (!modules.includes(path) && !path.startsWith('assets/')) continue;
+      if (!modules.includes(path) && !npmFiles.includes(path) && !path.startsWith('assets/')) continue;
       const target = join(stage, path);
       mkdirSync(dirname(target), { recursive: true });
       writeFileSync(target, data, { flag: 'wx' });
