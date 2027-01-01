@@ -72,13 +72,20 @@ jobs:
 
   cloudflare:
     runs-on: ubuntu-latest
-    timeout-minutes: 90
+    timeout-minutes: 60
+    # Side by side: one after the other they took 50 minutes.
+    strategy:
+      fail-fast: false
+      matrix:
+        recipe: [test-cloudflare, build-cloudflare, e2e-cloudflare]
     steps:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
       - run: rustup toolchain install && rustup target add wasm32-unknown-unknown
       - uses: Swatinem/rust-cache@v2
+        with:
+          key: ${{ matrix.recipe }}
       - uses: extractions/setup-just@v4
       - uses: actions/setup-node@v7
         with:
@@ -89,9 +96,7 @@ jobs:
       - run: npm ci && npx playwright install --with-deps chromium webkit
         working-directory: crates/moot-web/ui
       # No account, deployment, secrets or browser recordings, including on fork PRs.
-      - run: just test-cloudflare
-      - run: just build-cloudflare
-      - run: just e2e-cloudflare
+      - run: just ${{ matrix.recipe }}
 
   shots:
     strategy:

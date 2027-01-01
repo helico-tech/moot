@@ -23,6 +23,7 @@ The claim is complete when the coordinator has the owner, branch, path and base 
 
 - Work only in the assigned worktree. Commit the story changes there. Record the base commit, final commit, tests run, unresolved findings and shared files changed in the handback.
 - Keep build outputs and dependencies per worktree. Use temporary data folders and distinct ports for test servers. Never point tests at a real installation. Serialize expensive browser and performance suites when machine resources would skew results.
+- While iterating on the Worker, run only the affected checks and use a quick build in its own target directory: `CARGO_PROFILE_RELEASE_LTO=off CARGO_PROFILE_RELEASE_CODEGEN_UNITS=16 CARGO_PROFILE_RELEASE_OPT_LEVEL=1 CARGO_PROFILE_RELEASE_INCREMENTAL=true`. Unset these for the final full check, sizes and timings.
 - Workers leave the shared queue, progress file and release status to the coordinator. Propose planning changes in the handback. An independent reviewer checks the final diff and connected code before integration.
 - If a session ends, retain its claim until a coordinator checks the branch, uncommitted changes and whether the session still runs. A stale claim is not permission to discard work. Use explicit handoff rather than automatic timeout or takeover.
 
