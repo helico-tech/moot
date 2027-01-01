@@ -96,3 +96,11 @@ Both store the same: JSON as text, written and read by the same Rust types, neve
 - **Search.** The index follows the search words where there are any, else the text. That index is rebuilt once at the upgrade, which takes time in a large workspace. Measure it and say it in the release notes.
 - **Cost of a tick** at the limit: one row of about 130 KB with document and text, its index entries, and one small event. Measure it with ten live messages at once, on both, by [the limits](16-limits.md). SQLite's `secure_delete` and the log of writes add to it.
 - **If indexing is too slow,** the first thing to try is a slower pace for live messages, not a delay in removing old words.
+
+### On Cloudflare
+
+Since this work began, `main` gained a second host: one SQLite Durable Object for each workspace, in M5.9 (ADR 0015 there, not yet on this branch). One release serves both hosts, so all of the above must hold on it too. This is from reading the decisions, not from a test.
+
+- A deadline is a stored job for the object's one alarm, beside its clean-up and deliveries. An object that wakes up was not down, so the 60 seconds after a start do not apply there.
+- Nothing above relies on memory between two requests. Receipts, runs and the start of the replay window are stored.
+- Every tick is a request and several written rows in the owner's own Cloudflare account. Measure what an hour of one live message costs, and put it in the hosting guide before live messages ship.
