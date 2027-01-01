@@ -33,6 +33,8 @@ if touched "^($ui/|docs/openapi\.json$)"; then
     step npx vitest run --changed "$base" --passWithNoTests
   )
 fi
+# Safari's tests take under a minute, all of them.
+if touched "^($ui/|crates/moot-web/)" && docker info > /dev/null 2>&1; then step bash scripts/webkit.sh; fi
 # The browser tests that changed, or use a helper that did. What a change in src/ breaks elsewhere, GitHub finds.
 if touched "^$ui/e2e/[^/]*\.ts$"; then
   step cargo build --locked -p moot
@@ -48,4 +50,4 @@ while read -r file; do
 done <<< "$changed"
 if touched '^scripts/progress'; then step node --test scripts/progress.test.mjs; fi
 
-printf '\ncheck: good. Push to a branch try/… or a pull request for the rest: all tests, Safari, the Worker and the pictures.\n'
+printf '\ncheck: good. Push to a branch try/… or a pull request for the rest: all tests, the Worker and the pictures.\n'

@@ -92,6 +92,11 @@ check base="main": _npm
 e2e *args: _binary _browser
     cd {{ui}} && npm run e2e -- {{args}}
 
+# The Safari tests, in a Linux container with Docker: on a Mac, WebKit crashes the window server
+webkit *args: _npm
+    cd {{ui}} && npm run build
+    bash scripts/webkit.sh {{args}}
+
 # Every screen into target/shots/, with the UX scan; `just shots search` takes the ids with "search"
 shots filter="" *args: _no-ui _binary _browser
     cd {{ui}} && npm run shots -- --grep {{quote(filter)}} {{args}}

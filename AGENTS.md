@@ -11,7 +11,8 @@ page for what you touch. Start work from [work/queue.md](work/queue.md).
 just dev      # the server on :8585 with demo data and Vite on :5173, both reloading
 just check    # what your changes touch, in a few minutes; then push to try/<story> and GitHub runs everything
 just ci       # fmt, clippy -D warnings, cargo test, contract checks, tsc, vitest, the UI build
-just e2e      # Playwright against the real binary; its WebKit part runs only on Linux, so on GitHub
+just e2e      # Playwright against the real binary, in Chromium; on GitHub in WebKit too
+just webkit   # the Safari tests in a Linux container, under a minute; needs Docker
 just shots    # every screen, light and dark, desktop and phone, into target/shots/, with the UX scan
 just gen      # rewrites docs/openapi.json, docs/api-examples.json, the block in settings.md and ui/src/api/schema.gen.ts
 just speed    # the speed budgets, on a release binary

@@ -28,6 +28,8 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - uses: extractions/setup-just@v4
       - run: just rust
+        env:
+          TMPDIR: /dev/shm   # each test server flushes its database, and waited for the disk more than it worked
 
   # What needs a Linux machine or a release build, beside the tests instead of after them.
   host:
@@ -106,14 +108,14 @@ jobs:
       fail-fast: false
       matrix:
         recipe:
-          - test-cloudflare-steps lint
           - test-cloudflare-steps 1
           - test-cloudflare-steps 2
           - test-cloudflare-release
-          - build-cloudflare
-          - e2e-cloudflare --shard=1/3
-          - e2e-cloudflare --shard=2/3
-          - e2e-cloudflare --shard=3/3
+          - test-cloudflare-steps lint build-cloudflare
+          - e2e-cloudflare --shard=1/4
+          - e2e-cloudflare --shard=2/4
+          - e2e-cloudflare --shard=3/4
+          - e2e-cloudflare --shard=4/4
     steps:
       - uses: actions/checkout@v7
         with:
@@ -126,7 +128,7 @@ jobs:
             . -> target
             . -> target/check-worker/build
           shared-key: worker-${{ startsWith(matrix.recipe, 'e2e') && 'e2e' || matrix.recipe }}
-          save-if: ${{ !startsWith(matrix.recipe, 'e2e') || endsWith(matrix.recipe, '=1/3') }}
+          save-if: ${{ !startsWith(matrix.recipe, 'e2e') || endsWith(matrix.recipe, '=1/4') }}
       - uses: extractions/setup-just@v4
       - uses: actions/setup-node@v7
         with:

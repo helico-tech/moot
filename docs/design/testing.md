@@ -1203,7 +1203,7 @@ is evidence about storage only. The [local check](../references/worker.md#local-
 |---|---|---|
 | `just cloudflare` | local | run the application in workerd with temporary storage |
 | `just test-cloudflare` | every CI run, in four parts on four machines | compile Wasm, run shared storage and access tests and Worker-specific fault tests |
-| `just e2e-cloudflare` | every CI run, in three shards | same browser scenarios against the local Worker, including WebKit on Linux |
+| `just e2e-cloudflare` | every CI run, in four shards | same browser scenarios against the local Worker, including WebKit on Linux |
 | `just build-cloudflare` | every CI run | build and verify the self-contained deployment package |
 | `just cloudflare-bench personal`, `small` or `busy` | local; a hosted test only when authorized | measure a sample of a workload below and write a dated report with a monthly estimate into `target/cloudflare-bench/` |
 
