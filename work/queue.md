@@ -87,6 +87,7 @@ A finding outside a story becomes a file in `issues/` and a line here, in the pl
 | Fixed in M5.9-06 | [Two native browser checks change between runs](issues/native-audio-and-unsent.md) |
 | Fixed in M5.9-10 | [The local Worker checks sometimes warn about an RPC stub](issues/miniflare-rpc-stubs.md) |
 | M5.9-10 | [The admission group of the routing check depends on timing](issues/routing-admission-timing.md) |
+| M5.9-12 | [The server check does not say that writes are refused](issues/check-while-writes-are-refused.md) |
 | M5.9-12 | [My own message took longer than 50 ms to appear](issues/own-message-speed.md) |
 | when somebody has an account there | [Railway and Render](issues/railway-and-render.md) |
 | the next change to how the CLI connects | [Without the system's certificates the CLI says only "builder error"](issues/no-certificates.md) |
