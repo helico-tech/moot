@@ -15,6 +15,7 @@ An implementation-ready specification and phased plan for one message model, fro
 - Include buttons and forms. Distinguish shared content, individual submissions and local presentation. An agent without a public endpoint must be able to receive an answer through moot events. Consider polling, live connections and outgoing webhooks.
 - Review throwaway prototypes with the human, among ordinary messages, on desktop and phone in both themes. Use native styling, semantic emphasis, keyboard navigation and accessible alternatives. Record the observed trade-offs, not just screenshots.
 - Local tracker: scan [child issues](issues/) in number order. Take the first open, unassigned issue whose `Blocked by` entries are all resolved. Set `Status: claimed` and `Assignee:` first. Resolve under `## Answer` and link it below. One non-research decision per session.
+- From [What limits keep documents safe and chat responsive?](issues/16-limits.md) on, ask the human only about real trade-offs. Settle the rest from earlier decisions and list it under “Settled without asking” in the ticket, for review.
 
 ## Decisions so far
 
@@ -33,6 +34,7 @@ An implementation-ready specification and phased plan for one message model, fro
 - [How do authors discover a compatible document format?](issues/13-discovery.md): Advertise readable and writable formats. Offer catalogue details, examples and validation on demand. Known documents need no extra calls, and unsupported input is never silently downgraded.
 - [How can people author and preview documents without slowing down chat?](issues/14-composer.md): The message box stays as it is. An optional JSON editor adds reference, simulated preview and separate drafts. Never merge or overwrite a newer version automatically.
 - [What text represents a structured message outside the conversation?](issues/15-text.md): Moot derives one text from the shared document for search, notifications, copying and the CLI. Live updates never call anyone. Programs ask for the document when they need it.
+- [What limits keep documents safe and chat responsive?](issues/16-limits.md): 64 KB a document and about one live write a second, the same on every server. Webhooks skip the updates in between, and tall messages fold.
 
 ## Not yet specified
 

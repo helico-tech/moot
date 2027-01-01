@@ -30,3 +30,5 @@ For the [native JSON document](06-technology.md), specify how the generated CLI 
 For [How can people author and preview documents without slowing down chat?](14-composer.md), specify how an ordinary text edit carries the revision it started from, and what the conflict returns so that the author can compare. What happens to a caller that sends no revision? Show how a reader gets the shared source for View document without private or server-only facts.
 
 For [What text represents a structured message outside the conversation?](15-text.md), name the marker that a document exists and the way to ask for the document. Say what events and outgoing webhooks carry on a live update. Keep the names and counts of a message unchanged by a live update, although a correction works them out again: what happens to a name that a live update added?
+
+Add the buckets and bounds from [What limits keep documents safe and chat responsive?](16-limits.md) to the operation rows, and say how a follower tells combined live updates from a missed event.

@@ -21,3 +21,5 @@ Trace a migration from ordinary text, a restart after an append commits but befo
 Include what the browser keeps for an author: document drafts, edits with their original revision and [unsent messages](14-composer.md). Which survive an event reset or an app update that no longer writes their format, and what clears them when access is lost while the browser is closed?
 
 Include the derived text and search index from [What text represents a structured message outside the conversation?](15-text.md): they commit with the document, and go from earlier events on correction or deletion.
+
+For [What limits keep documents safe and chat responsive?](16-limits.md), show how only the newest live update of a message stays among the stored events while `seq` keeps its meaning for readers and outgoing webhooks.
