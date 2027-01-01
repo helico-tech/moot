@@ -32,11 +32,11 @@ const look = (page: Page, src: string) => page.evaluate(async (src) => {
   await img.decode();
   const { naturalWidth: width, naturalHeight: height } = img, canvas = Object.assign(document.createElement("canvas"), { width, height }), pen = canvas.getContext("2d")!;
   pen.drawImage(img, 0, 0);
-  const isBlue = ([x, y]: readonly [number, number]) => { const [r, g, b] = pen.getImageData(x, y, 1, 1).data; return r! < 40 && g! < 40 && b! > 200; };
-  return { width, height, blue: ([[2, 2], [width - 3, 2], [2, height - 3], [width - 3, height - 3]] as const).every(isBlue) };
+  const corners = ([[2, 2], [width - 3, 2], [2, height - 3], [width - 3, height - 3]] as const).map(([x, y]) => Array.from(pen.getImageData(x, y, 1, 1).data));
+  return { width, height, corners, blue: corners.every(([r, g, b]) => r! < 40 && g! < 40 && b! > 200) };
 }, src);
 
-test("E5-01 Ben changes name, picture and status @webkit", async ({ server }) => {
+test("E5-01 Ben changes name, picture and status @webkit", async ({ server }, info) => {
   const mia = await server.setup(), ben = await server.join("ben", "Ben Okafor"), page = await mia.open("/"), his = await ben.open("/");
   await send(his, "I was here before");
   const old = message(page, "I was here before"), face = old.locator("[data-slot=avatar] img");
@@ -49,8 +49,18 @@ test("E5-01 Ben changes name, picture and status @webkit", async ({ server }) =>
   await expect(button(his, "Remove")).toHaveCount(0);
   await field(his, "Name").fill("Ben O");
   await field(his, "Status").fill("At the workshop");
-  await pick(his, await drawn(his));
+  const original = await drawn(his);
+  await pick(his, original);
   await expect(picture(his)).toHaveAttribute("src", /^blob:/);
+  // WebKit's network inspector need not expose the bytes of a Blob sent by XHR.
+  const upload = await his.evaluateHandle(() => {
+    const sent: { picture?: File } = {}, send = XMLHttpRequest.prototype.send;
+    XMLHttpRequest.prototype.send = function (body) {
+      if (body instanceof File) sent.picture = body;
+      return send.call(this, body);
+    };
+    return sent;
+  });
   await expect(face, "only looked at, so far").toHaveCount(0);
   await button(his, "Save changes").click();
   await expect(saved(his)).toBeVisible();
@@ -58,7 +68,18 @@ test("E5-01 Ben changes name, picture and status @webkit", async ({ server }) =>
   // Mia has not touched her page.
   await expect(old.getByRole("button", { name: "Ben O", exact: true }).first()).toBeVisible();
   await expect(face).toHaveAttribute("src", /^\/test\/files\/\d+\/picture\.(webp|png)$/);
-  expect(await look(page, (await face.getAttribute("src"))!)).toEqual({ width: 512, height: 512, blue: true });
+  const src = (await face.getAttribute("src"))!, { corners, ...seen } = await look(page, src);
+  const sent = await upload.evaluate(async ({ picture }) => picture && { bytes: Array.from(new Uint8Array(await picture.arrayBuffer())), type: picture.type });
+  await upload.dispose();
+  const response = await page.request.get(server.at(src));
+  expect(response.ok()).toBe(true);
+  const received = await response.body(), same = sent !== undefined && received.equals(Buffer.from(sent.bytes));
+  if (!same || !seen.blue || seen.width !== 512 || seen.height !== 512) {
+    await info.attach("chosen picture", { body: original.buffer, contentType: original.mimeType });
+    if (sent) await info.attach("uploaded picture", { body: Buffer.from(sent.bytes), contentType: sent.type });
+    await info.attach("downloaded picture", { body: received, contentType: response.headers()["content-type"] });
+  }
+  expect({ ...seen, same }, `Corner RGBA (top left, top right, bottom left, bottom right): ${JSON.stringify(corners)}; picture bytes sent: ${sent?.bytes.length}, received: ${received.length}, match: ${same}`).toEqual({ width: 512, height: 512, blue: true, same: true });
   await old.getByRole("button", { name: "Ben O", exact: true }).first().click();
   await expect(page.getByText("At the workshop")).toBeVisible(); // in his profile, beside the conversation
 
