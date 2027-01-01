@@ -74,6 +74,19 @@ export async function checkLog(env) {
 }
 
 // A private fixture can vary the entry independently of the Server and inspect the RPC envelope.
+// Move only the timer callback to its deadline. Restore the admission and alarm clocks first.
+export function bodyTimer(timer, deadlines) {
+  return (fn, ms, ...args) => {
+    deadlines?.push(ms);
+    if (ms !== 4000) return timer(fn, ms, ...args);
+    return timer(() => {
+      const clock = Date.now;
+      Date.now = () => clock() + ms;
+      try { fn(...args); } finally { Date.now = clock; }
+    }, 10);
+  };
+}
+
 export async function capture(request, env) {
   const lines = [], saved = {};
   let extra = null, dispatches = 0, cancelled = false, wire, sent, returned = false, lateAfterResponse;
@@ -135,8 +148,7 @@ export async function capture(request, env) {
       console[level] = record => lines.push(record);
     }
     if (read) {
-      // Supply a complete, actionable JSON prefix, then fail or stall before EOF. Accelerate
-      // only the real 30-second deadline, not the admission or alarm clocks.
+      // Supply a complete, actionable JSON prefix, then fail or stall before EOF.
       const bytes = new Uint8Array(await request.arrayBuffer());
       let first = true;
       const body = new ReadableStream({
@@ -149,7 +161,7 @@ export async function capture(request, env) {
         cancel() { cancelled = true; },
       });
       request = new Request(request.url, { method: request.method, headers: request.headers, body });
-      if (read === 'stall') globalThis.setTimeout = (fn, ms, ...args) => timer(fn, ms === 30_000 ? 10 : ms, ...args);
+      if (read === 'stall') globalThis.setTimeout = bodyTimer(timer);
     }
     if (fault === 'late') globalThis.setTimeout = (fn, ms, ...args) => timer(fn, ms === 2000 ? 10 : ms, ...args);
     const pending = worker.fetch(request, entry, { waitUntil(task) { tasks.push(task); } });

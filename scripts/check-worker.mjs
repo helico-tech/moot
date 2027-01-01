@@ -6,6 +6,7 @@ import { httpProblems } from './check-http-problems.mjs';
 import { serverCheck } from './check-server-check.mjs';
 import { checkTimings } from './check-timings.mjs';
 import { temporary } from './check-temporary-log.mjs';
+import { authenticator } from './check-authenticator.mjs';
 import { sharedBuffers, bodyAdmission, admission, fixtureLifetime, workspaceExpiry } from './check-routing.mjs';
 import { accessExpiry } from './check-access-expiry.mjs';
 import { login } from './check-login.mjs';
@@ -97,7 +98,7 @@ const worker = `
   import { withUploadBuffers } from './r2.mjs';
   import { mcp_origin, mcp_file_case, mcp_tools, mcp_wire, openapi, scope } from './moot_cloudflare.js';
   import worker, { settings } from './worker.mjs';
-  import { checkLog, capture as captureLog } from './check-log.mjs';
+  import { bodyTimer, checkLog, capture as captureLog } from './check-log.mjs';
   import { check_assets } from './moot_cloudflare.js';
   async function fileReservations(site) {
     const budget = 50 * 1024 * 1024;
@@ -219,34 +220,68 @@ const worker = `
       }
       if (new URL(request.url).pathname !== '/') return worker.fetch(request, env, ctx);
       if (request.headers.has('file-memory')) return Response.json(await env.SERVER.getByName('server').fileMemory());
-      if (request.headers.has('silent-posts')) {
+      if (request.headers.has('phone-body')) {
+        const clock = Date.now, input = await request.bytes();
+        let now = clock(), at = 0;
+        const body = new ReadableStream({ pull(controller) {
+          now += 1000;
+          controller.enqueue(input.subarray(at, at += 32_000));
+          if (at >= input.length) controller.close();
+        } }, { highWaterMark: 0 });
+        const headers = { origin: env.MOOT_URL, cookie: '__Host-moot_session=not-a-real-session-ana', 'content-type': 'application/json' };
+        Date.now = () => now;
+        try {
+          const result = await worker.fetch(new Request(env.MOOT_URL + '/harbour/api/v1/file.upload', { method: 'POST', headers, body }), env, ctx);
+          return Response.json([result.status, (await result.json()).file?.size]);
+        } finally { Date.now = clock; }
+      }
+      if (request.headers.has('silent-posts') || request.headers.has('half-posts')) {
+        const half = request.headers.has('half-posts');
         const site = env.MOOT_URL;
-        const bodies = [], ready = [];
+        const bodies = [], pending = [];
         // 200 silent peers, then 13 bodies large enough to fill the large-body share.
-        const pending = Array.from({ length: 213 }, (_, i) => {
+        let blocked = 0;
+        for (let i = 0; i < (half ? 20 : 213); i++) {
           const started = Promise.withResolvers();
           const body = new ReadableStream({
             start(controller) {
               bodies.push(controller);
-              if (i >= 200) controller.enqueue(new Uint8Array(256 * 1024));
+              if (half) {
+                for (const kib of [64, 64, 4]) controller.enqueue(new Uint8Array(kib * 1024));
+              } else if (i >= 200) controller.enqueue(new Uint8Array(256 * 1024));
             },
-            pull() { started.resolve(); return new Promise(() => {}); },
+            pull() { blocked++; started.resolve(); return new Promise(() => {}); },
           }, { highWaterMark: 0 });
           const path = ['/api/v1/server.info', '/mcp', '/harbour/hooks/not-a-real-hook'][i < 200 ? i % 3 : 0];
-          const reply = worker.fetch(new Request(site + path, { method: 'POST', body }), env, ctx);
-          ready.push(Promise.race([started.promise, reply]));
-          return reply;
-        });
-        await Promise.all(ready);
-        const api = (op, input) => worker.fetch(new Request(site + '/api/v1/' + op, { method: 'POST',
-          headers: { origin: site, 'content-type': 'application/json' }, body: JSON.stringify(input) }), env, ctx);
+          const peer = half ? '2001:db8:1::' + (i + 1) : i < 200 ? '192.0.2.1' : i < 208 ? '192.0.2.2' : '192.0.2.3';
+          const headers = { 'cf-connecting-ip': peer, 'x-forwarded-for': '192.0.2.' + (i + 1) };
+          const reply = worker.fetch(new Request(site + path, { method: 'POST', headers, body }), env, ctx);
+          pending.push(reply);
+          await Promise.race([started.promise, reply]);
+        }
+        const send = (path, body, who = {}) => worker.fetch(new Request(site + path, { method: 'POST',
+          headers: { origin: site, 'content-type': 'application/json', 'cf-connecting-ip': '2001:db8:2::1', ...who }, body }), env, ctx);
+        const api = (op, input, who) => send('/api/v1/' + op, JSON.stringify(input), who);
+        if (half) {
+          const proof = await request.text();
+          const replies = await Promise.all([
+            send('/harbour/api/v1/message.send', JSON.stringify({ channel: 'general', text: 'é'.repeat(4096) }),
+              { cookie: '__Host-moot_session=not-a-real-session-ana' }),
+            send('/api/v1/passkey.finish', proof.padEnd(2048), { cookie: '__Host-moot_session=not-a-real-session-cal' }),
+            send('/mcp', JSON.stringify({ jsonrpc: '2.0', method: 'tools/list', id: 1 }).padEnd(2048),
+              { accept: 'application/json, text/event-stream' }),
+          ]);
+          for (const body of bodies) body.error(Error('ended'));
+          const refused = (await Promise.all(pending)).filter(r => r.status === 503).length;
+          return Response.json([replies.map(r => r.status), blocked, refused]);
+        }
         const ASSETS = { fetch: () => new Response('<html></html>', { headers: { 'content-type': 'text/html' } }) };
-        const full = await api('server.info', 'a'.repeat(250 * 1024));
+        const full = await api('server.info', 'a'.repeat(250 * 1024), { 'cf-connecting-ip': '::ffff:192.0.2.2' });
         const results = await Promise.all([worker.fetch(new Request(site), { ...env, ASSETS }, ctx),
           api('server.info', {}), api('auth.use_link', { token: await request.text() })]);
         for (const body of bodies) body.error(Error('ended'));
         await Promise.all(pending);
-        return Response.json([results.map(r => r.status), results[2].headers.has('set-cookie'), full.status]);
+        return Response.json([results.map(r => r.status), results[2].headers.has('set-cookie'), full.status, blocked]);
       }
       if (request.headers.has('slow-raw')) {
         const headers = { cookie: '__Host-moot_session=not-a-real-session-ana', origin: env.MOOT_URL };
@@ -396,10 +431,7 @@ const worker = `
     let pending;
     const timer = globalThis.setTimeout;
     try {
-      globalThis.setTimeout = (fn, ms, ...args) => {
-        deadlines.push(ms);
-        return timer(fn, ms === 30_000 ? 10 : ms, ...args);
-      };
+      globalThis.setTimeout = bodyTimer(timer, deadlines);
       pending = worker.fetch(input, { ...env, SERVER: server }, { waitUntil(task) { tasks.push(task); } });
     } finally { globalThis.setTimeout = timer; }
     let guard;
@@ -770,7 +802,7 @@ async function first() {
   await reports((check, group = 'reports') => run((_, mf) => check(mf), join(dir, group)));
   await workspacePurge(check => controlled(check, join(dir, 'purge')));
   await uploadCleanup(check => controlled(check, join(dir, 'cleanup')));
-  await controlled((_, mf) => sharedBuffers(mf), join(dir, 'shared-buffers'));
+  await controlled((_, mf) => sharedBuffers(mf, authenticator), join(dir, 'shared-buffers'));
   await uploadLimits(check => controlled(check, join(dir, 'upload-limits')));
   await fileDelete(check => controlled(check, join(dir, 'file-delete')));
   await messageDelete(check => controlled(check, join(dir, 'message-delete')));

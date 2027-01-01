@@ -1665,7 +1665,7 @@ async function streamedFiles(mf, server, team, call, writer, png, keys, counts) 
   console.log('PASS: raw upload rechecks login, epoch and generation; failed inspection retries, uncertain publication consumes the key');
 }
 
-export async function sharedBuffers(mf) {
+export async function sharedBuffers(mf, authenticator) {
   const { call, create, team, server } = await fixture(mf);
   await server.seed();
   await create('harbour');
@@ -1678,7 +1678,10 @@ export async function sharedBuffers(mf) {
   const login = await call('account.sign_in_link', {});
   const busy = await mf.dispatchFetch(site + '/', { method: 'POST', headers: { 'silent-posts': 'yes' },
     body: new URL(login.url).hash.slice(1) });
-  assert.deepEqual(await busy.json(), [[200, 200, 200], true, 503]);
+  assert.deepEqual(await busy.json(), [[200, 200, 200], true, 503, 213]);
+  const inline = await mf.dispatchFetch(site + '/', { method: 'POST', headers: { 'phone-body': 'yes' },
+    body: JSON.stringify({ name: 'slow', content: Buffer.alloc(180_000).toString('base64') }) });
+  assert.deepEqual(await inline.json(), [200, 180_000]);
 
   const mb = 1024 * 1024, size = 6 * mb;
   const writer = { authorization: 'Bearer moot_not-a-real-writer' };
@@ -1730,6 +1733,11 @@ export async function sharedBuffers(mf) {
     assert.ok(await server.fits(50 * mb));
   }
   console.log('PASS: a trickle stops, a 256 kbit/s phone finishes, revoked sessions, tokens and memberships release the part within three reads');
+  const proof = authenticator(site)(await call('passkey.start', {}, cal));
+  const half = await mf.dispatchFetch(site + '/', { method: 'POST', headers: { 'half-posts': 'yes' },
+    body: JSON.stringify({ ...proof, name: 'First passkey' }) });
+  assert.deepEqual(await half.json(), [[200, 200, 200], 8, 12]);
+  console.log('PASS: one /64 stalls 132 KiB bodies while a different /64 sends 8 KiB, registers a passkey and uses MCP');
 }
 
 async function uploadCapacity(mf, server, call, writer, large) {
@@ -2406,7 +2414,8 @@ async function fileTransfers(run) {
       headers: { 'slow-json': 'yes' }, signal: AbortSignal.timeout(40_000),
     });
     assert.deepEqual(await result.json(), [503, 401, 403, 400, 'The request broke off.', 3]);
-    assert.ok(performance.now() - started >= 29_000);
+    const elapsedBody = performance.now() - started;
+    assert.ok(elapsedBody >= 3900 && elapsedBody < 10_000);
     console.log('PASS: incomplete inline JSON releases buffers and reports timeout only after admission');
 
     // The counted 50 MB stream can itself take more than ten seconds. Time the idle read alone.
@@ -2419,7 +2428,6 @@ async function fileTransfers(run) {
       [400, 'The request broke off.'], [400, 'The request broke off.'], [200, 3]]);
     assert.ok(elapsed >= 29_000 && elapsed < 40_000);
     assert.equal(await server.fits(50 * 1024 * 1024), true);
-    // These two body deadlines outlast the one-minute creation guard.
     await until(async () => await server.repairWake() > Date.now(), 'manual repair deadline left overdue');
     console.log('PASS: oversized Content-Length and chunked body, short body and raw idle deadline release buffers and allow same-key retry');
   });

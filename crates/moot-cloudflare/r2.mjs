@@ -91,37 +91,42 @@ async function next(reader, left) {
 // R2 needs a known length even for uploadPart. Keep one part, the smallest allowed before
 // the last. Await each write before taking more input. No tee with an unbounded slow side.
 const partSize = 5 * 1024 * 1024;
-// The isolate also needs room for Wasm, incoming chunks and R2. Uploads (including
-// their RPC strings) leave 8 MiB for reads. Only Workspace supplies an account.
+// The isolate also needs room for Wasm, incoming chunks and R2. Together
+// uploads and POST bodies leave 4 MiB for downloads and pages.
 const mib = 1024 * 1024;
-let bufferBytesLeft = 50 * mib;
-const uploads = { left: 42 * mib };
-export const postBodies = { left: 4 * mib };
-const accounts = new Map(), waiting = new Set();
+let bufferBytesLeft = 50 * mib, incomingLeft = 46 * mib;
+const uploads = { left: 42 * mib, share: 21 * mib };
+const posts = { left: 16 * mib, share: 2 * mib };
+const owners = new Map(), waiting = new Set();
 export class BufferFull extends Error {}
 
 function fits(size, owner, pool) {
-  return size <= bufferBytesLeft && (!pool || size <= pool.left) &&
-    (typeof owner !== 'string' || (accounts.get(owner) ?? 0) + size <= 21 * mib);
+  return size <= bufferBytesLeft && (!pool || (size <= incomingLeft && size <= pool.left &&
+    (typeof owner !== 'string' || (owners.get(owner) ?? 0) + size <= pool.share)));
 }
 
-export function reserve(size, owner) {
-  const pool = owner === postBodies ? postBodies : owner && uploads;
+function reserve(size, owner, pool = owner && uploads) {
   if (!Number.isSafeInteger(size) || size < 0 || !fits(size, owner, pool)) throw new BufferFull('unavailable');
   bufferBytesLeft -= size;
-  if (pool) pool.left -= size;
-  if (typeof owner === 'string') accounts.set(owner, (accounts.get(owner) ?? 0) + size);
+  if (pool) { pool.left -= size; incomingLeft -= size; }
+  if (typeof owner === 'string') owners.set(owner, (owners.get(owner) ?? 0) + size);
   return () => {
     bufferBytesLeft += size;
-    if (pool) pool.left += size;
+    if (pool) { pool.left += size; incomingLeft += size; }
     if (typeof owner === 'string') {
-      const left = accounts.get(owner) - size;
-      if (left) accounts.set(owner, left);
-      else accounts.delete(owner);
+      const left = owners.get(owner) - size;
+      if (left) owners.set(owner, left);
+      else owners.delete(owner);
     }
     for (const take of waiting) take();
   };
 }
+
+export function reserveBody(size, peer) {
+  return peer ? reserve(size, 'post:' + peer, posts) : reserve(size);
+}
+
+export const inputCredit = bytes => bytes * 1000 / 16_384;
 
 // Never wait with a partly filled part. Hand space to the oldest request that
 // fits, so a busy account cannot block somebody else's turn.
@@ -185,7 +190,7 @@ export async function upload(bucket, workspace, body, length, limit, stage, acco
       slack -= Date.now() - start;
       if (slack <= 0) throw new UploadError('interrupted');
       if (done) break;
-      slack = Math.min(30_000, slack + value.byteLength * 1000 / 16_384);
+      slack = Math.min(30_000, slack + inputCredit(value.byteLength));
       if (size + value.byteLength > limit) throw new UploadError('too_large');
       if (length !== null && size + value.byteLength > length) throw new UploadError('interrupted');
       if (size < head.length) head.set(value.subarray(0, head.length - size), size);

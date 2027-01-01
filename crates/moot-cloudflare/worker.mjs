@@ -4,11 +4,11 @@ import { Pushes } from './push.mjs';
 import { MemoryLease } from './memory.mjs';
 import {
   StageRefused, checkReads, discardFresh, downloadInline, downloadStream, present, purgePage, removeUploads, shareable,
-  BufferFull, postBodies, reserve, stageInline, upload, uploadSizes, withUploadBuffers,
+  BufferFull, inputCredit, reserveBody, stageInline, upload, uploadSizes, withUploadBuffers,
 } from './r2.mjs';
 import { empty as isEmpty, open } from './storage.mjs';
 import { Streams } from './streams.mjs';
-import { incoming_hash, looks, mcp_broken_body, mcp_origin, transport_unavailable } from './moot_cloudflare.js';
+import { body_peer, incoming_hash, looks, mcp_broken_body, mcp_origin, transport_unavailable } from './moot_cloudflare.js';
 import { RequestLog, ServerSettings, worker_settings, wrong_method, download_refusal, initSync, missing_download, nothing_here, openapi, page_policy, upload_refusal, web_asset } from './moot_cloudflare.js';
 import wasm from './moot_cloudflare_bg.wasm';
 initSync({ module: wasm });
@@ -63,24 +63,25 @@ function decode(buffer) {
   }
 }
 
-// One deadline for the whole body, including acquisition of the app shell.
 // Grow on input, not Content-Length. Keep raw bytes charged through the RPC.
-async function timedBody(source, work, page = false) {
+// Only the app shell has a fixed deadline (including acquisition).
+async function timedBody(source, work) {
+  const page = typeof source === 'function';
+  const peer = page ? undefined : body_peer(source.headers.get('cf-connecting-ip'));
+  const slack = page ? 30_000 : 4000;
+  let end = Date.now() + slack;
   const capacity = work ? limit + 1 : limit;
   const charges = [];
   let timer, reader, ended = false;
   const read = async () => {
-    const body = (await source())?.body;
+    const body = page ? (await source())?.body : source.body;
     if (!body) return work ? new Uint8Array() : '';
     if (ended) { body.cancel().catch(() => {}); return; }
     reader = body.getReader();
     let used = 0, bytes = new Uint8Array();
     const grow = needed => {
       const size = Math.min(capacity, Math.max(1024, 2 * bytes.length, needed));
-      // Even full-sized, unfinished requests must leave room for small calls.
-      const extra = size - bytes.length;
-      if (!page && size > 1024 && postBodies.left - extra < 512 * 1024) throw new BufferFull();
-      charges.push(reserve(extra, page ? undefined : postBodies));
+      charges.push(reserveBody(size - bytes.length, peer));
       const larger = new Uint8Array(size);
       larger.set(bytes);
       bytes = larger;
@@ -88,7 +89,10 @@ async function timedBody(source, work, page = false) {
     if (work) grow(1);
     for (;;) {
       const { done, value } = await reader.read();
+      const now = Date.now();
+      if (now >= end) throw Error('Body interrupted');
       if (done) return work ? bytes.subarray(0, used) : decode(bytes.subarray(0, used));
+      if (!page) end = Math.min(now + slack, end + inputCredit(value.byteLength));
       if (!work && value.byteLength > limit - used) return null;
       if (used + value.length > bytes.length) grow(used + value.length);
       const chunk = value.subarray(0, capacity - used);
@@ -99,7 +103,15 @@ async function timedBody(source, work, page = false) {
     }
   };
   try {
-    const deadline = new Promise((_, reject) => { timer = setTimeout(reject, 30_000); });
+    const deadline = new Promise((_, reject) => {
+      // One timer even for a stream of tiny chunks. Empty chunks earn no time.
+      const expire = () => {
+        const left = end - Date.now();
+        if (left <= 0) reject();
+        else timer = setTimeout(expire, left);
+      };
+      timer = setTimeout(expire, slack);
+    });
     let body;
     try { body = await Promise.race([read(), deadline]); }
     catch (error) { if (error instanceof BufferFull) throw error; }
@@ -126,7 +138,7 @@ const pageHeaders = { 'x-content-type-options': 'nosniff', 'referrer-policy': 's
 async function appPage(env, site, policy, status, head) {
   try {
     if (!env.ASSETS) return;
-    const html = await timedBody(() => builtAsset(env, site + '/index.html', true), null, true);
+    const html = await timedBody(() => builtAsset(env, site + '/index.html', true));
     if (!html?.trim() || html.includes('\0')) return;
     return new Response(head ? null : html, { status, headers: {
       'content-type': 'text/html; charset=utf-8', 'content-security-policy': policy,
@@ -179,7 +191,7 @@ async function route(request, env, log, match, number, cli) {
   if (!match || match[2] === 'openapi.json') return unpack(nothing_here());
   if (request.method !== 'POST') return unpack(wrong_method(match[2], !!match[1]));
   const began = Date.now();
-  const body = await timedBody(() => request);
+  const body = await timedBody(request);
   log.apart(Date.now() - began);
   const get = name => request.headers.get(name);
   const message = JSON.stringify({ site, max_upload: log.max_upload, workspace: match[1], op: match[2],
@@ -196,7 +208,7 @@ async function route(request, env, log, match, number, cli) {
 // A partial body must never become an actionable JSON prefix.
 function withBytes(request, log, work) {
   const began = Date.now();
-  return timedBody(() => request, bytes => {
+  return timedBody(request, bytes => {
     log.apart(Date.now() - began);
     return work(bytes);
   });

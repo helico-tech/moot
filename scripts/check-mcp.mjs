@@ -62,7 +62,7 @@ export async function admission(mf, exact, wire) {
     assert.equal(response.status, 200, `${path} ${mode}: ${text.slice(0, 256)}`);
     const check = JSON.parse(text);
     assert.equal(check.status, status, text);
-    assert.deepEqual(check.deadlines, status === 403 ? [] : [30_000]);
+    assert.deepEqual(check.deadlines, status === 403 ? [] : [4000]);
     assert.deepEqual([check.locked, check.cancelled, check.dispatches], [false, status === 400 && mode === 'stall', status === 401 ? 1 : 0]);
     assert.deepEqual([check.kind, check.cache, check.challenge], ['application/json', 'no-store', status === 401 ? 'Bearer' : null]);
     assert.match(check.number, /^[0-9a-hjkmnp-tv-z]{8}$/);
