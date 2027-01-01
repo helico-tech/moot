@@ -8,5 +8,7 @@ export async function documentLoads(page: Page) {
       sessionStorage.setItem(key, String(Number(sessionStorage.getItem(key)) + 1));
     }
   }, key);
-  return () => page.evaluate((key) => Number(sessionStorage.getItem(key)), key);
+  // A page on its way to the next document cannot be read: no number then, so a poll asks again and a single look fails.
+  return () => page.evaluate((key) => Number(sessionStorage.getItem(key)), key)
+    .catch((error: unknown) => { if (/context was destroyed/.test(String(error))) return "on its way"; throw error; });
 }
