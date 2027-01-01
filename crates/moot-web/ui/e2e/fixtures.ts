@@ -105,5 +105,8 @@ export const test = base.extend<Fixtures, object>({
   expectErrors: ({ watch }, use) => use((...patterns) => watch.allow(...patterns)),
 });
 
+/** The Worker checks boot and the account after a reset tells the page its session ended. */
+export const SIGNED_OUT_ON_RESET = / 401\b.*\/api\/v1\/(client\.boot|account\.show)\)$/;
+
 export { passkeys } from "./passkey";
 export { expect };

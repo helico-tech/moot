@@ -1,6 +1,6 @@
 import type { Page } from "@playwright/test";
 import { box, message, send, tabBack } from "./chat";
-import { expect, test } from "./fixtures";
+import { expect, SIGNED_OUT_ON_RESET, test } from "./fixtures";
 import { callerOf, MIA, Person, signIn } from "./person";
 
 /* Everything without a mouse: docs/design/ui.md, sections 5.12 and 7. */
@@ -142,7 +142,7 @@ test.describe("with the demo team", () => {
   test.use({ serve: { kind: "team" } });
   test.beforeEach(({ context, server }) => signIn(context, server));
 
-  test("the palette finds channels and actions, best match first, and says when there is nothing", async ({ page, context, server }) => {
+  test("the palette finds channels and actions, best match first, and says when there is nothing", async ({ page, context, server, expectErrors }) => {
     await page.goto("/");
     const keys = page.keyboard, field = page.getByRole("combobox", { name: "Jump to or search" }), ready = rows(page).and(page.locator("[data-highlighted]"));
     await expect(box(page)).toBeFocused();
@@ -230,6 +230,7 @@ test.describe("with the demo team", () => {
     await expect(page.getByRole("dialog", { name: "Keyboard shortcuts" })).toBeFocused(); // nothing in it to type in, and the ✕ would show its tooltip
     await page.goBack();
     await expect(heading(page, "Keyboard shortcuts")).toHaveCount(0);
+    expectErrors(SIGNED_OUT_ON_RESET);
     await does("Sign out");
     await expect(page).toHaveURL("/login");
     expect((await context.cookies()).length).toBe(0);

@@ -310,10 +310,12 @@ export function applyEvent(qc: QueryClient, event: Event) {
   if (event.type === "member.joined" && event.data.user_id === me) catchUp(qc, event.data.channel.id);
 }
 
-/** After a `reset` events can be missing. Boot first, the lists after it: a list read before boot's seq can miss a message for good. Gives the channels that you are out of since. */
+/** After a `reset` events can be missing. Boot first, the lists after it: a list read before boot's seq can miss a message for good. Gives the channels that you are out of since, or nothing if access ended. */
 export async function startOver(qc: QueryClient) {
   const mine = qc.getQueryData<Boot>(BOOT)?.channels.filter(({ me }) => me) ?? [];
   await qc.refetchQueries({ queryKey: BOOT });
+  const error = qc.getQueryState(BOOT)?.error;
+  if (error instanceof ApiError && (error.status === 401 || error.status === 404)) return;
   // One of the events that are missing can have been that somebody took you out.
   const gone = qc.getQueryData(BOOT) ? mine.filter(({ id }) => !placeIn(qc, id)) : []; // without one the app's frame is gone: nobody has said anything of the channels
   for (const { id, kind } of gone) if (kind !== "public") dropChannel(qc, id);

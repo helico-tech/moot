@@ -1,6 +1,6 @@
 import type { Page } from "@playwright/test";
 import { box, message, send } from "./chat";
-import { expect, passkeys, test } from "./fixtures";
+import { expect, passkeys, SIGNED_OUT_ON_RESET, test } from "./fixtures";
 
 // Who may do what, and who is in: docs/design/testing.md, section 4.3, E5.
 
@@ -92,6 +92,7 @@ test("E5-03 a deactivated user @webkit", async ({ server, page: stranger, expect
   await ask.getByRole("button", { name: "Cancel" }).click();
   await expect(page.getByRole("button", { name: "More about Ben Okafor" })).toBeFocused();
   await pick(page, "Ben Okafor", "Deactivate");
+  ben.expectErrors(/ 404\b.*\/api\/v1\/client\.boot\)$/);
   await ask.getByRole("button", { name: "Deactivate" }).click();
   await expect(rowOf(page, "Ben Okafor", "Deactivated")).toBeVisible();
   await expect(rowOf(page, "Ben Okafor")).toHaveCount(0);
@@ -248,6 +249,7 @@ test("E5-05 sessions @webkit", async ({ server }) => {
   await expect(rows.filter({ hasText: "Active now" })).toHaveCount(3);
 
   // The newest is the first one.
+  ben.expectErrors(SIGNED_OUT_ON_RESET);
   await rows.first().getByRole("button", { name: /^Sign out .* on .*, Active now$/ }).click();
   await expect(phone.getByRole("heading", { name: "Sign in to moot" })).toBeVisible();
   await expect(phone.getByText("You were signed out. Sign in to go on.")).toBeVisible();
@@ -265,6 +267,7 @@ test("a double click signs one device out, and not the next one too", async ({ s
   await expect(rows).toHaveCount(3);
   const asked: string[] = [];
   page.on("request", (request) => { if (/auth\.(revoke_session|logout)$/.test(request.url())) asked.push(request.url()); });
+  ben.expectErrors(SIGNED_OUT_ON_RESET);
   // The next row stands where the first one was, for the second press.
   const { x, y, width, height } = (await rows.first().getByRole("button").boundingBox())!, at = [x + width / 2, y + height / 2] as const;
   await page.mouse.click(...at);

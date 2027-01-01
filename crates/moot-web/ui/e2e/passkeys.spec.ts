@@ -1,7 +1,7 @@
 import type { Locator, Page } from "@playwright/test";
 import type { Op, Output } from "../src/api/client";
 import { box, message, send } from "./chat";
-import { expect, passkeys, test } from "./fixtures";
+import { expect, passkeys, SIGNED_OUT_ON_RESET, test } from "./fixtures";
 import { under } from "./passkey";
 import { atHome, signIn } from "./person";
 
@@ -135,6 +135,7 @@ test("E7-07 a second device", async ({ browser, server, expectErrors, page: phon
   await more(phone, "The old laptop", "Remove");
   const asks = phone.getByRole("alertdialog", { name: "Remove “The old laptop”?" });
   await expect(asks).toContainText("you are signed out everywhere but here");
+  ben.expectErrors(SIGNED_OUT_ON_RESET);
   await asks.getByRole("button", { name: "Remove" }).click();
   await expect(rows(phone, "Passkeys")).toHaveText([/^Chrome on \w+This device/]);
   await expect(heading(page, "Sign in to moot")).toBeVisible();

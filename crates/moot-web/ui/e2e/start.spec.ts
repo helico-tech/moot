@@ -1,6 +1,6 @@
 import type { Page } from "@playwright/test";
 import { box, tabBack } from "./chat";
-import { expect, passkeys, test } from "./fixtures";
+import { expect, passkeys, SIGNED_OUT_ON_RESET, test } from "./fixtures";
 import { picture } from "./given";
 import { enterSetupKey, openSetup, pasteKey, privateAt } from "./operator-key";
 import { stranger } from "./passkey";
@@ -185,7 +185,7 @@ test("the address of a file when signed out leads to the sign-in page, and from 
   await expect(general(page)).toBeVisible();
 });
 
-test("E0-06 keyboard only", async ({ page, server }) => {
+test("E0-06 keyboard only", async ({ page, server, expectErrors }) => {
   const press = (...keys: string[]) => keys.reduce((before, key) => before.then(() => page.keyboard.press(key)), Promise.resolve());
   const type = (text: string) => page.keyboard.type(text);
   await passkeys(page);
@@ -213,6 +213,7 @@ test("E0-06 keyboard only", async ({ page, server }) => {
   await tabBack(page, page.getByRole("button", { name: "Mia Larsen" }));
   await press("Enter");
   await expect(page.getByRole("menuitem", { name: "Set a status" })).toBeFocused();
+  expectErrors(SIGNED_OUT_ON_RESET);
   await press("ArrowDown", "ArrowDown", "Enter");
   await expect(heading(page, "Sign in to moot")).toBeVisible();
 
@@ -225,7 +226,7 @@ test("E0-06 keyboard only", async ({ page, server }) => {
 for (const [width, height] of [[390, 844], [320, 568]] as const) test.describe(`on a phone of ${width}×${height}`, () => {
   test.use({ ...SIZES.phone, viewport: { width, height } });
 
-  test("E0-07 setup and sign in", async ({ page, server }) => {
+  test("E0-07 setup and sign in", async ({ page, server, expectErrors }) => {
     const fits = async (button: ReturnType<typeof start>) => {
       expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
       await expect(button).toBeInViewport({ ratio: 1 });
@@ -240,6 +241,7 @@ for (const [width, height] of [[390, 844], [320, 568]] as const) test.describe(`
     await start(page).tap();
     await page.getByRole("button", { name: "Back to your conversations" }).tap();
     await page.getByRole("button", { name: "Mia Larsen" }).tap(); // the face in the corner
+    expectErrors(SIGNED_OUT_ON_RESET);
     await page.getByRole("menuitem", { name: "Sign out" }).tap();
     await expect(heading(page, "Sign in to moot")).toBeVisible();
     await fits(enter(page));
@@ -371,6 +373,7 @@ test("a sign-out that does not get through says so, and nothing is lost", async 
   expect(await kept(page)).toEqual(["moot.1.last", "moot.user", "moot.workspace"]);
   await page.unroute("**/api/v1/auth.logout");
   await page.goto("/nothing/here"); // also from a page that needs no sign-in
+  mia.expectErrors(SIGNED_OUT_ON_RESET);
   await signOut(page);
   await expect(page).toHaveURL("/login");
 });
