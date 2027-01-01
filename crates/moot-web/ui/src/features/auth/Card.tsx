@@ -7,13 +7,15 @@ import type { Busy } from "./press";
 
 type Props = {
   title: string;
+  /** Leave more room for a long form. */
+  compact?: boolean;
   /** One line below it. */
   text?: ReactNode;
   children?: ReactNode;
 };
 
-const Frame = ({ name, children }: { name: string; children: ReactNode }) => (
-  <main aria-label={name} tabIndex={-1} className="h-(--screen) overflow-y-auto bg-background px-6 pt-[20vh] pb-[max(24px,var(--safe-bottom))] outline-none tall-phone:scroll-pb-18 max-sm:pt-[max(24px,env(safe-area-inset-top))]">
+const Frame = ({ name, children, compact }: { name: string; children: ReactNode; compact?: boolean }) => (
+  <main aria-label={name} tabIndex={-1} className={cn("h-(--screen) overflow-y-auto bg-background px-6 pb-[max(24px,var(--safe-bottom))] outline-none tall-phone:scroll-pb-18 max-sm:pt-[max(24px,env(safe-area-inset-top))]", compact ? "pt-[min(20vh,128px)]" : "pt-[20vh]")}>
     <div className="mx-auto max-w-100">
       <img src={logo} alt="" className="size-10" />
       {children}
@@ -22,10 +24,10 @@ const Frame = ({ name, children }: { name: string; children: ReactNode }) => (
 );
 
 /** Every page for people who are not signed in: the mark, a title, a line, and what there is to do. */
-export function Card({ title, text, children }: Props) {
+export function Card({ title, text, children, compact }: Props) {
   useEffect(() => { document.title = title; }, [title]);
   return (
-    <Frame name={title}>
+    <Frame name={title} compact={compact}>
       <h1 className="mt-4 text-hero text-balance wrap-anywhere">{title}</h1>
       {text && <p className="mt-1 text-sm text-pretty wrap-anywhere text-muted-foreground">{text}</p>}
       {children && <div className="mt-6">{children}</div>}

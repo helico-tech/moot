@@ -42,16 +42,16 @@ export function Link() {
     });
   };
   return (
-    <Card title="Sign in on this device" text={
+    <Card title={!token && cloudflare ? "Sign in with a rescue key" : "Sign in on this device"} text={
       token ? "This link works once, and only for a short time."
-        : cloudflare ? "Make a rescue key to sign in."
+        : cloudflare ? "For a server admin who lost their passkey. Anyone else: ask a server admin for a sign-in link."
         : <>Run this server? Run{"\u00a0"}<Command>{"sign-in-link <handle>"}</Command> on the server and open the link it prints.</>
     }>
       {!token && cloudflare && (
         <KeySteps>
-          <li>Choose Make rescue key with a server admin’s handle.</li>
-          <li>Deploy with the file’s Worker secret as <Code>MOOT_RESCUE_KEY</Code>.</li>
-          <li>Use the key once, within 10 minutes of making it.</li>
+          <li>Type your handle and press Make rescue key. You have 10 minutes from now.</li>
+          <li>In Cloudflare, open this Worker, then Settings, then Variables and Secrets. Add a secret named <Code>MOOT_RESCUE_KEY</Code>. Paste the long text from Copy Worker secret and press Deploy.</li>
+          <li>Press Copy key for moot and paste the rescue key below. It works once.</li>
         </KeySteps>
       )}
       <Form onSubmit={signIn} className="flex flex-col gap-4">
@@ -61,10 +61,10 @@ export function Link() {
       </Form>
       {!token && (
         <div className="mt-6 flex flex-col gap-3 text-sm text-pretty text-muted-foreground">
-          <p>Don’t run this server? Ask a server admin for a sign-in link.</p>
+          {cloudflare ? <p><TextLink href="/login">Go to sign in</TextLink></p> : <p>Don’t run this server? Ask a server admin for a sign-in link.</p>}
           {deployment && (
             <p className="text-xs">
-              <span className="mb-1 block">This is the Worker version moot saw.</span>
+              <span className="mb-1 block">Running version. It changes after you deploy.</span>
               <Code>{deployment}</Code>
             </p>
           )}

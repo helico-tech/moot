@@ -1756,7 +1756,7 @@ export async function login(config, resourcePersistencePath) {
       assert.equal((await server.access()).setup, 1);
       await deploy(owner(rescueKey), 'rescue', moved, '');
       await page.goto(site + '/link');
-      await page.getByText('This is the Worker version moot saw.', { exact: true }).waitFor();
+      await page.getByText('Running version. It changes after you deploy.', { exact: true }).waitFor();
       await page.locator('code').getByText('rescue', { exact: true }).waitFor();
       await paste('Rescue key', rescueKey);
       await press('Sign in on this device');

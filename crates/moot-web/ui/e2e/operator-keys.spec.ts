@@ -10,16 +10,23 @@ const button = (page: Page, name: string) => page.getByRole("button", { name, ex
 
 test("a setup key opens the usual form; a retry keeps the account fields but never the key", async ({ page, server, expectErrors }) => {
   const device = await passkeys(page);
+  if (!server.worker) await page.route("**/api/v1/server.info", async (route) => {
+    const response = await route.fetch();
+    await route.fulfill({ response, headers: { ...response.headers(), "Moot-Deployment": "setup" } });
+  });
   const key = page.getByLabel("Setup key"), next = button(page, "Continue"), make = button(page, "Make a passkey");
   await page.goto("/login");
   await page.getByRole("link", { name: "Set up moot" }).click();
   await button(page, "Use a setup key").click();
   await expect(key).toBeFocused();
   await expect(key).toHaveAttribute("type", "password");
+  const hint = "Paste the 43-character key you saved as MOOT_SETUP_KEY. Cloudflare doesn’t show it again. Lost it? Go back and make a new one.";
+  await expect(key).toHaveAccessibleDescription(hint);
   await pasteKey(key, WRONG + "extra");
   await next.click();
   await expect(key).toHaveValue("");
   await expect(key).toHaveAttribute("aria-invalid", "true");
+  await expect(key).toHaveAccessibleDescription(`Enter the setup key. ${hint}`);
   await button(page, "Back").click();
   await button(page, "Use a setup key").click();
   await expect(key).toHaveValue("");
@@ -44,7 +51,12 @@ test("a setup key opens the usual form; a retry keeps the account fields but nev
   await expect(workspace).toHaveValue("Test");
   await privateAt(page, "/setup", WRONG);
   const valid = await server.setupToken();
+  await page.getByRole("link", { name: "Make a new one" }).click();
+  await button(page, "Use a setup key").click();
+  await expect(key).toHaveValue("");
   await pasteKey(key, valid);
+  await next.click();
+  await expect(workspace).toHaveValue("Test");
   await privateAt(page, "/setup", valid);
   await device.refuse();
   await make.click();
@@ -87,15 +99,17 @@ test("a rescue key needs a press, can be corrected and leads to a new passkey", 
   await expect(source).toHaveAttribute("target", "_blank");
   await expect(page.locator("ol > li")).toHaveText([
     "On the key page, press Download raw file.",
-    "Open the file offline.",
-    "Choose Make rescue key with a server admin’s handle.",
-    "Deploy with the file’s Worker secret as MOOT_RESCUE_KEY.",
-    "Use the key once, within 10 minutes of making it.",
+    "Open the downloaded file in your browser.",
+    "Type your handle and press Make rescue key. You have 10 minutes from now.",
+    "In Cloudflare, open this Worker, then Settings, then Variables and Secrets. Add a secret named MOOT_RESCUE_KEY. Paste the long text from Copy Worker secret and press Deploy.",
+    "Press Copy key for moot and paste the rescue key below. It works once.",
   ]);
-  await expect(page.getByText("This is the Worker version moot saw.", { exact: true })).toBeVisible();
+  await expect(page.getByText("Running version. It changes after you deploy.", { exact: true })).toBeVisible();
   await expect(page.locator("code").getByText("version-one", { exact: true })).toBeVisible();
-  await expect(page.getByText("Don’t run this server? Ask a server admin for a sign-in link.")).toBeVisible();
-  const hint = "Paste only the 43 characters after the last colon in the Worker secret.";
+  await expect(page.getByRole("heading", { name: "Sign in with a rescue key" })).toBeVisible();
+  await expect(page.getByText("For a server admin who lost their passkey. Anyone else: ask a server admin for a sign-in link.")).toBeVisible();
+  await expect(page.getByRole("link", { name: "Go to sign in" })).toHaveAttribute("href", "/login");
+  const hint = "Use Copy key for moot, or paste only the 43 characters after the last colon in the Worker secret.";
   await expect(key).toHaveAttribute("type", "password");
   await pasteKey(key, WRONG);
   await privateAt(page, "/link", WRONG);
@@ -108,7 +122,7 @@ test("a rescue key needs a press, can be corrected and leads to a new passkey", 
   await use.click();
   await expect(key).toHaveValue("");
   await expect(key).toHaveAttribute("aria-invalid", "true");
-  await expect(key).toHaveAccessibleDescription(hint);
+  await expect(key).toHaveAccessibleDescription(`Enter the rescue key. ${hint}`);
   await expect(receipt).toBeVisible();
   await pasteKey(key, WRONG);
   expect(calls).toBe(0);

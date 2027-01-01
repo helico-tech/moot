@@ -494,7 +494,7 @@ test("E7-10 an address of numbers has no passkeys, also with HTTPS", async ({ pa
 test("a command that a page shows has the address of that page", async ({ page, server }) => {
   await page.goto("/login");
   if (server.worker) {
-    await expect(page.getByText("Use your Cloudflare setup key to create the first account.")).toBeVisible();
+    await expect(page.getByText("Set up moot to create the first account.")).toBeVisible();
     await expect(page.getByRole("main")).not.toContainText("setup-link");
   } else {
     await expect(page.getByText("Run moot setup-link on the server, and open the link it prints.")).toBeVisible();

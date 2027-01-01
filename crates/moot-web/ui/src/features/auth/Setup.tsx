@@ -6,6 +6,7 @@ import { INFO, useServer } from "@/app/server";
 import { Button } from "@/components/ui/button";
 import { Code } from "@/components/ui/code";
 import { Form } from "@/components/ui/field";
+import { TextLink } from "@/components/ui/text-link";
 import { keepInTab } from "@/lib/tab";
 import { AccountForm } from "./AccountForm";
 import { Card, Submit } from "./Card";
@@ -50,18 +51,20 @@ function FirstAccount({ token, cloudflare }: { token: string; cloudflare?: boole
 
   if (!token && step === "choose") return (
     <Card title={cloudflare === false ? "Open the setup link" : "Set up moot"} text={
-      cloudflare ? "Make your 43-character setup key."
+      cloudflare ? "Did you enter a setup key when you deployed? Use it here. If not, make one first."
         : cloudflare === false ? <>Run{"\u00a0"}<Command>setup-link</Command> on the server and open the link it prints. If you already have the key from that link, you can use it instead.</>
         : "Use the setup key from your deployment, or open the link from the server."
     }>
+      <Button variant={cloudflare ? "primary" : "secondary"} size="lg" className="w-full" onClick={() => setStep("enter")}>Use a setup key</Button>
       {cloudflare && (
-        <KeySteps>
-          <li>Choose Make setup key.</li>
-          <li>Deploy with the key as the Worker secret <Code>MOOT_SETUP_KEY</Code>.</li>
-          <li>Come back here and press Use a setup key.</li>
-        </KeySteps>
+        <div className="mt-4">
+          <KeySteps>
+            <li>Choose Make setup key.</li>
+            <li>In Cloudflare, open this Worker, then Settings, then Variables and Secrets. Add a secret named <Code>MOOT_SETUP_KEY</Code>, paste the key and press Deploy.</li>
+            <li>Come back here and press Use a setup key.</li>
+          </KeySteps>
+        </div>
       )}
-      <Button size="lg" className="w-full" onClick={() => setStep("enter")}>Use a setup key</Button>
     </Card>
   );
   if (!token && step === "enter") return (
@@ -78,11 +81,16 @@ function FirstAccount({ token, cloudflare }: { token: string; cloudflare?: boole
       : "Ask whoever runs the server for new setup instructions."
   } />;
   return (
-    <Card title="Set up moot" text="Name your first workspace and make your account. The address can’t be changed later.">
+    <Card title="Set up moot" compact={cloudflare && step === "retry"} text="Name your first workspace and make your account. The address can’t be changed later.">
       <AccountForm
         page="/setup"
         workspace
-        setupKey={token ? undefined : { field: step === "retry" && key.field, take }}
+        setupKey={token ? undefined : { field: step === "retry" && (cloudflare ? (
+          <div>
+            {key.field}
+            <p className="mt-2 text-sm"><TextLink href="/setup">Make a new one</TextLink></p>
+          </div>
+        ) : key.field), take }}
         start={({ workspace, address, ...you }, pasted) => call("setup.start", { token: pasted ?? token, workspace_name: workspace, workspace_address: address, ...you })}
         finish={(passkey) => call("setup.finish", passkey).then((made) => `/${made.workspace.address}`)}
         stopped={stopped}
