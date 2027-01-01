@@ -1,4 +1,4 @@
-import { notifyManager, type QueryClient, queryOptions, useQuery } from "@tanstack/react-query";
+import { defaultScheduler, notifyManager, type QueryClient, queryOptions, useQuery } from "@tanstack/react-query";
 import { base } from "@/lib/address";
 import { keep, kept } from "@/lib/kept";
 import { ApiError, call, numberOf, type Schema } from "./client";
@@ -72,11 +72,16 @@ export function send(qc: QueryClient, me: number, channel: number, text: string,
   const one = { nonce, channel, ...(thread !== undefined && { thread }), text, ...(files.length > 0 && { files }), at: Date.now() };
   store(nonce, one);
   const message = unsent(me, one, false);
-  // The page hears of both at once.
-  notifyManager.batch(() => {
-    change(qc, (all) => [...all, message]);
-    qc.setQueryData<number>(writtenKey(channel, thread), message.id);
-  });
+  // The page hears of both together, and now. By itself the cache tells it with a timer, which Chrome can hold until the key that was pressed is drawn: then the message comes a frame later.
+  notifyManager.setScheduler((tell) => tell());
+  try {
+    notifyManager.batch(() => {
+      change(qc, (all) => [...all, message]);
+      qc.setQueryData<number>(writtenKey(channel, thread), message.id);
+    });
+  } finally {
+    notifyManager.setScheduler(defaultScheduler);
+  }
   void work(qc);
 }
 

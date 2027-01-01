@@ -472,8 +472,8 @@ function Shown({ ref, channel, boot, top, covered = false, thread, onThread, onL
               onDelete={admin || message.user_id === me ? ask : undefined}
               editor={editing?.id === message.id && writes && <Editor key={message.id} message={message} channel={channel} boot={boot} keyed={editing.keyed} reopened={editing.reopened} onDone={stop} onEmpty={() => ask(message, false)} />}
             >
-              {"failed" in message && message.failed && <NotSent message={message} again={again} />}
-              {onThread && message.reply_count > 0 && (
+              {/* One child: two would be a new list each time, and every message would be drawn again with each new one. No message has both. */}
+              {"failed" in message && message.failed ? <NotSent message={message} again={again} /> : onThread && message.reply_count > 0 && (
                 <ThreadLine
                   root={message}
                   users={message.reply_user_ids.map((id) => users.get(id) ?? { id, name: "Somebody" })}
