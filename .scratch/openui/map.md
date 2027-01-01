@@ -36,10 +36,12 @@ An implementation-ready specification and phased plan for one message model, fro
 - [What text represents a structured message outside the conversation?](issues/15-text.md): Moot derives one text from the shared document for search, notifications, copying and the CLI. Live updates never call anyone. Programs ask for the document when they need it.
 - [What limits keep documents safe and chat responsive?](issues/16-limits.md): 64 KB a document and about one live write a second, the same on every server. Webhooks skip the updates in between, and tall messages fold.
 - [What exactly can an author put in a versioned message document?](issues/19-document-schema.md): The exact JSON, with checked examples. A changed question is a new one unless the author calls it cosmetic. Totals are the same for every reader.
+- [Which operations and events carry the message lifecycle?](issues/17-contract.md): Existing operations grow and ten are added. Plain edits keep working. Live runs stop delayed writes, and answers say whether they came by browser or token.
+- [What must survive a restart or missed updates?](issues/18-recovery.md): Keep only the newest document. Events of structured messages refer to it, and everything about one change commits together.
 
 ## Not yet specified
 
-- How to stage compatibility, tests, documentation and rollout once we know the contract and the cost of each capability. The handoff must identify phase boundaries, acceptance checks and any ADRs needed.
+Nothing. What is left is in the open ticket.
 
 ## Out of scope
 

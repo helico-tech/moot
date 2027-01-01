@@ -40,6 +40,9 @@ How one reader has a **Message document** open, including expanded sections, fil
 **Live message**:
 A **Message** whose author says when posting it that its content can change as work progresses. Updates can be interrupted, resumed or finished.
 
+**Live run**:
+One stretch during which a **Live message** accepts **Live updates**, from posting or resumption until interruption or finish. Resuming starts a new run.
+
 **Live update**:
 A change to a **Message document** that reflects ongoing work, such as a build finishing a step. It is not a **Correction** or another post.
 
