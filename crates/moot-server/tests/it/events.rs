@@ -366,6 +366,8 @@ async fn reset() {
         ada.call("message.send", json!({"channel": "general", "text": text})).await;
     }
     s.clock().advance(31 * DAY);
+    // Age alone does not lose a place. The restart runs the clean-up with the test clock.
+    assert_eq!(seqs(&missed(&ada, 1).await.0), [2, 3]);
     let s = s.restart().await;
 
     let mut events = ada.events_since(1).await;
