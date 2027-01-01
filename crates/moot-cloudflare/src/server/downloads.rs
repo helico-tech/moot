@@ -44,7 +44,7 @@ impl Server {
         let bytes = request.bytes.clone();
         let source: Source =
             serde_json::from_value(self.request(request, None, grant).await?).map_err(|_| unavailable())?;
-        let Some(checked) = checked else {
+        let Some(mut checked) = checked else {
             let delivery = bytes.map(|b| {
                 download::delivery(
                     &source.file,
@@ -57,7 +57,10 @@ impl Server {
             let error = delivery.as_ref().filter(|d| d.status == 416).map(|_| ErrorBody { error: download::no_part() });
             return json((source, delivery, error));
         };
-        // Admission and the mapping were just read again. Do not mix generations across a wait for R2.
+        // The sender can attach a loose upload while R2 reads it. We just checked access to its new channel.
+        if checked.file.message_id.is_none() {
+            checked.file.message_id = source.file.message_id;
+        }
         if source != checked {
             return Err(unavailable());
         }
