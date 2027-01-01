@@ -3,6 +3,7 @@ import { send, message } from "./chat";
 import { expect, test } from "./fixtures";
 import { MIA, Person } from "./person";
 import { missing, together, unknown } from "./places";
+import { reason } from "./worker-report";
 
 // What only the command line could do before 0.7.0, and each thing that no other test does from its place in the app: testing.md, section 4.1, "Everything is in the web app".
 
@@ -188,4 +189,13 @@ test("what the end of a full run says of a row, a field and a call that do not f
     "thing.read was called on /c/7, and moot has no such operation.",
     "thing.show was called on / with colour, which it does not have.",
   ]);
+});
+
+test("the report of the Worker says why a test failed, without a key, a link that lets in, or the log", () => {
+  const key = "not-a-real-token-".repeat(3), said = reason([
+    "\x1b[31mexpect\x1b[39m(received).toBe(expected)", "", "Expected: 0", "Received: 1", `cookie moot=${key}`, `https://moot.test/setup#${key}`, "https://moot.test/a?code=short&b=2",
+    "Call log:", "  - waiting for <input value=hers>",
+  ].join("\n"));
+  expect(said).toBe(["expect(received).toBe(expected)", "Expected: 0", "Received: 1", "cookie moot=…", "https://moot.test/setup#…", "https://moot.test/a?code=…&b=…"].map((line) => `    ${line}`).join("\n"));
+  expect(reason()).toBe("");
 });

@@ -1,8 +1,14 @@
 import type { FullConfig, Reporter, Suite, TestCase, TestError, TestResult } from "@playwright/test/reporter";
 
-// Assertions and action logs can contain a sign-in URL, a cookie, a form value or a DOM snapshot.
-// Report the case and failing source lines instead. Never include captured stdout or attachments.
+// What was expected and what came, and the failing source lines. A sign-in URL, a cookie or a key in it becomes "…".
+// Never the action log, captured stdout or attachments: those can contain a DOM snapshot or a whole form.
+const KEY = /(#|[?&][\w-]+=)[^\s"'<>&]+|[\w-]{20,}/g;
+export const reason = (message = "") =>
+  message.replace(/\x1b\[[0-9;]*m/g, "").split(/\n\s*Call log:/)[0]!.replace(KEY, (_, start = "") => `${start}…`)
+    .split("\n").filter((line) => line.trim()).slice(0, 12).map((line) => `    ${line.trimEnd().slice(0, 300)}`).join("\n");
+
 function failure(error: TestError) {
+  console.log(reason(error.message ?? error.value));
   const lines = [...(error.stack ?? "").matchAll(/\/e2e\/([\w./-]+\.ts:\d+:\d+)/g)].map((match) => match[1]);
   console.log(`  ${lines.join(" ← ") || "Playwright failure"}`);
 }
