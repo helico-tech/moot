@@ -13,6 +13,9 @@ The shared body of a **Message**, made of **Message components** in reading orde
 **Message component**:
 A part of a **Message document**, such as a Markdown passage, a progress indicator or a control. Some components contain others.
 
+**Document draft**:
+A **Message document** its author has not published, kept on their own device. It can be temporarily invalid. An unfinished answer to a **Message question** is not one.
+
 **Component catalogue**:
 The kinds of **Message component** moot understands and the rules for combining them in a **Message document**.
 
