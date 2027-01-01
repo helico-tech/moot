@@ -1693,7 +1693,7 @@ pub fn upload_refusal(active: usize) -> std::result::Result<JsValue, JsValue> {
 /// Whether a call can be answered from storage that takes no more writes.
 #[wasm_bindgen]
 pub fn looks(op: Option<String>) -> bool {
-    op.and_then(|op| row::find(&op)).is_some_and(|op| store::looks(&op))
+    op.and_then(|op| row::find(&op)).is_some_and(|op| op.only_looks())
 }
 
 fn needs_access_alarm(op: &str) -> bool {

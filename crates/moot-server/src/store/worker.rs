@@ -86,7 +86,7 @@ pub use webhooks::{
 };
 pub use webhooks::{webhook_queues, webhook_recovery, webhook_tries, webhook_warnings};
 pub use worker_expiry::{expire_membership, membership_expiry};
-pub use worker_limits::{AddressLimit, looks};
+pub use worker_limits::AddressLimit;
 pub use worker_row::Row;
 pub use workspaces::{
     Place, add_membership, add_workspace, all_workspaces, call_workspace, delete_workspace, deleted_workspaces,
@@ -180,6 +180,8 @@ struct Owner {
     // Reject nested transactions, including a write between two frames of the same commit.
     turn: RefCell<()>,
     changes: Cell<(u32, bool)>,
+    /// Calls that storage could not count.
+    unstored: worker_limits::Unstored,
     run: Function,
     exec: Function,
 }
@@ -188,7 +190,14 @@ impl Store {
     /// Both functions are bound to the same object's storage, never supplied by a request.
     pub fn open(kind: Kind, run: Function, exec: Function) -> Result<Self> {
         let store = Self {
-            owner: Rc::new(Owner { kind, turn: RefCell::new(()), changes: Cell::default(), run, exec }),
+            owner: Rc::new(Owner {
+                kind,
+                turn: RefCell::new(()),
+                changes: Cell::default(),
+                unstored: Default::default(),
+                run,
+                exec,
+            }),
             action: None,
         };
         let mut compatible = false;

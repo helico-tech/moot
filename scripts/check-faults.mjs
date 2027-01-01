@@ -42,7 +42,7 @@ async function harbour(mf) {
     await mf.unsafeEvictDurableObject('check', 'CheckServer', { name: 'server', webSockets: 'hibernate' });
   };
   const open = since => openSocket(mf, `${site}/${chat}events?since=${since}`, ana);
-  return { server, workspace, post, ok, refused, evict, open };
+  return { server, workspace, team, create, post, ok, refused, evict, open };
 }
 
 // Everything stored after a cursor, without a gap.
@@ -75,6 +75,7 @@ async function readable({ ok }, before) {
     params: { name: 'message_list', arguments: general } },
     { ...bearer('moot_not-a-real-token'), accept: 'application/json, text/event-stream' });
   assert.ok(!result.isError && result.content[0].text.includes('hello'));
+  await ok('api/v1/workspace.list'); // also what only an admin may look at
   for (const who of [ana, bearer('moot_server_not-a-real-token')]) {
     assert.equal((await ok('api/v1/account.show', {}, who)).account.handle, 'ana');
   }
@@ -174,8 +175,59 @@ async function refusedCalls(mf) {
   for (const { socket } of [live, late]) socket.close();
 }
 
+// Reading goes on, but not without a limit: a caller that is over it stays refused, and a new one gets one allowance.
+async function countedReads(mf) {
+  const { server, workspace, team, create, post, ok, evict } = await harbour(mf);
+  await create('bikes');
+  // What the bucket gives back meanwhile depends on how long the calls take.
+  const passed = async (path, body, times, every) => {
+    const began = Date.now(), found = [];
+    for (let i = 0; i < times; i++) found.push((await post(path, body)).status);
+    assert.ok(found.every(status => status === 200 || status === 429), String(found));
+    return [found.filter(status => status === 200).length, Math.ceil((Date.now() - began) / every) + 1];
+  };
+  const search = address => passed(`${address}/api/v1/message.search`, { query: 'hello' }, 80, 500); // 20 at once
+  const [first] = await search('harbour');
+  assert.ok(first >= 20 && first < 80);
+  for (const object of [workspace, team(2)]) await object.limit('quota');
+  const [over, refilled] = await search('harbour');
+  assert.ok(over <= refilled + 1, `${over} searches over the limit`);
+  const [fresh, more] = await search('bikes');
+  assert.ok(fresh >= 20 && fresh <= 20 + more, `${fresh} searches with one allowance`);
+  // The same for a session, which Server counts: 300 calls, then one each 50 ms.
+  await ok(chat + 'message.list', general);
+  assert.ok(await server.bucket('session', 1, 15_000));
+  await server.limit('quota');
+  for (const again of [false, true]) {
+    if (again) await evict(); // The stored debt is still there.
+    const [listed, back] = await passed(chat + 'message.list', general, 60, 50);
+    assert.ok(listed <= back + 1, `${listed} of 60 calls`);
+  }
+}
+
+// The quota can end between writing down a departure and taking that away again.
+async function departure(mf) {
+  const { server, workspace, ok, refused, evict } = await harbour(mf);
+  await server.unarmedPushes();
+  await server.limitAtDeparture();
+  await refused(chat + 'token.revoke', { sure: true }, bearer('moot_not-a-real-token'));
+  await workspace.limit('quota');
+  for (const again of [false, true]) {
+    if (again) await evict();
+    assert.ok(await server.marker());
+    for (const [path, body] of [[chat + 'client.boot'], [chat + 'message.list', general], ['api/v1/account.show'], ['api/v1/workspace.list']]) {
+      await ok(path, body);
+    }
+    await refused(chat + 'message.send', long('marker'));
+  }
+  for (const object of [server, workspace]) await object.limit(null);
+  await ok(chat + 'message.send', long('marker'));
+  assert.equal(await server.marker(), null);
+  assert.ok(await server.armed());
+}
+
 // The platform delivers a failed alarm again after 2 seconds, then 4, and gives up after six times.
-async function failedAlarms(mf) {
+async function failedAlarms(mf, op, body) {
   const { server, workspace, ok } = await harbour(mf);
   await ok(chat + 'message.send', { ...general, text: 'hello' });
   for (const object of [server, workspace]) await object.failAlarms();
@@ -187,7 +239,7 @@ async function failedAlarms(mf) {
     await object.giveUpAlarm();
   }
   // No alarm is left. The next call arms it again, and what was due is done.
-  await ok(chat + 'message.send', { ...general, text: 'back' });
+  await ok(chat + op, body);
   for (const object of [server, workspace]) assert.ok(await object.alarmTime(), 'nothing will wake this object');
   const due = Date.now() + 5000;
   while (await server.alarmTries() < 1 || await workspace.alarmTries() < 1) {
@@ -211,6 +263,11 @@ export async function faults(config, root) {
   console.log('PASS: no more writes today: nothing acknowledged, sessions and tokens still read from cold objects, one message and no gap afterwards');
   await run('calls', refusedCalls);
   console.log('PASS: refused calls are tried once, repair waits a minute, and the same cursor continues without a gap');
-  await run('alarms', failedAlarms);
-  console.log('PASS: failing alarms back off, and the next call arms an object that the platform gave up on');
+  await run('counted', countedReads);
+  console.log('PASS: with no more writes a caller over the limit stays refused, also after eviction, and another gets one allowance');
+  await run('departure', departure);
+  console.log('PASS: a departure marker that cannot be removed does not end reading, and the next change settles it');
+  await run('alarms', mf => failedAlarms(mf, 'message.send', { ...general, text: 'back' }));
+  await run('alarms-read', mf => failedAlarms(mf, 'message.list', general));
+  console.log('PASS: failing alarms back off, and the next call, also one that only reads, arms an object that the platform gave up on');
 }

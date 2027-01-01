@@ -1,18 +1,20 @@
 //! Admission commits separately: a later role, input or handler error still counts.
+use std::cell::RefCell;
+use std::collections::HashMap;
 use std::net::IpAddr;
 use std::time::Duration;
 
-use moot_api::{ApiError, Limit, Right, Time};
+use moot_api::{ApiError, Limit, Time};
 
 use super::{Error, Kind, OptionalExtension, Result, Store, Transaction, params};
 use crate::bucket::{self, Credential, Key};
 use crate::identity::{Asks, Caller, SignedIn};
 use crate::row::Row;
 
-/// Nothing of it has to be stored for its answer to be true. Every token may sign itself out, but that is a change.
-pub fn looks(op: &Row) -> bool {
-    op.right == Some(Right::Read) && op.id != "auth.logout"
-}
+/// `full_at` and `charged_at` of a bucket that storage did not take, for each kind and owner.
+pub(super) type Unstored = RefCell<HashMap<(&'static str, i64), (i64, i64)>>;
+/// Only a caller that was looked up has one. At most a few dozen kilobytes.
+const UNSTORED: usize = 1000;
 
 /// A bad key never drains another kind or a public operation's bucket.
 #[derive(Clone, Copy)]
@@ -49,13 +51,33 @@ impl Store {
         self.take(key, now)
     }
 
-    /// Admission of one operation. Storage that takes no more writes cannot count the call, but it can
-    /// still answer one that only looks. Its caller is known, and the host bounds the calls it lets in.
+    /// Admission of one operation. Storage that takes no more writes can still answer one that only
+    /// looks. The object then counts in memory, on top of the debt that is stored.
     pub fn charge_call(&self, asks: &Asks, op: &Row, now: Time) -> Result<()> {
-        match self.charge(asks, op.limit, now) {
-            Err(error) if error.is_storage() && looks(op) => Ok(()),
-            answer => answer,
+        match (self.charge(asks, op.limit, now), Key::of(asks, op.limit)) {
+            (Err(error), Some(key)) if error.is_storage() && op.only_looks() => self.take_unstored(key, now),
+            (answer, _) => answer,
         }
+    }
+
+    // shortcut: eviction forgets these calls, not the stored debt. Keep them elsewhere if somebody makes use of that.
+    fn take_unstored(&self, key: Key, now: Time) -> Result<()> {
+        let (_, kind, owner) = slot(key);
+        let stored = self.read(|tx| saved(tx, kind, owner))?;
+        let mut all = self.owner.unstored.borrow_mut();
+        // A charge in between may have been stored again. The larger debt counts.
+        let debts = [stored, all.get(&(kind, owner)).map(|&(full, charged)| (full, Some(charged)))];
+        let left = |&(full, charged): &(i64, Option<i64>)| full.saturating_sub(now.0.max(charged.unwrap_or(now.0)));
+        let (full_at, charged_at) = debts.into_iter().flatten().max_by_key(left).unwrap_or((now.0, None));
+        let (next, wait) = deadline(key.limit(), full_at, charged_at, now)?;
+        if all.len() >= UNSTORED && !all.contains_key(&(kind, owner)) {
+            all.retain(|_, (full, _)| *full > now.0);
+            if all.len() >= UNSTORED {
+                return admitted(Some(key.limit().every()));
+            }
+        }
+        all.insert((kind, owner), (next, now.0));
+        admitted(wait)
     }
 
     /// Server only, after looking up any supplied key. Only the trusted address group counts.
@@ -349,12 +371,13 @@ fn report(tx: &Transaction, account: i64, wall: Time) -> Result<Option<Duration>
     Ok(None)
 }
 
+fn saved(tx: &Transaction, kind: &str, owner: i64) -> Result<Option<(i64, Option<i64>)>> {
+    let sql = "SELECT full_at, charged_at FROM rate_buckets WHERE kind = ?1 AND owner = ?2";
+    Ok(tx.query_row(sql, (kind, owner), |r| Ok((r.get(0)?, r.get(1)?))).optional()?)
+}
+
 fn charge(tx: &Transaction, kind: &str, owner: i64, limit: Limit, now: Time) -> Result<Option<Duration>> {
-    let saved: Option<(i64, Option<i64>)> = tx
-        .query_row("SELECT full_at, charged_at FROM rate_buckets WHERE kind = ?1 AND owner = ?2", (kind, owner), |r| {
-            Ok((r.get(0)?, r.get(1)?))
-        })
-        .optional()?;
+    let saved = saved(tx, kind, owner)?;
     let (full_at, charged_at) = saved.unwrap_or((now.0, None));
     let (next, wait) = deadline(limit, full_at, charged_at, now)?;
     if let Some(wait) = wait {

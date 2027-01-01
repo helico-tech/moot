@@ -648,8 +648,9 @@ export class Server extends DurableObject {
     this.departure = ctx.storage.kv.get('departure');
     const expiry = this.pushes.expiry(this.pushNow());
     if (this.departure || expiry !== Infinity) ctx.blockConcurrencyWhile(async () => {
-      if (expiry !== Infinity) await this.pushes.arm(expiry);
-      if (this.departure) await this.recoverDeparture();
+      // A failed constructor would end every read. #plan arms the same expiry again after each request.
+      if (expiry !== Infinity) try { await this.pushes.arm(expiry); } catch { /* as above */ }
+      if (this.departure) await this.recoverDeparture().catch(this.#onlyMarker);
     });
   }
 
@@ -670,9 +671,14 @@ export class Server extends DurableObject {
 
   async recoverDeparture(send = this.sequence()) {
     const source = this.departure;
-    const phase = await this.db.probe_departure(source, send);
+    const phase = this.#settled === source ? 'keep' : await this.db.probe_departure(source, send);
     this.finishDeparture(source, phase);
   }
+
+  // The departure is settled, but storage does not let go of its marker. Nobody who reads can restore the word.
+  // The marker stays, so that whoever makes a change, or a new object, settles it first.
+  #settled;
+  #onlyMarker = error => { if (this.#settled !== this.departure) throw error; };
 
   finishDeparture(source, phase) {
     if (this.departure !== source) throw new Error('Unexpected departure');
@@ -680,8 +686,9 @@ export class Server extends DurableObject {
       const [key, target] = JSON.parse(source);
       this.streams.withdraw(key, target, phase === 'ended');
     }
+    this.#settled = source;
     this.ctx.storage.kv.delete('departure');
-    this.departure = undefined;
+    this.departure = this.#settled = undefined;
   }
 
   // The push coordinator asks once for a room, then for one recipient just before sending.
@@ -928,7 +935,11 @@ export class Server extends DurableObject {
       const snapshot = this.streams.presence.snapshot(this.streams.readers(), null, Date.now(), true);
       return JSON.stringify(snapshot.active(JSON.parse(room)));
     };
-    if (this.departure) await this.recoverDeparture(send);
+    if (this.departure) {
+      try { await this.recoverDeparture(send); }
+      catch (error) { this.#onlyMarker(error); unarmed ??= error; }
+    }
+    let reads = false;
     const withdraw = (source, phase) => {
       if (phase === 'inactive') {
         const [key, user] = JSON.parse(source);
@@ -937,6 +948,7 @@ export class Server extends DurableObject {
       if (phase === 'begin') {
         this.ctx.storage.kv.put('departure', source);
         this.departure = source;
+        this.#settled = undefined;
         return;
       }
       this.finishDeparture(source, phase);
@@ -952,12 +964,13 @@ export class Server extends DurableObject {
     try {
       if (prepare) {
         message = await prepare(send);
-        if (!message) return '';
+        if (!message) { reads = true; return ''; } // MCP itself answered.
       }
       const request = this.#check(message);
-      if (unarmed && !looks(request.op)) throw unarmed;
+      reads = looks(request.op);
+      if (unarmed && !reads) throw unarmed;
       if (this.#cold || this.db.needs_access_alarm(request.op)) {
-        try { await arm(true); } catch (error) { if (!looks(request.op)) throw error; }
+        try { await arm(true); } catch (error) { if (!reads) throw error; }
       }
       const reply = await dispatch(send, active, withdraw, arm, message, request.op);
       if (request.mcp_number && failedRepair) throw Error('Alarm unavailable');
@@ -969,7 +982,7 @@ export class Server extends DurableObject {
     } finally {
       try {
         await this.#plan(wake);
-        if (this.departure) await this.recoverDeparture(send);
+        if (this.departure && !(reads && this.#settled === this.departure)) await this.recoverDeparture(send);
         await this.streams.flush();
       } finally { this.memory.holdUntil(this.db.memory_until()); }
     }
@@ -1557,6 +1570,7 @@ export class Workspace extends DurableObject {
 
   async alarm() {
     const plan = await turn(this.ctx, async () => {
+      this.planned = false; // The platform gives up on an alarm that keeps failing. The next call must arm it again.
       const storage = this.ctx.storage;
       const prearm = () => wake(storage, this.now(), null, { consuming: true });
       if (!this.db) {
@@ -1653,7 +1667,10 @@ export class Workspace extends DurableObject {
         try {
           await wake(storage, this.now(), null, { deadline, admission: true });
           armed = true;
-        } catch (error) { if (!looks(command.Call?.op)) throw error; } // Nothing to clean up after a read.
+        } catch (error) {
+          if (!looks(command.Call?.op)) throw error;
+          this.planned = false; // The call can still be counted. Plan its cleanup after it, or with the next one.
+        }
         handoffTime(deadline);
       };
       const measure = command.CheckDatabase ? () => storage.sql.databaseSize : undefined;

@@ -82,6 +82,21 @@ export class CheckServer extends Server {
     } : this.refused;
   }
   refusedCalls() { return this.handoffs; }
+  // The last write of the day is the marker of a departure. Nothing takes it away any more.
+  limitAtDeparture() {
+    const finish = this.finishDeparture;
+    this.finishDeparture = (...args) => {
+      this.finishDeparture = finish;
+      this.limit('quota');
+      return finish.apply(this, args);
+    };
+  }
+  marker() { return this.ctx.storage.kv.get('departure') ?? null; }
+  // A push cleanup that still has to find its alarm when the object starts.
+  async unarmedPushes() {
+    this.ctx.storage.sql.exec('INSERT INTO push_cleanup (workspace, due) VALUES (1, ?)', Date.now() + 3_600_000);
+    await this.ctx.storage.delete('pushAt');
+  }
   staleDirectory(address) { this.ctx.storage.sql.exec('UPDATE workspaces SET dirty = 1 WHERE address = ?', address); }
   // No request comes between the storage calls, so the alarm finds the limit already there.
   async failAlarms() {
