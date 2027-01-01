@@ -1,7 +1,7 @@
 // A compressed day of one workload from docs/design/testing.md, "Cloudflare checks", with made-up people.
 // By default on a workerd of its own. A hosted address needs both limits. Writes a dated report.
 import { execFileSync } from 'node:child_process';
-import { randomBytes } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 import { once } from 'node:events';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
@@ -15,7 +15,7 @@ import { authenticator } from './check-authenticator.mjs';
 import { isolated } from './check-outbound.mjs';
 
 const root = resolve(import.meta.dirname, '..'), out = join(root, 'target/cloudflare-bench');
-const dist = join(root, 'crates/moot-web/ui/dist');
+const dist = join(root, 'crates/moot-web/ui/dist'), wasm = join(root, 'target/check-worker/default/moot_cloudflare_bg.wasm');
 
 // The table in testing.md.
 const workloads = {
@@ -33,6 +33,7 @@ const assumptions = ({ members, hours, workspaces }) => [
   `A member a day: ${habits.pages} page loads without a browser cache, ${habits.reconnects} reconnects, ${habits.visits} channels opened, ${habits.searches} searches.`,
   `Uploads: 3 of 4 are 200 KB, the others 1 MB. Each goes out with a message and is downloaded ${habits.downloads} times.`,
   `One administrator keeps the health page open for ${habits.adminMinutes} minutes a day: server.check and server.list_problems each minute.`,
+  'The messages go out in one burst and share alarms that a real day would not, so this estimate is low. With 20 personal messages 4 seconds apart the message step took 10% more object requests and 24% more rows written.',
   `Starting history: ${habits.history} messages. A longer history can read more rows. No webhooks, bots, MCP, push notices or login provider.`,
 ];
 const size = i => (i % 4 === 3 ? 1_000_000 : 200_000);
@@ -106,7 +107,11 @@ const planned = 2 + (w.workspaces - 1) + w.workspaces // the owner, the workspac
   + Object.values(steps).reduce((all, { take, requests }) => all + sum(take, requests), 0);
 console.log(`${name}: about ${planned} requests to the Worker.`);
 if (plan) process.exit();
-if (planned > maxRequests) console.log(`That is more than the limit: this run will stop at ${maxRequests}.`);
+if (!files.length) console.log('Without a built web app this leaves out the files of each page load.');
+if (planned > maxRequests) {
+  console.error(`That is more than --max-requests ${maxRequests}. Nothing was sent.`);
+  process.exit(2);
+}
 
 const stop = new AbortController();
 const { signal } = stop;
@@ -152,8 +157,9 @@ async function each(count, work, width = 4) {
 }
 
 // People and their sockets.
-const people = [], sockets = new Set(), team = [], waiting = new Map(), times = [];
-let missed = 0;
+const people = [], sockets = new Set(), ended = new WeakSet(), team = [], waiting = new Map(), times = [];
+let missed = 0, lost = 0, version;
+const hangUp = ws => { ended.add(ws); ws.close(); };
 async function open(who, workspace) {
   spend();
   const ws = new WebSocket(`${site.replace('https', 'wss')}/${team[workspace].address}/api/v1/events?since=${who.seq[workspace]}`,
@@ -169,13 +175,17 @@ async function open(who, workspace) {
     client.created++;
     waiting.get(event.data.message.text)?.(ws, now);
   };
-  ws.onclose = () => { sockets.delete(ws); reject(Error('A socket closed')); };
+  ws.onclose = () => {
+    sockets.delete(ws);
+    if (!ended.has(ws)) lost++;
+    reject(Error('A socket closed'));
+  };
   await Promise.race([promise, sleep(20_000, null, { signal }).then(() => { throw Error('A socket did not open'); })]);
   return ws;
 }
 async function front(who) {
   const ws = await open(who, who.home);
-  who.front?.close(); // after the wait: two reconnects of one person at once must not leave a socket behind
+  if (who.front) hangUp(who.front); // after the wait: two reconnects of one person at once must not leave a socket behind
   who.front = ws;
   await call(who, `${team[who.home].address}/presence.set`, { state: 'active' });
 }
@@ -276,6 +286,7 @@ async function setup(token) {
     const who = people[i], { address, channels } = team[who.home], own = [...channels];
     const boot = await call(who, `${address}/client.boot`);
     who.user = boot.me.user.id;
+    version = boot.version;
     if (i < w.workspaces) channels.unshift(boot.channels.find(c => c.kind === 'public' && !own.includes(c.id)).id);
     if (i) for (const channel of own.filter(id => id !== channels[0])) await call(who, `${address}/channel.join`, { channel });
   }, 1);
@@ -384,7 +395,7 @@ async function local(dir, token) {
   const modules = Object.fromEntries(['worker', 'push', 'memory', 'storage', 'r2', 'streams', 'presence'].map(file =>
     [`${file}.mjs`, esm(readFileSync(join(root, `crates/moot-cloudflare/${file}.mjs`), 'utf8'))]));
   modules['moot_cloudflare.js'] = esm(readFileSync(`${build}/moot_cloudflare.js`, 'utf8'));
-  modules['moot_cloudflare_bg.wasm'] = { type: 'wasm', contents: readFileSync(`${build}/moot_cloudflare_bg.wasm`) };
+  modules['moot_cloudflare_bg.wasm'] = { type: 'wasm', contents: readFileSync(wasm) };
   modules['probe.mjs'] = esm(probe);
   const storage = { type: 'durable-object', storage: 'sqlite' };
   const mf = new Miniflare({ host: '127.0.0.1', https: true, port, cf: false, enableDevRegistry: false, resourcePersistencePath: dir,
@@ -416,6 +427,7 @@ async function measure(label, work) {
   done[label].seconds = done[label].at / 1000;
   if (mf) done[label].objects = done[label].server + done[label].workspace + done[label].alarms;
   console.log(`${label}: ${done[label].worker} requests in ${done[label].seconds.toFixed(0)} s`);
+  if (lost) throw Error(`${lost} socket(s) closed that this run did not close`);
 }
 const cleanup = () => { if (dir) rmSync(dir, { recursive: true, force: true }); };
 process.once('exit', cleanup);
@@ -429,14 +441,14 @@ try {
   await measure('quiet', () => wait(60_000));
   times.length = missed = 0;
   for (const [label, { take, run }] of Object.entries(steps)) await measure(label, () => each(take, run));
-  for (const ws of sockets) ws.close();
+  for (const ws of sockets) hangUp(ws);
   if (mf) {
     await wait(30_000); // the ten seconds of grace for who left, and the last heartbeat
     await measure('nobody', () => wait(60_000));
   }
 } catch (error) { failure = signal.aborted ? signal.reason : error; stop.abort(failure); } finally {
   clearTimeout(timer);
-  for (const ws of sockets) ws.close();
+  for (const ws of sockets) hangUp(ws);
   await mf?.dispose();
   cleanup();
 }
@@ -448,28 +460,34 @@ const table = (heads, rows) => [row(heads), row(heads.map((_, i) => (i ? '---:' 
 const whole = !failure, active = w.hours * 3600;
 /** What a step cost without the heartbeats that went on beside it. */
 const net = (label, meter) => Math.max(0, done[label][meter] - (done.quiet[meter] ?? 0) / done.quiet.seconds * done[label].seconds);
-const rate = (label, meter, seconds) => (done[label] ? done[label][meter] / done[label].seconds * seconds : 0);
+const rate = (label, meter, seconds) => done[label][meter] / done[label].seconds * seconds;
 const parts = meter => ({ ...Object.fromEntries(Object.entries(steps).map(([label, { day, take }]) => [label, net(label, meter) * day / take])),
-  'heartbeats of open sockets': rate('quiet', meter, active), 'nobody there': rate('nobody', meter, 86_400 - active) });
+  'heartbeats of open sockets': rate('quiet', meter, active), ...(done.nobody && { 'nobody there': rate('nobody', meter, 86_400 - active) }) });
 const day = meter => Object.values(parts(meter)).reduce((a, b) => a + b);
 times.sort((a, b) => a - b);
 const quantile = q => times[Math.max(0, Math.ceil(q * times.length) - 1)];
 const columns = [['Worker', 'worker'], ['Server object', 'server'], ['Workspace objects', 'workspace'], ['Alarms', 'alarms'], ['Rows read', 'reads'],
   ['Rows written', 'writes'], ['R2 A', 'classA'], ['R2 B', 'classB'], ['Messages delivered', 'created'], ['All frames', 'frames']];
 const git = (...args) => execFileSync('git', ['-C', root, ...args], { encoding: 'utf8' }).trim();
-const hours = (1 + w.workspaces) * 0.128 * active * habits.days;
+const build = () => `moot ${version ?? 'of an unknown version'}${hosted ? ', as the deployment says' : `, Wasm SHA-256 ${createHash('sha256').update(readFileSync(wasm)).digest('hex').slice(0, 16)}`}`;
+const awake = seconds => {
+  const used = (1 + w.workspaces) * 0.128 * seconds * habits.days;
+  return `${number(used)} GB-s a month, $${(Math.ceil(Math.max(0, used - 400_000) / 1e6) * 12.5).toFixed(2)} beyond it`;
+};
 const report = [
   `# Cloudflare workload: ${name}, ${started.toISOString().slice(0, 10)}`,
-  `${hosted ? 'A hosted deployment' : 'Local workerd'}. ${started.toISOString()} to ${new Date().toISOString()}. Script at commit ${git('rev-parse', '--short', 'HEAD')}${git('status', '--porcelain') ? ', with changes' : ''}. ${n} members, ${w.messages} messages, ${w.channels} channels and ${w.uploads} uploads a day, ${w.hours} active hours, ${w.workspaces} workspace(s).`,
+  `${hosted ? 'A hosted deployment' : 'Local workerd'}. ${started.toISOString()} to ${new Date().toISOString()}. Script at commit ${git('rev-parse', '--short', 'HEAD')}${git('status', '--porcelain') ? ', with changes' : ''}. Tested build: ${build()}. ${n} members, ${w.messages} messages, ${w.channels} channels and ${w.uploads} uploads a day, ${w.hours} active hours, ${w.workspaces} workspace(s).`,
   failure && `**Stopped early: ${failure.message}.** Nothing below is a whole day.`,
   '## Measured',
   `${client.worker} requests sent, ${planned} expected. ${refused} answered 429 and were sent again. ${people.length} members, at most ${n + second} sockets, 4 actions at a time.`,
   times.length > 0 && `Delivery, from the start of message.send until another member’s visible tab has it: median ${number(quantile(0.5))} ms, p95 ${number(quantile(0.95))} ms, slowest ${number(times.at(-1))} ms, over ${times.length} deliveries${hosted ? ', with the network of this machine' : ' on this machine, without a network'}. ${missed} not there within 10 seconds.`,
-  'Each row is what the run did, heartbeats beside it included. Quiet: everybody connected, nobody does anything. Nobody: all sockets closed.',
+  `${lost} socket(s) closed that this run did not close.`,
+  'Each row is what the run did, heartbeats beside it included. Quiet: everybody connected, nobody does anything.' + (done.nobody ? ' Nobody: all sockets closed.' : ''),
   table(['Step', 'Done', 'Seconds', ...columns.map(c => c[0])], Object.entries(done).map(([label, seen]) =>
     [label, steps[label]?.take ?? '', number(seen.seconds), ...columns.map(([, meter]) => number(seen[meter]))])),
   whole && '## Calculated',
-  whole && 'A day is each step without its heartbeats, times how often a day has it, plus the quiet rate for the active hours and the rate with nobody there for the rest. That last rate is from just after everybody left, when some work is still ending, so it is a high estimate.',
+  whole && 'A day is each step without its heartbeats, times how often a day has it, plus the quiet rate for the active hours' + (done.nobody
+    ? ' and the rate with nobody there for the rest. That last rate is from just after everybody left, when some work is still ending, so it is a high estimate.' : '. The other hours were not measured.'),
   whole && table(['Step', 'Done', 'In a day', 'Times', ...meters.slice(0, mf ? 4 : 1).map(m => m[0])], Object.keys(parts('worker')).map(label => {
     const { take, day: often } = steps[label] ?? {};
     return [label, take ?? '', number(often ?? ''), take ? number(often / take) : '', ...meters.slice(0, mf ? 4 : 1).map(m => number(parts(m[1])[label]))];
@@ -479,7 +497,7 @@ const report = [
     return [label, number(day(meter)), number(month), number(included), `${number(100 * month / included)}%`, `$${((up ? Math.ceil(over) : over) * price).toFixed(2)}`];
   })),
   whole && `Messages delivered: ${number(day('created'))} a day. Files: ${(sum(4, size) / 4 * w.uploads * habits.days / 1e9).toFixed(2)} GB more each month, of 10 GB-month included.${mf ? ` Databases: ${(day('bytes') * habits.days / 1e9).toFixed(3)} GB more each month, of 5 GB-month included.` : ''}`,
-  whole && `Object duration is not measured. If all ${1 + w.workspaces} objects never slept in the active hours it would be ${number(hours)} GB-s a month, of 400,000 included: $${(Math.ceil(Math.max(0, hours - 400_000) / 1e6) * 12.5).toFixed(2)} beyond it. CPU is not measured either: ${number(30e6 / (day('worker') * habits.days))} ms for each Worker request would use the 30 million ms included.`,
+  whole && `Object duration is not measured. 400,000 GB-s a month are included. If all ${1 + w.workspaces} objects never slept in the active hours: ${awake(active)}. If they never slept at all, 24 hours a day: ${awake(86_400)}. CPU is not measured either: ${number(30e6 / (day('worker') * habits.days))} ms for each Worker request would use the 30 million ms included.`,
   'The subscription itself and other use of the account are not in these amounts. Prices: docs/references/worker-billing.md.',
   '## Assumptions', w && assumptions(w).map(line => `- ${line}`).join('\n'),
   '## Only a hosted run can tell',

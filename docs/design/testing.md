@@ -1227,7 +1227,8 @@ Free for the small team is a target, not a gate. Never trade features or securit
 
 [The script](../../scripts/cloudflare-bench.mjs) starts its own workerd and counts calls at its bindings and storage. Each report lists its assumptions and
 keeps what was measured apart from what was calculated. Billed CPU, object duration and hibernation come only from a hosted run. That needs a fresh,
-disposable deployment for each workload and `--hosted URL --setup-key-file PATH --max-requests N --max-minutes N`. The script stops at either limit.
+disposable deployment for each workload and `--hosted URL --setup-key-file PATH --max-requests N --max-minutes N`. The script refuses a
+plan above the limit on requests, and stops at either limit.
 `--plan` says how many requests a run sends, and sends none. Run `node scripts/cloudflare-bench.mjs` directly for a hosted run, without a build.
 
 ### Flaky tests
