@@ -82,7 +82,17 @@ test("a rescue key needs a press, can be corrected and leads to a new passkey", 
   page.on("request", (request) => { if (request.url().endsWith("/auth.use_link")) calls++; });
   const key = page.getByLabel("Rescue key"), use = button(page, "Sign in on this device");
   await page.goto("/link");
-  await expect(page.getByText("Deployment:", { exact: true })).toBeVisible();
+  const source = page.getByRole("link", { name: "key page", exact: true });
+  await expect(source).toHaveAttribute("href", "https://github.com/helico-tech/moot/blob/main/deploy/cloudflare/operator-key.html");
+  await expect(source).toHaveAttribute("target", "_blank");
+  await expect(page.locator("ol > li")).toHaveText([
+    "On the key page, press Download raw file.",
+    "Open the file offline.",
+    "Choose Make rescue key with a server admin’s handle.",
+    "Deploy with the file’s Worker secret as MOOT_RESCUE_KEY.",
+    "Use the key once, within 10 minutes of making it.",
+  ]);
+  await expect(page.getByText("This is the Worker version moot saw.", { exact: true })).toBeVisible();
   await expect(page.locator("code").getByText("version-one", { exact: true })).toBeVisible();
   await expect(page.getByText("Don’t run this server? Ask a server admin for a sign-in link.")).toBeVisible();
   const hint = "Paste only the 43 characters after the last colon in the Worker secret.";

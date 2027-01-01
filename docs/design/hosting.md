@@ -212,8 +212,7 @@ It expires ten minutes later even if nobody opens moot. Paste just the random pa
 not into the address bar. An admin or handle change retires the key. Setup takes just the random part at `/setup`.
 
 **Confirm deployment changes.** Bind Worker version metadata as `VERSION`. After deploying the rescue key, open
-`/link` in a fresh tab without a fragment. Check that the **Deployment** line under the rescue field shows the
-intended Worker version ID. It comes from `Moot-Deployment` on the `server.info` response.
+`/link` in a fresh tab without a fragment. Check that the ID under the rescue field matches the intended Worker version ID. It comes from `Moot-Deployment` on the `server.info` response.
 The Server object sends this receipt after it commits the settings, even if the key is invalid. The receipt is not
 proof that a key works. After use or cancellation, remove the secret, deploy and repeat the check against the **new**
 version ID. A missing or mismatched receipt is inconclusive. A dashboard edit followed by a rollback before moot saw

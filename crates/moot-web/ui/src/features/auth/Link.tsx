@@ -9,7 +9,7 @@ import { Code } from "@/components/ui/code";
 import { Form } from "@/components/ui/field";
 import { TextLink } from "@/components/ui/text-link";
 import { Card, Submit } from "./Card";
-import { KeyHelper, useOperatorKey } from "./OperatorKey";
+import { KeySteps, useOperatorKey } from "./OperatorKey";
 import { Command } from "./Passkeys";
 import { usePress } from "./press";
 import { forgetLink, useToken } from "./token";
@@ -44,9 +44,16 @@ export function Link() {
   return (
     <Card title="Sign in on this device" text={
       token ? "This link works once, and only for a short time."
-        : cloudflare ? <>Run this server? Download <KeyHelper />. Open it offline. Enter a server admin’s handle and choose Make rescue key. Save the Worker secret as <Code>MOOT_RESCUE_KEY</Code> in your Worker’s settings and deploy. Use the key once, within 10 minutes of making it.</>
+        : cloudflare ? "Make a rescue key to sign in."
         : <>Run this server? Run{"\u00a0"}<Command>{"sign-in-link <handle>"}</Command> on the server and open the link it prints.</>
     }>
+      {!token && cloudflare && (
+        <KeySteps>
+          <li>Choose Make rescue key with a server admin’s handle.</li>
+          <li>Deploy with the file’s Worker secret as <Code>MOOT_RESCUE_KEY</Code>.</li>
+          <li>Use the key once, within 10 minutes of making it.</li>
+        </KeySteps>
+      )}
       <Form onSubmit={signIn} className="flex flex-col gap-4">
         {notice}
         {!token && key.field}
@@ -57,8 +64,7 @@ export function Link() {
           <p>Don’t run this server? Ask a server admin for a sign-in link.</p>
           {deployment && (
             <p className="text-xs">
-              Check this ID against your Worker’s version in Cloudflare. A match means moot saw the deployment.
-              <span className="mt-1 block">Deployment:</span>
+              <span className="mb-1 block">This is the Worker version moot saw.</span>
               <Code>{deployment}</Code>
             </p>
           )}

@@ -439,7 +439,7 @@ export const screens: Screen[] = [
     path: "/link",
     as: "nobody",
     before: cloudflare,
-    reach: (page) => page.getByText(/^Deployment:/).waitFor(),
+    reach: (page) => page.getByText("This is the Worker version moot saw.").waitFor(),
   },
   { id: "link/rescue-error", path: "/link", as: "nobody", before: cloudflare, reach: (page) => press(page, "Sign in on this device") },
   { id: "link/ready", path: signInLink, as: "nobody" },

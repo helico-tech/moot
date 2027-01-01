@@ -9,7 +9,7 @@ import { Form } from "@/components/ui/field";
 import { keepInTab } from "@/lib/tab";
 import { AccountForm } from "./AccountForm";
 import { Card, Submit } from "./Card";
-import { KeyHelper, useOperatorKey } from "./OperatorKey";
+import { KeySteps, useOperatorKey } from "./OperatorKey";
 import { Command } from "./Passkeys";
 import { nameIn, useToken } from "./token";
 
@@ -50,10 +50,17 @@ function FirstAccount({ token, cloudflare }: { token: string; cloudflare?: boole
 
   if (!token && step === "choose") return (
     <Card title={cloudflare === false ? "Open the setup link" : "Set up moot"} text={
-      cloudflare ? <>Choose your own 43-character setup key. Download <KeyHelper />. Open the file offline and choose Make setup key. Save the result as a secret named <Code>MOOT_SETUP_KEY</Code> in your Worker’s Cloudflare settings and deploy. Come back here and press Use a setup key.</>
+      cloudflare ? "Make your 43-character setup key."
         : cloudflare === false ? <>Run{"\u00a0"}<Command>setup-link</Command> on the server and open the link it prints. If you already have the key from that link, you can use it instead.</>
         : "Use the setup key from your deployment, or open the link from the server."
     }>
+      {cloudflare && (
+        <KeySteps>
+          <li>Choose Make setup key.</li>
+          <li>Deploy with the key as the Worker secret <Code>MOOT_SETUP_KEY</Code>.</li>
+          <li>Come back here and press Use a setup key.</li>
+        </KeySteps>
+      )}
       <Button size="lg" className="w-full" onClick={() => setStep("enter")}>Use a setup key</Button>
     </Card>
   );

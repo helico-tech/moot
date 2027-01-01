@@ -1,10 +1,16 @@
-import { useRef, useState } from "react";
+import { type ReactNode, useRef, useState } from "react";
 import { Code } from "@/components/ui/code";
 import { Field } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { TextLink } from "@/components/ui/text-link";
 
-export const KeyHelper = () => <><Code>deploy/cloudflare/operator-key.html</Code> from <TextLink href="https://github.com/helico-tech/moot/releases">your moot release</TextLink></>;
+export const KeySteps = ({ children }: { children: ReactNode }) => (
+  <ol className="mb-4 list-decimal space-y-2 pl-6 text-sm text-pretty text-muted-foreground">
+    <li>On the <TextLink href="https://github.com/helico-tech/moot/blob/main/deploy/cloudflare/operator-key.html" newTab>key page</TextLink>, press Download raw file.</li>
+    <li>Open the file offline.</li>
+    {children}
+  </ol>
+);
 
 /** A pasted key is not a link. Read it once, without putting it in the tab’s saved fields or the address. */
 export function useOperatorKey(kind: "setup" | "rescue", cloudflare?: boolean, busy = false) {

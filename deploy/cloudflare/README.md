@@ -80,7 +80,7 @@ For recovery use [Make rescue key](#make-a-key-in-the-browser) or generate a dif
 as above. At generation, before editing the deployment, record the current UTC Unix time in **milliseconds**.
 Set the Worker secret `MOOT_RESCUE_KEY` to `handle:activation:random`, using the administrator's handle,
 that timestamp and the new 43 characters. Deploy.
-Open `/link` in a fresh tab with no fragment. Check **Deployment** against the new Worker version ID in Cloudflare.
+Open `/link` in a fresh tab with no fragment. Check the ID under the rescue field against the new Worker version ID in Cloudflare.
 This confirms the server saw the change, not that the key works. In the masked field, paste only the 43 characters
 that follow the last colon in the Worker secret. It works once and expires ten minutes after generation. Register a passkey.
 

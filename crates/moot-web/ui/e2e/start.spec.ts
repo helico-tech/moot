@@ -75,10 +75,14 @@ test("E0-02 setup needs the host’s key or link", async ({ page, server, expect
   await expect(heading(page, server.worker ? "Set up moot" : "Open the setup link")).toBeVisible();
   const main = page.getByRole("main");
   if (server.worker) {
-    await expect(main).toContainText("Choose your own 43-character setup key.");
-    await expect(main).toContainText("Open the file offline and choose Make setup key.");
-    await expect(main).toContainText("Save the result as a secret named MOOT_SETUP_KEY in your Worker’s Cloudflare settings and deploy.");
-    await expect(main).toContainText("Come back here and press Use a setup key.");
+    await expect(main).toContainText("Make your 43-character setup key.");
+    await expect(main.locator("ol > li")).toHaveText([
+      "On the key page, press Download raw file.",
+      "Open the file offline.",
+      "Choose Make setup key.",
+      "Deploy with the key as the Worker secret MOOT_SETUP_KEY.",
+      "Come back here and press Use a setup key.",
+    ]);
     await expect(main).not.toContainText("setup-link");
   } else {
     await expect(main).toContainText("Run moot setup-link on the server and open the link it prints. If you already have the key from that link, you can use it instead.");
