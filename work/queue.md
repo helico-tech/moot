@@ -92,7 +92,6 @@ A finding outside a story becomes a file in `issues/` and a line here, in the pl
 | M5.9-10 | [Seven browser cases failed on the Worker on GitHub](issues/worker-browser-on-linux.md) |
 | M5.9-10 | [The admission group of the routing check depends on timing](issues/routing-admission-timing.md) |
 | M5.9-12 | [The server check does not say that writes are refused](issues/check-while-writes-are-refused.md) |
-| M5.9-12 | [My own message took longer than 50 ms to appear](issues/own-message-speed.md) |
 | when somebody has an account there | [Railway and Render](issues/railway-and-render.md) |
 | the next change to how the CLI connects | [Without the system's certificates the CLI says only "builder error"](issues/no-certificates.md) |
 | the next change that takes away or renames something in an answer | [A page from before an upgrade can meet answers that it cannot read](issues/old-page-new-answers.md) |

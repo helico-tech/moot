@@ -13,8 +13,16 @@ const ROW = /^(\S.{49}) *([\d.]+) (ms|KB|MB) +([\d.]+) \3( +too much)?$/;
 const read = (text) => text.split("\n").map((line) => ROW.exec(line)).filter(Boolean)
   .map(([, what, measured, unit, budget]) => ({ what: what.trim(), measured: Number(measured), unit, budget: Number(budget) }));
 
+// On a Mac with a locked screen the browser draws late, even an empty page: that says nothing about moot.
+const locked = () => process.platform === "darwin" && /"?IOConsoleLocked"? = Yes/.test(spawnSync("ioreg", ["-n", "Root", "-d1"], { encoding: "utf8" }).stdout);
+
 let failed = false;
 for (const [name, [command, ...args]] of Object.entries(tables)) {
+  if (name === "browser" && locked()) {
+    console.log("browser: NOT measured, because the screen of this Mac is locked. Unlock it and run this again.");
+    failed = true;
+    break;
+  }
   const best = new Map();
   let over = [];
   for (let run = 1; run <= 5; run++) {

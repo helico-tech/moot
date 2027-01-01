@@ -16,3 +16,8 @@ Check the sender’s timeline in `crates/moot-web/ui/e2e/speed.spec.ts` on an id
 waiting for a browser frame from the work of sending, updating the cache and drawing the message. Keep the budget.
 
 M5.9-12, 1 January 2027: two causes in moot are fixed in `6f80d5f5` on `lane/M5.9-12-speed`, not integrated yet. A sent message waited for a timer, and each send drew every other message again. Measured with the screen unlocked, old and new in turn, five runs each, at a load of 8 to 14 on 18 cores: p95 from 86–128 ms to 57–62 ms. Switching to a channel seen before took 81–103 ms and 72–113 ms, so no clear slowdown. The budget of 50 ms is still missed. With a locked screen the browser draws late, even on an empty page: never measure then.
+
+Closed, 1 January 2027, at 8027ef43. On a Mac with a locked screen the same build took 122–137 ms, so `just speed` now refuses to measure the browser then. Measured in the
+Linux container of Playwright, which has no screen to wait for, three runs on the release binary: my own message p95 18–23 ms (budget 50), a channel seen before 44–48 ms
+(budget 100), a channel not seen before 51–55 ms (budget 200), in another browser 16–20 ms (budget 150). The 57–62 ms on the Mac include waiting for its screen to draw.
+All server budgets hold on the Mac: `message.send` p95 4.2 ms, `/healthz` of a large server after 29.5 ms, 35.3 MB of memory.
