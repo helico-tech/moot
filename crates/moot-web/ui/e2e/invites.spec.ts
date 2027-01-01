@@ -53,6 +53,7 @@ test.describe("a link that has ended", () => {
     await page.goto(used);
     await join(page, "Ben Okafor");
     await expect(general(page)).toBeVisible();
+    await page.goto("about:blank"); // a page that finds itself signed out goes somewhere by itself
     await page.context().clearCookies();
     const { url: revoked, invite } = await mia.api("invite.create", {});
     await mia.api("invite.revoke", { invite_id: invite.id });
