@@ -1500,6 +1500,29 @@ export class CheckServer extends Server {
   async trimEvents() { await this.env.WORKSPACES.getByName('1').trimEvents(); }
   async revokeToken() { await this.env.WORKSPACES.getByName('1').revokeToken(); }
   held = [];
+  // Drive the real Server transfer with a pull-controlled body, without HTTP read-ahead.
+  pacedReads() { return this.pulls; }
+  async paced(workspace, who, count, size, tick, pause) {
+    this.pulls = 0;
+    const message = JSON.stringify({ site: this.env.MOOT_URL, max_upload: 50_000_000, workspace,
+      op: 'file.upload', raw: { name: 'phone', length: who.cookie ? String(size) : null }, ...who });
+    const send = async i => {
+      let left = size;
+      const body = new ReadableStream({ pull: async controller => {
+        if (left === size && (!tick || pause)) await this.hold();
+        this.pulls++;
+        if (tick) this.now += tick;
+        const chunk = new Uint8Array(Math.min(left, tick === 29_000 ? 1 : tick ? 32 * tick : 65_536));
+        chunk[0] = i;
+        controller.enqueue(chunk);
+        left -= chunk.length;
+        if (!left) controller.close();
+      } }, { highWaterMark: 0 });
+      const reply = await this.request(message, body);
+      return JSON.parse(reply)[0];
+    };
+    return Promise.all(Array.from({ length: count }, (_, i) => send(i)));
+  }
   stallBodies(count) { this.holdBodies = count; }
   stallGets(count) { this.holdGets = count; }
   hold() {

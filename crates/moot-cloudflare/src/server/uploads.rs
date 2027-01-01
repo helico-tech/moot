@@ -123,10 +123,11 @@ pub(super) async fn start(
     };
     let length = headers.length.map(|n| n.parse().unwrap_or(u64::MAX));
     request.stream = Some(Box::new(Stream::Start { length }));
-    let (owner, quota): (Owner, Result<()>) = match server.request(request.clone(), None, grant.clone()).await {
-        Ok(value) => serde_json::from_value(value).map_err(|_| JsValue::UNDEFINED)?,
-        Err(error) => return response(Err(error)),
-    };
+    let (owner, account, quota): (Owner, moot_server::store::Uid, Result<()>) =
+        match server.request(request.clone(), None, grant.clone()).await {
+            Ok(value) => serde_json::from_value(value).map_err(|_| JsValue::UNDEFINED)?,
+            Err(error) => return response(Err(error)),
+        };
     request.checked_workspace = Some(owner.key.clone());
     let coming = upload::raw(
         granted,
@@ -136,7 +137,7 @@ pub(super) async fn start(
         headers.height.as_deref(),
     )
     .and_then(|coming| quota.map(|()| coming));
-    let plan = serde_json::to_string(&owner).map_err(|_| JsValue::UNDEFINED)?;
+    let plan = serde_json::to_string(&(&owner, account)).map_err(|_| JsValue::UNDEFINED)?;
     let incoming = Incoming { server, request, grant, claim, owner, coming, length, stored: None };
     Ok(Array::of3(&"stream".into(), &plan.into(), &incoming.into()).into())
 }
@@ -173,6 +174,17 @@ impl Incoming {
             }
             _ => unavailable(),
         }))
+    }
+
+    /// A progress check has the same authority as inspection, without another attempt or quota check.
+    pub async fn check(&mut self, binding: js_sys::Function) -> Reply {
+        self.server.binding = binding;
+        self.request.stream = Some(Box::new(Stream::Check { membership: self.owner.membership }));
+        match self.server.request(self.request.clone(), None, self.grant.clone()).await {
+            Ok(Value::Bool(true)) => Ok(JsValue::UNDEFINED),
+            Ok(_) => response(Err(unavailable())),
+            Err(error) => response(Err(error)),
+        }
     }
 
     /// Only after the last byte do we know which existing object may be shared.

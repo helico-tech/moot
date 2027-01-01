@@ -1665,6 +1665,73 @@ async function streamedFiles(mf, server, team, call, writer, png, keys, counts) 
   console.log('PASS: raw upload rechecks login, epoch and generation; failed inspection retries, uncertain publication consumes the key');
 }
 
+export async function sharedBuffers(mf) {
+  const { call, create, team, server } = await fixture(mf);
+  await server.seed();
+  await create('harbour');
+  await create('bikes');
+  await team(1).seed();
+  await team(1).seedWriter();
+  await team(2).seed();
+  await call('invite.join', link, member);
+  await call('invite.join', { url: link.url.replace('harbour', 'bikes') }, session('cal'));
+  const login = await call('account.sign_in_link', {});
+  const busy = await mf.dispatchFetch(site + '/', { method: 'POST', headers: { 'silent-posts': 'yes' },
+    body: new URL(login.url).hash.slice(1) });
+  assert.deepEqual(await busy.json(), [[200, 200, 200], true, 503]);
+
+  const mb = 1024 * 1024, size = 6 * mb;
+  const writer = { authorization: 'Bearer moot_not-a-real-writer' };
+  const cal = session('cal');
+  const { file } = await call('bikes/file.upload', { name: 'note', content: 'aGk=' }, cal);
+  const read = async () => assert.equal((await call('bikes/file.download', { file_id: file.id, inline: true }, cal)).content, 'hi');
+  const pending = server.paced('harbour', writer, 5, size);
+  const other = server.paced('bikes', admin, 5, size);
+  await until(async () => await server.isHeld() >= 4, 'four active uploads');
+  await server.stallGets(1);
+  const reading = read();
+  await until(async () => await server.isHeld() >= 5, 'download started');
+  const sent = await post(mf, site + '/bikes/api/v1/files?name=plan', Buffer.alloc(size, 17), cal);
+  assert.equal(sent.size, size);
+  assert.equal(await server.isHeld(), 5, 'one account shares four parts across both workspaces and credentials');
+  const more = server.paced('harbour', member, 5, size);
+  await until(async () => await server.isHeld() === 9, 'two accounts fill the upload share');
+  assert.ok(await server.fits(8 * mb));
+  assert.equal(await server.fits(10 * mb), false);
+  await read();
+  await server.release();
+  await reading;
+  // Release the next wave only once it owns a part.
+  await until(async () => await server.isHeld() === 5, 'queued uploads now reading');
+  await server.release();
+  await until(async () => await server.isHeld() === 2, 'last wave');
+  await server.release();
+  for (const statuses of await Promise.all([pending, other, more])) assert.deepEqual(statuses, Array(5).fill(200));
+  assert.ok(await server.fits(50 * mb));
+  console.log('PASS: silent POSTs leave the page, info and sign-in free; accounts share upload parts across workspaces without starving downloads');
+
+  const phone = async (who, tick, pause = false) => {
+    await server.at(Date.now());
+    try { return await server.paced('harbour', who, 1, 50_000_000, tick, pause); }
+    finally { await server.at(null); }
+  };
+  assert.deepEqual(await phone(writer, 29_000), [400]);
+  assert.equal(await server.pacedReads(), 2);
+  assert.deepEqual(await phone(writer, 10_000), [200]);
+  assert.equal(await server.pacedReads(), 157);
+  await server.temporarySession();
+  for (const [who, revoke, status] of [
+    [session('temporary'), () => server.renewTemporary(), 401],
+    [writer, () => team(1).revokeWriter(), 401],
+    [member, () => team(1).deactivate(), 404],
+  ]) {
+    assert.deepEqual(await held(server, null, () => phone(who, 10_000, true), revoke), [status]);
+    assert.equal(await server.pacedReads(), 3);
+    assert.ok(await server.fits(50 * mb));
+  }
+  console.log('PASS: a trickle stops, a 256 kbit/s phone finishes, revoked sessions, tokens and memberships release the part within three reads');
+}
+
 async function uploadCapacity(mf, server, call, writer, large) {
   const budget = 50 * 1024 * 1024;
   const small = { name: 'small', content: 'aGk=' };
@@ -1705,14 +1772,17 @@ async function uploadCapacity(mf, server, call, writer, large) {
     assert.equal(await server.fits(budget), true);
   }
   const url = (await send({ name: 'pressure' }, admin)).upload_url;
-  // With just 1 MiB free, neither an unknown-length part nor the encoded request and plan fit.
+  // With just 1 MiB free the encoded plan cannot fit. A stream waits without its part.
+  let pending;
   await held(server, null, () => server.holdBuffers(budget - 1024 * 1024), async () => {
     const { error } = await send(large, writer, 503);
     assert.equal(error.code, 'unavailable');
-    await post(mf, url, new Blob(['hi']).stream(), {}, 503);
+    pending = post(mf, url, new Blob(['hi']).stream());
+    await until(async () => !await server.fits(1024 * 1024), 'stream holds only its metadata');
+    assert.ok(await server.fits(1024 * 1000));
     await send(small, writer);
   });
-  await post(mf, url, new Blob(['hi']).stream());
+  await pending;
   await send(large, writer);
   assert.equal(await server.fits(budget), true);
   console.log('PASS: shared ten-upload limit, other users and workspaces, client cancellation, failure, encoded buffer pressure and retry');

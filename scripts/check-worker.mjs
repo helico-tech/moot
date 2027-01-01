@@ -6,7 +6,7 @@ import { httpProblems } from './check-http-problems.mjs';
 import { serverCheck } from './check-server-check.mjs';
 import { checkTimings } from './check-timings.mjs';
 import { temporary } from './check-temporary-log.mjs';
-import { bodyAdmission, admission, fixtureLifetime, workspaceExpiry } from './check-routing.mjs';
+import { sharedBuffers, bodyAdmission, admission, fixtureLifetime, workspaceExpiry } from './check-routing.mjs';
 import { accessExpiry } from './check-access-expiry.mjs';
 import { login } from './check-login.mjs';
 import { providerBindings, providerBrowser } from './check-provider-browser.mjs';
@@ -219,6 +219,35 @@ const worker = `
       }
       if (new URL(request.url).pathname !== '/') return worker.fetch(request, env, ctx);
       if (request.headers.has('file-memory')) return Response.json(await env.SERVER.getByName('server').fileMemory());
+      if (request.headers.has('silent-posts')) {
+        const site = env.MOOT_URL;
+        const bodies = [], ready = [];
+        // 200 silent peers, then 13 bodies large enough to fill the large-body share.
+        const pending = Array.from({ length: 213 }, (_, i) => {
+          const started = Promise.withResolvers();
+          const body = new ReadableStream({
+            start(controller) {
+              bodies.push(controller);
+              if (i >= 200) controller.enqueue(new Uint8Array(256 * 1024));
+            },
+            pull() { started.resolve(); return new Promise(() => {}); },
+          }, { highWaterMark: 0 });
+          const path = ['/api/v1/server.info', '/mcp', '/harbour/hooks/not-a-real-hook'][i < 200 ? i % 3 : 0];
+          const reply = worker.fetch(new Request(site + path, { method: 'POST', body }), env, ctx);
+          ready.push(Promise.race([started.promise, reply]));
+          return reply;
+        });
+        await Promise.all(ready);
+        const api = (op, input) => worker.fetch(new Request(site + '/api/v1/' + op, { method: 'POST',
+          headers: { origin: site, 'content-type': 'application/json' }, body: JSON.stringify(input) }), env, ctx);
+        const ASSETS = { fetch: () => new Response('<html></html>', { headers: { 'content-type': 'text/html' } }) };
+        const full = await api('server.info', 'a'.repeat(250 * 1024));
+        const results = await Promise.all([worker.fetch(new Request(site), { ...env, ASSETS }, ctx),
+          api('server.info', {}), api('auth.use_link', { token: await request.text() })]);
+        for (const body of bodies) body.error(Error('ended'));
+        await Promise.all(pending);
+        return Response.json([results.map(r => r.status), results[2].headers.has('set-cookie'), full.status]);
+      }
       if (request.headers.has('slow-raw')) {
         const headers = { cookie: '__Host-moot_session=not-a-real-session-ana', origin: env.MOOT_URL };
         const issued = await worker.fetch(new Request(env.MOOT_URL + '/harbour/api/v1/file.upload', {
@@ -279,7 +308,7 @@ const worker = `
         return withUploadBuffers(50 * 1024 * 1024, () => Response.json([results, cancelled.sort()]));
       }
       if (request.headers.has('mcp-buffers')) {
-        const budget = 50 * 1024 * 1024, capacity = bodyCapacity;
+        const budget = 50 * 1024 * 1024, capacity = 1024;
         let reads = 0, dispatches = 0, held = false;
         const server = { getByName: name => ({
           async mcp(...args) {
@@ -315,7 +344,7 @@ const worker = `
           { method: 'POST', body, headers }), env, ctx);
         const results = await withUploadBuffers(budget - callers.length * 256 * 1024, async () => {
           const pending = callers.map((headers, i) => call(new ReadableStream({
-            start(controller) { controller.enqueue(Uint8Array.of(123)); },
+            start(controller) { controller.enqueue(new Uint8Array(256 * 1024).fill(123)); },
             pull() { ready[i].resolve(); return new Promise(() => {}); },
             cancel() { cancelled++; },
           }, { highWaterMark: 0 }), headers));
@@ -741,6 +770,7 @@ async function first() {
   await reports((check, group = 'reports') => run((_, mf) => check(mf), join(dir, group)));
   await workspacePurge(check => controlled(check, join(dir, 'purge')));
   await uploadCleanup(check => controlled(check, join(dir, 'cleanup')));
+  await controlled((_, mf) => sharedBuffers(mf), join(dir, 'shared-buffers'));
   await uploadLimits(check => controlled(check, join(dir, 'upload-limits')));
   await fileDelete(check => controlled(check, join(dir, 'file-delete')));
   await messageDelete(check => controlled(check, join(dir, 'message-delete')));
