@@ -503,7 +503,7 @@ test("a part of the app that is gone after an upgrade brings the new app", async
 
 test("with the network gone the app stays, and goes on when it is back @webkit", async ({ server }) => {
   const mia = await server.setup(), page = await mia.open("/kit/lists"), context = page.context();
-  mia.expectErrors(/internet|connection|network|import|module script|could not connect|WebKit encountered an internal error/i);
+  mia.expectErrors(/internet|connection|network|TLS handshake|import|module script|could not connect|WebKit encountered an internal error/i);
   const broken = page.getByRole("heading", { name: "Something broke here" }), system = page.getByRole("radio", { name: "System" });
   const opened = await documentLoads(page);
   const settings = async () => {

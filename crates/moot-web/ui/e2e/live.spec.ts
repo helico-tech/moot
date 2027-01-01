@@ -727,7 +727,8 @@ test("without a connection one sees what one wrote among old messages, and the n
 
 // A connection that breaks (contract.md, section 5, "What a client must do", and ui.md, 5.14).
 
-const REFUSED = /ERR_CONNECTION_REFUSED|could not connect|connection|network/i;
+// A connection that was being made has words of its own: Safari's are the TLS handshake.
+const REFUSED = /ERR_CONNECTION_REFUSED|could not connect|connection|network|TLS handshake/i;
 const bar = (page: Page) => page.getByRole("main").locator("[data-slot=page-bar]");
 
 test("E1-13 reconnect after a restart @webkit", async ({ server }) => {

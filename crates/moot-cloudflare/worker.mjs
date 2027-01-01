@@ -524,6 +524,7 @@ export async function turn(ctx, work) {
 // One absolute deadline per handoff sequence. Only the raw Workspace RPC can outlive
 // the gate. Rust and the code applying the reply must finish before the next turn.
 const handoffBudget = 2000;
+const startupBudget = 5000;
 function handoffTime(deadline) {
   const left = deadline - Date.now();
   if (!Number.isSafeInteger(deadline) || left <= 0) throw new Error('Workspace unavailable');
@@ -567,16 +568,26 @@ async function health(env, number, full, head) {
   } });
 }
 
-async function handoffReply(deadline, call) {
+async function handoffReply(deadline, call, startup) {
   const left = handoffTime(deadline);
   if (left > handoffBudget) throw new Error('Workspace unavailable');
   let timer;
   try {
-    const timeout = new Promise((_, reject) => { timer = setTimeout(reject, left); });
+    const timeout = new Promise((_, reject) => {
+      timer = setTimeout(reject, startup?.left ?? left);
+      if (startup) startup.done = spent => {
+        if (timer === undefined || spent < 0 || spent >= startup.left) throw Error('Workspace unavailable');
+        clearTimeout(timer);
+        startup.spent = spent;
+        deadline += spent;
+        timer = setTimeout(reject, handoffTime(deadline));
+        return deadline;
+      };
+    });
     const reply = await Promise.race([call(), timeout]);
     handoffTime(deadline);
     return reply;
-  } finally { clearTimeout(timer); }
+  } finally { clearTimeout(timer); timer = undefined; }
 }
 
 // Only Server's verified workspace and user select a slot. Keep it through publication
@@ -767,17 +778,48 @@ export class Server extends DurableObject {
     });
   }
 
-  handoff = (id, message, deadline, order) => this.env.WORKSPACES.getByName(id).receive(message, deadline, order);
+  // A new database and a waking object can spend seconds opening storage. Charge
+  // only preparation to startup, never the command, its reply or a later handoff.
+  handoff = async (id, message, deadline, order, startup) => {
+    const stub = this.env.WORKSPACES.getByName(id);
+    if (startup) {
+      const began = Date.now();
+      handoffTime(deadline);
+      const until = began + startup.left;
+      await stub.start(startup.key, until, startup.creating ? order : undefined);
+      deadline = startup.done(Date.now() - began);
+    }
+    return stub.receive(message, deadline, order);
+  };
 
-  sequence = (deadline = Date.now() + handoffBudget) => (id, message) => this.send(id, message, deadline);
+  // A fixed repair deadline never gets an extension. In a request all starts
+  // share one allowance, even when it asks several workspaces.
+  sequence = deadline => {
+    const budget = deadline ?? { left: startupBudget };
+    return (id, message) => this.send(id, message, budget);
+  };
 
-  send = async (id, message, deadline) => {
-    const command = JSON.parse(message)[1];
+  #recent = new Map();
+
+  send = async (id, message, budget) => {
+    const [key, command] = JSON.parse(message);
+    const now = Date.now();
+    const deadline = typeof budget === 'number' ? budget : budget.deadline ??= now + handoffBudget;
+    const creating = !!command.Initialize;
+    const idle = now - (this.#recent.get(id) ?? -Infinity);
+    const startup = budget.left && id !== '0' && (creating || idle < 0 || idle >= 10_000)
+      ? { key, creating, left: budget.left } : null;
     try {
       const result = await handoffReply(deadline, () => {
         const order = id !== '0' && ordered(command) ? nextOrder(this.ctx.storage.kv) : undefined;
-        return this.handoff(id, message, deadline, order);
-      });
+        return this.handoff(id, message, deadline, order, startup);
+      }, startup);
+      if (startup) {
+        budget.left -= startup.spent;
+        budget.deadline += startup.spent;
+      }
+      if (this.#recent.size >= 256) this.#recent.clear();
+      this.#recent.set(id, Date.now());
       if (result.recheck) this.streams.changed.add(id);
       if (result.count) this.streams.publish(result.key, result.count);
       if (result.signal) {
@@ -1637,6 +1679,22 @@ export class Workspace extends DurableObject {
       await schedule(this);
     });
     return attempts;
+  }
+
+  // No application command runs here. An empty database still needs the
+  // immediately preceding negative probe before we may create its schema.
+  start(key, deadline, order) {
+    return turn(this.ctx, async () => {
+      handoffTime(deadline);
+      if (!owns(this, key.id)) throw Error('Wrong object');
+      const storage = this.ctx.storage;
+      if (order !== undefined) {
+        if (this.#reservation?.order !== order - 1 || this.#reservation.key !== JSON.stringify(key) ||
+            order <= lastOrder(storage.kv)) throw Error('Missing probe');
+      } else if (this.db || isEmpty(storage)) return;
+      this.db ??= open(storage, 'workspace');
+      if (order !== undefined) await wake(storage, this.now(), null, { deadline });
+    });
   }
 
   receive(message, deadline, order) {

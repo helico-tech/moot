@@ -2780,19 +2780,50 @@ async function slowGuard(_, mf) {
   console.log('PASS: expiry while arming the Workspace alarm prevents the confirmed mutation');
 }
 
+async function startup(run) {
+  await run(async (_, mf) => {
+    const { server, create, team } = await fixture(mf);
+    await server.seed();
+    await team(1).faultAt('first guard');
+    await create('harbour');
+    assert.equal((await server.info('harbour')).ready, 1);
+    assert.equal(await team(1).order(), 3); // Probe, Initialize, Reconcile. No second command.
+  });
+  await run(async (_, mf) => {
+    const { call, team } = await fixture(mf);
+    await team(1).faultAt('slow reopen');
+    await call('harbour/channel.show', general);
+    await team(1).faultAt('stuck reopen');
+    await call('harbour/channel.show', general); // A warm call needs no start.
+  });
+  await run(async (_, mf) => {
+    const { call, team } = await fixture(mf);
+    await team(1).faultAt('stuck reopen');
+    const began = Date.now();
+    await call('harbour/channel.show', general, admin, 503);
+    const elapsed = Date.now() - began;
+    assert.ok(elapsed >= 4900 && elapsed < 7000, String(elapsed));
+    await team(1).faultAt(null);
+    await call('harbour/channel.show', general);
+  });
+  console.log('PASS: first alarm and reopen have their own bounded startup time; warm calls use the ordinary handoff');
+}
+
 async function upgradedAlarm(_, mf) {
   const { server, create } = await fixture(mf);
   await server.seed();
   const now = Date.now();
   await server.at(now);
   await server.faultAt('slow create');
-  await create('harbour', 503); // Probe took 1200 ms, then Initialize took 900 ms.
+  const lost = await create('harbour', 503); // Probe took 1200 ms, then Initialize took 900 ms.
+  assert.equal(lost.error.message, 'That didn’t work. Try again.');
   assert.equal(await server.lastLookup(), '1:Initialize');
   assert.equal((await server.info('harbour')).ready, 0);
   await server.faultAt(null);
   await server.at(null);
   assert.deepEqual(await server.legacyAlarm(), [true, true, true]);
   assert.equal((await server.info('harbour')).ready, 1);
+  assert.equal((await create('harbour', 409)).error.field, 'address');
   console.log('PASS: cumulative handoff deadline, unmarked repair survives earlier heartbeat and access expiry, heartbeat alone creates no repair');
 }
 
@@ -3083,6 +3114,7 @@ export async function routing(run) {
     await call('account.update', { handle: 'keeper' }, member, 409);
   }, 'accounts');
   await run(rawCalls, 'raw-calls');
+  await startup(check => run(check, 'startup'));
   await run(upgradedAlarm, 'upgraded-alarm');
   await run(async (_, mf) => {
     const { server } = await fixture(mf);
