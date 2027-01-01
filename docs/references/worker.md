@@ -385,8 +385,8 @@ cp scripts/check-hibernation.mjs target/check-worker/
 **The end of the connection is not the close.** Checked on 1 January 2027 with workerd 1.20261217.1. A client got the close frame of a hibernating
 socket after 6 to 28 ms and answered it. The TLS connection stayed open until the object had been idle for ten seconds, 10.5 s in all, or until
 JavaScript collected the closed socket. An object that stays busy can keep it longer. The `webSocketClose` handler, a second `close()` and the
-close reply flags changed nothing. A socket that was accepted with `accept()` ended within 5 ms, but it cannot hibernate. A browser fires `close`
-only when the connection ends or its own patience does, 2.1 s in Chromium. Playwright’s WebKit on Linux seems to wait for 5 s. That is why
+close reply flags changed nothing. A socket accepted with `accept()` cannot hibernate and ended within 5 ms only when the client answered the close frame.
+A browser fires `close` only when the connection ends or its own patience does, 2.1 s in Chromium. Playwright’s WebKit on Linux seems to wait for 5 s. That is why
 [`end`](../../crates/moot-cloudflare/streams.mjs) sends `reset` to a page whose session or place is over, and why the entry and not `Server` closes an upgrade that is refused. Whether the connection of a hosted
 Worker ends sooner was not measured.
 

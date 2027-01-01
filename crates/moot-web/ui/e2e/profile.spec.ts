@@ -1,6 +1,6 @@
 import type { Page } from "@playwright/test";
 import { box, message, send } from "./chat";
-import { expect, test } from "./fixtures";
+import { expect, SIGNED_OUT_ON_RESET, test } from "./fixtures";
 import { MIA, Person, PRIYA } from "./person";
 
 // Who you are in a workspace: ui.md, 5.13, "Profile", and section 8, "Leaving with changes".
@@ -199,6 +199,7 @@ test("leaving with changes asks, whatever way one leaves @webkit", async ({ serv
   await button(page, "Stay").click();
   await expect(ask(page)).toHaveCount(0);
   await expect(name).toHaveValue("Mia");
+  mia.expectErrors(SIGNED_OUT_ON_RESET);
   await ways["signing out"]!();
   await button(page, "Leave").click();
   await expect(page.getByRole("heading", { name: "Sign in to moot" })).toBeVisible();

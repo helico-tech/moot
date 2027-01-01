@@ -5,9 +5,7 @@ import { noteCalls } from "./called";
 export class Watch {
   #heard: string[] = [];
   // WebKit on Linux calls it an error that it does not know this part of the viewport line in index.html. It is for Chromium.
-  // On the Worker a page whose session or place is over hears `reset` before the close (docs/design/contract.md), and asks what it still may.
-  #allowed = [/^error: Viewport argument key "interactive-widget" not recognized and ignored\./,
-    ...(process.env.MOOT_E2E_WORKER ? [/^error: .* 40[14]\b.*\/api\/v1\/(client\.boot|account\.show)\)$/] : [])];
+  #allowed = [/^error: Viewport argument key "interactive-widget" not recognized and ignored\./];
 
   /** Every page of this context, the ones that open later too. A page that breaks our policy says so on the console. */
   listen(context: BrowserContext) {

@@ -1,6 +1,6 @@
 import type { Page } from "@playwright/test";
 import { message } from "./chat";
-import { expect, test, type TestServer } from "./fixtures";
+import { expect, SIGNED_OUT_ON_RESET, test, type TestServer } from "./fixtures";
 import { Person, signIn } from "./person";
 import { deliver, ENDPOINT, fakePushService, pressNotification, shown, subscribed } from "./push";
 
@@ -96,6 +96,7 @@ test("E5-08 push for one workspace", async ({ server }) => {
   await deliver(page, "/test", { title: "Mia Larsen in #secret", body: "The salary list", tag: "1-message-9", url: "/test/c/2?m=9" });
   expect(await shown(page)).toEqual(["Mia Larsen in #secret"]);
 
+  ben.expectErrors(SIGNED_OUT_ON_RESET);
   await page.keyboard.press("ControlOrMeta+k");
   await page.getByRole("combobox").fill("Sign out");
   await page.keyboard.press("Enter");

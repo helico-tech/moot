@@ -74,7 +74,8 @@ export function useStart(): Start {
   // Nobody keeps it up to date once the app's frame is gone, so it goes with it.
   const { data: boot, error, refetch } = useQuery({ queryKey: BOOT, queryFn: ({ signal }) => read(qc, signal), staleTime: Infinity, gcTime: 0 });
   const [end, setEnd] = useState<End>(), [round, setRound] = useState(0), leaving = useRef(false);
-  const ready = boot !== undefined && !end, stream = useRef<ReturnType<typeof connect>>(undefined);
+  const nowhere = error instanceof ApiError && error.status === 404;
+  const ready = boot !== undefined && !end && !nowhere, stream = useRef<ReturnType<typeof connect>>(undefined);
   const { data: mine, refetch: askMine } = useAccount(ready);
   const [retryAt, setRetryAt] = useState<number>(), [outdated, setOutdated] = useState(false), trouble = useTrouble(retryAt !== undefined);
   const over = (why: End) => {
@@ -90,7 +91,9 @@ export function useStart(): Start {
     const presence = tellPresence();
     const goHome = () => navigate("/", { replace: true }), tell = (name: string | null) => toast(`You’re no longer in #${name}.`);
     const again = async () => {
-      const here = (await startOver(qc)).find(({ id }) => isAt(id));
+      const gone = await startOver(qc);
+      if (!gone) return;
+      const here = gone.find(({ id }) => isAt(id));
       if (here) { goHome(); tell(here.name); }
       setRound((n) => n + 1);
     };
@@ -141,7 +144,6 @@ export function useStart(): Start {
       sorry(error);
     }
   };
-  const nowhere = error instanceof ApiError && error.status === 404;
   const connection = { trouble, retryAt, outdated, tryNow: () => stream.current?.now() };
   return { boot, mine, askMine: () => void askMine(), failed: boot ? null : error, end: end ?? (nowhere ? "not here" : undefined), connection, again: () => void refetch(), signOut: () => asked(() => void signOut()) };
 }

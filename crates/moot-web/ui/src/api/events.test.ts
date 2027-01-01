@@ -1,6 +1,6 @@
 import { QueryClient, QueryObserver } from "@tanstack/react-query";
 import { expect, test, vi } from "vitest";
-import type { Schema } from "./client";
+import { ApiError, type Schema } from "./client";
 import { listKey } from "./messages";
 import { TYPING } from "./typing";
 import { applyEvent, backoff, BOOT, type Boot, CHANNELS, type Event, MEMBERS, putChannel, startOver } from "./events";
@@ -215,8 +215,28 @@ test("who was taken out of a private channel while events were missed keeps noth
   expect(await startOver(qc)).toEqual([]);
   expect(qc.getQueryData(listKey(1))).toBeDefined();
   now = { ...boot, channels: [] };
-  expect((await startOver(qc)).map(({ name }) => name)).toEqual(["general"]);
+  expect((await startOver(qc))?.map(({ name }) => name)).toEqual(["general"]);
   expect(qc.getQueryData(listKey(1))).toBeUndefined();
+});
+
+test.each([401, 404])("a boot refused with %i neither reads nor drops lists", async (status) => {
+  const qc = new QueryClient();
+  qc.setQueryDefaults(BOOT, { queryFn: () => { throw new ApiError(status); }, retry: false });
+  qc.setQueryData(BOOT, start);
+  const cached = { items: [] }, read = vi.fn(() => cached);
+  qc.setQueryData(listKey(1), cached);
+  const list = new QueryObserver(qc, { queryKey: listKey(1), queryFn: read, staleTime: Infinity });
+  const stop = list.subscribe(() => {});
+  qc.setQueryData(CHANNELS, []);
+  try {
+    const gone = await startOver(qc);
+    expect(qc.getQueryState(BOOT)?.error).toMatchObject({ status });
+    expect(read).not.toHaveBeenCalled();
+    expect(qc.getQueryData(listKey(1))).toBe(cached);
+    expect(qc.getQueryState(listKey(1))?.isInvalidated).toBe(false);
+    expect(gone).toBeUndefined();
+    expect(qc.getQueryData(CHANNELS)).toEqual([]);
+  } finally { stop(); }
 });
 
 test("the list of all channels is read again when one of them changes", () => {
