@@ -21,6 +21,8 @@ type Props = {
   wrong?: string;
   /** Buttons, on the right. */
   actions?: ReactNode;
+  /** Where focus goes if this row is removed while it has focus. */
+  focusAfterRemove?: () => HTMLElement | null;
   /** Where a press on the row goes; or what it does. */
   to?: string;
   /** The same for a page that the browser loads, such as another workspace. */
@@ -38,7 +40,7 @@ type Props = {
 };
 
 /** A row of a list, in a `<ul>`. All of it but its buttons can be pressed when it goes somewhere. */
-export function ListRow({ title, whole = false, start, tags, text, detail, wrong, actions, to, href, news, onward = false, onClick, loading = false, lined = false, className }: Props) {
+export function ListRow({ title, whole = false, start, tags, text, detail, wrong, actions, focusAfterRemove, to, href, news, onward = false, onClick, loading = false, lined = false, className }: Props) {
   const from = useLocation().pathname; // so that the arrow on a phone goes back, and not on
   const grows = wrong !== undefined || detail !== undefined || whole;
   const body = {
@@ -64,7 +66,19 @@ export function ListRow({ title, whole = false, start, tags, text, detail, wrong
   return (
     // The hairline is as wide as what is in the row, and the hover is wider. It lies over the row: a phone's are 44 px high with it.
     // With buttons a phone's row is higher: they are 44 px high themselves.
-    <li className={cn("relative before:absolute before:inset-x-2 before:top-0 before:border-t before:border-border", !lined && "first:before:hidden", !grows && (text !== undefined ? "h-14" : actions ? "h-11 max-sm:h-14" : "h-11"), className)}>
+    <li
+      ref={focusAfterRemove && ((row) => {
+        if (!row) return;
+        return () => {
+          if (!row.contains(document.activeElement)) return;
+          // The replacement can be mounted in the same commit, as when the last row goes.
+          queueMicrotask(() => {
+            if (!row.isConnected && document.activeElement === document.body) focusAfterRemove()?.focus({ preventScroll: true });
+          });
+        };
+      })}
+      className={cn("relative before:absolute before:inset-x-2 before:top-0 before:border-t before:border-border", !lined && "first:before:hidden", !grows && (text !== undefined ? "h-14" : actions ? "h-11 max-sm:h-14" : "h-11"), className)}
+    >
       <div
         data-slot="list-row"
         // The row wears the ring of the part that is pressed.

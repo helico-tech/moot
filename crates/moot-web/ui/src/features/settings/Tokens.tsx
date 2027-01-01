@@ -116,7 +116,7 @@ export function TokenList({ of, children }: { of: Place; children?: ReactNode })
         <Content>
           <AboutTokens>{of.about}</AboutTokens>
           {make}
-          <TokenRows label="Access tokens" tokens={data.items} onRevoke={revoke.ask} className="-mx-2 mt-4" />
+          <TokenRows label="Access tokens" tokens={data.items} onRevoke={revoke.ask} focusAfterRemove={() => start.current} className="-mx-2 mt-4" />
           {line}
         </Content>
       )}
@@ -126,11 +126,11 @@ export function TokenList({ of, children }: { of: Place; children?: ReactNode })
   );
 }
 
-type RowsProps<T> = { label: string; tokens: T[]; /** The bot that has them, where there are more lists than one. */ of?: string; onRevoke: (one: T) => void; className?: string };
+type RowsProps<T> = { label: string; tokens: T[]; /** The bot that has them, where there are more lists than one. */ of?: string; onRevoke: (one: T) => void; focusAfterRemove: () => HTMLElement | null; className?: string };
 const buttonOf = (id: number) => `token-${id}`;
 
 /** A row for each token, with the button that takes it away. On a phone that is behind ⋯. */
-export function TokenRows<T extends One>({ label, tokens, of, onRevoke, className }: RowsProps<T>) {
+export function TokenRows<T extends One>({ label, tokens, of, onRevoke, focusAfterRemove, className }: RowsProps<T>) {
   const phone = usePhone();
   return (
     <ul aria-label={label} className={className}>
@@ -139,6 +139,7 @@ export function TokenRows<T extends One>({ label, tokens, of, onRevoke, classNam
         return (
           <ListRow
             key={one.id}
+            focusAfterRemove={focusAfterRemove}
             title={one.name}
             text={text}
             actions={phone ? (

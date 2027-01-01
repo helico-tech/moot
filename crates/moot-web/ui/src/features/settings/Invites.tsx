@@ -34,9 +34,10 @@ export function Invites() {
   ) : <InvitesSkeleton />;
 
   const by = ({ created_by }: Invite) => created_by === me.user.id ? "you" : users.find(({ id }) => id === created_by)?.name;
+  const first = () => [...document.querySelectorAll<HTMLButtonElement>("main button")].find((one) => one.checkVisibility()) ?? null; // the arrow is only seen on a phone
   // An item of a menu is gone by then, and the button of the menu had the focus before. A row that has gone took its button along: then it is the first control of the page.
   const back = () => {
-    if (!data.items.some(({ id }) => id === asked?.id)) return [...document.querySelectorAll("main button")].find((one) => one.checkVisibility()) ?? null; // the arrow is only seen on a phone
+    if (!data.items.some(({ id }) => id === asked?.id)) return first();
     return asked?.opener.isConnected ? asked.opener : null;
   };
   const start = <Button variant="primary" icon="plus" loading={waits} onClick={invite}>New invite</Button>;
@@ -53,6 +54,7 @@ export function Invites() {
               return (
                 <ListRow
                   key={one.id}
+                  focusAfterRemove={first}
                   title={made}
                   text={`${used} · Ends ${ends}`}
                   actions={phone ? (

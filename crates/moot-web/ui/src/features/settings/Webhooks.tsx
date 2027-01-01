@@ -112,6 +112,7 @@ export function Webhooks() {
     return (
       <ListRow
         key={one.id}
+        focusAfterRemove={start}
         start={incoming && <Avatar user={bot ?? { id: one.id, name: one.name, kind: "bot" }} />}
         title={title}
         whole={!incoming} // whose a host is stands at its end
