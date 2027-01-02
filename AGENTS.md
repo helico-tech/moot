@@ -15,7 +15,7 @@ just e2e      # Playwright against the real binary, in Chromium; on GitHub in We
 just webkit   # the Safari tests in a Linux container, under a minute; needs Docker
 just shots    # every screen, light and dark, desktop and phone, into target/shots/, with the UX scan
 just gen      # rewrites docs/openapi.json, docs/api-examples.json, the block in settings.md and ui/src/api/schema.gen.ts
-just speed    # the speed budgets, on a release binary
+just speed    # the speed budgets, on a release binary; on a Mac the browser part needs Docker
 just site     # from M6. The product site: fresh pictures, then photograph and scan it
 just stats    # how the development loop does: CI time, tokens per story
 just program  # the program to download, for this kind of machine, into target/programs/

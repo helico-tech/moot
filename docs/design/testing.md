@@ -1149,6 +1149,9 @@ row counts: other work on the machine can only make a time longer. It runs befor
 Two data sets: the demo, and "large", filled through the store in a few seconds: 30 people, 60 channels,
 200 000 messages, 5 000 files (rows only; from M3-01, with their table).
 
+On a Mac the browser's table is measured in a Linux container, with Docker (`scripts/webkit.sh --speed`): the same test and the same budgets. A browser on the Mac itself
+waits for the screen to draw, and longer when that is locked. That time says nothing about moot. The server's table is measured on the Mac.
+
 | Measured | On | Budget |
 |---|---|---|
 | start to `GET /healthz` answering | demo, large | 300 ms, 500 ms |

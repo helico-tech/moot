@@ -21,3 +21,7 @@ Closed, 1 January 2027, at 8027ef43. On a Mac with a locked screen the same buil
 Linux container of Playwright, which has no screen to wait for, three runs on the release binary: my own message p95 18–23 ms (budget 50), a channel seen before 44–48 ms
 (budget 100), a channel not seen before 51–55 ms (budget 200), in another browser 16–20 ms (budget 150). The 57–62 ms on the Mac include waiting for its screen to draw.
 All server budgets hold on the Mac: `message.send` p95 4.2 ms, `/healthz` of a large server after 29.5 ms, 35.3 MB of memory.
+
+2 January 2027: on a Mac `just speed` now measures the browser in that container by itself, so a locked screen no longer stops a release. Five runs on the Mac with its screen
+unlocked, while another project was testing, still gave 58–76 ms for this row, and in the container 24.6 ms. In four pairs of runs on the busy Mac, 0.10.1 took 96–161 ms and this build 64–126 ms,
+and this build was the faster one each time.
