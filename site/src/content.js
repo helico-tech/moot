@@ -25,8 +25,21 @@ const mcp = 'read -rs MOOT_TOKEN\nclaude mcp add --transport http moot \\\n  htt
 export const not = [
   ['Calls and screen sharing', 'Paste a link to a call.'], ['Passwords', 'You sign in with a passkey.'],
   ['End-to-end encryption', 'The server can read what is on it, so run one you trust.'], ['Apps from a store', 'Install the web app from your browser.'],
-  ['Channels shared between teams', 'One server holds many workspaces, with one sign-in.'], ['Plugins', 'Bots, webhooks and an API.'],
+  ['Channels shared between workspaces', 'Invite people to the workspace, with the same account.'], ['Plugins', 'Bots, webhooks and an API.'],
 ];
+
+// What is in one moot: the accounts, and a workspace for each group.
+const face = name => `<img class="face" src="/img/face-${name}.png" width="34" height="34" alt="">`;
+const letters = (text, colour) => `<span class="face" style="background:${colour}" aria-hidden="true">${text}</span>`;
+const space = (name, address, channels, faces, you) => `<li><h3>${name}</h3><code>/${address}</code><p class="chans">${channels.map(c => `<span># ${c}</span>`).join('')}</p><p class="faces">${faces}</p><p class="you">${you}</p></li>`;
+export const instance = `<figure class="instance"><figcaption><b>Your moot</b><code>chat.example.com</code></figcaption><p class="accounts">${face('sanne')}<span><b>Sanne has one account</b>One passkey opens every workspace that Sanne is in.</span></p><ul>${[
+  space('Stroopwafel Software', 'stroopwafel', ['general', 'deploys', 'support'], face('sanne') + face('daan') + face('priya') + face('bram') + letters('+6', '#4d5059'), 'Sanne is the <b>owner</b>'),
+  space('Canal Rowing Club', 'rowing', ['general', 'boats'], face('sanne') + face('daan') + letters('VL', '#2c7a58'), 'Sanne is a <b>member</b>'),
+  space('Client project', 'client', ['general', 'planning'], face('bram') + face('priya') + letters('TK', '#9a4570'), 'Sanne <b>isn’t in it</b>, and can’t read it'),
+].join('')}</ul></figure>`;
+const trialTag = '<span class="tag">Experimental</span>';
+const trial = '<b>This is experimental.</b>';
+export const stores = `<div class="stores"><div><h3>Messages and accounts</h3><ul><li><b>SQLite</b><span class="tag on">Standard</span><p>A file on your disk. Nothing to install.</p></li><li><b>Postgres 17</b><p>When you already run one.</p></li></ul></div><div><h3>Files</h3><ul><li><b>A folder</b><span class="tag on">Standard</span><p>On the same disk.</p></li><li><b>AWS S3</b>${trialTag}<p>A private bucket.</p></li><li><b>Azure Blob Storage</b>${trialTag}<p>A private container.</p></li></ul></div></div>`;
 
 export const pages = {
   why: {
@@ -54,7 +67,7 @@ export const pages = {
       ['3. Bring your team', '<p>Press <b>Invite people</b> in the sidebar and send the link. Each person makes their own passkey. Then add a passkey on a second device of yours, so that losing one doesn’t lock you out.</p>'],
       ['Which place fits?', facts([
         ['Your computer', 'To try it, or for yourself. Only this computer can open it.'],
-        ['Your server', 'For a team, on a machine you look after. Records go in SQLite or Postgres, files in a folder, AWS S3 or Azure. You make the backups.'],
+        ['Your server', 'For a team, on a machine you look after. You make the backups. <a href="/storage">Choose where the data goes</a>.'],
         ['Cloudflare', 'For a team, without a server. You can’t download a backup yet, and you can’t move between a server and Cloudflare.'],
         ['Kubernetes', `One server with its data on a volume. <a href="${blob}/deploy/helm/moot/README.md">Read how to install the chart</a>.`],
       ])],
@@ -68,6 +81,48 @@ export const pages = {
       ['What it costs', `<p>moot is free. Cloudflare charges for its plan: $5 a month for your whole account, not for each person.</p>${monthly}<p>That is an estimate for a made-up team that works eight to ten hours a day, every day of the month, and it leaves out what else runs in your account. moot sleeps when nobody has it open. If it never slept, add $12.50.</p>`],
       ['Does it fit in the Free plan?', `<p>By our sums, a team of three does. A team of twenty doesn’t. When a daily limit is reached, moot stops until midnight UTC.</p>${free}<p>We haven’t tested moot on the Free plan yet, so use the $5 plan for a team.</p>${table}<p class="small">Calculated on 2 January 2027 from a measured sample of made-up work, with the prices and limits of that day. <a href="https://developers.cloudflare.com/workers/platform/pricing/">Cloudflare’s prices now</a>.</p>`],
       ['Updates', `<p>moot never updates itself. You take a new version with a change request in your own repository. <a href="${blob}/deploy/cloudflare/README.md#update">How to update</a>.</p>`],
+    ],
+  },
+  workspaces: {
+    nav: 'Workspaces', title: 'Workspaces', topic: 'One moot holds several teams, each in a place of its own.',
+    sections: [
+      [null, instance],
+      ['Your moot, and the workspaces in it', `<p>You run moot once, at one address. That is your server, or your Cloudflare account. In it you make a workspace for each team.</p>${facts([
+        ['Your moot has', 'The address, the accounts of people with their passkeys, and the list of workspaces.'],
+        ['A workspace has', 'Its own people, channels, messages, files, bots and webhooks. They are in a database of its own.'],
+      ])}<p>Nothing is shared between two workspaces. A search looks in one, and a bot works in one.</p>`],
+      ['Sign in once, then switch', `<p>You have one account and one passkey for all of them. Press the name at the top left to switch. A number says where somebody needs you.</p>${shot('switch', 'The menu at the top left, with two workspaces. Canal Rowing Club has one message for you, Stroopwafel Software two', 720, 376)}<p>Your handle is the same everywhere. Your name, picture and role can differ: the owner here can be a member there.</p>`],
+      ['Make another one', `<p>Press the name at the top left, then <b>New workspace</b>. You choose its name and its address, such as <code>/rowing</code>. The address can’t change later, because links and webhooks use it.</p><p>Or do it in a terminal, with a token of your moot itself. You make that at <code>/account/tokens</code>, and it has to be one that may manage.</p>${cmd('moot login https://chat.example.com\nmoot workspace create "Canal Rowing Club" rowing')}`],
+      ['Who may do what', facts([
+        ['Server admin', 'Makes, deletes and restores workspaces, and helps people who lost their passkey. That gives no place inside a workspace: for that they need an invite too. They can make a link to sign in as somebody else, and the log shows it.'],
+        ['Owner and admins', 'Look after one workspace: its people, bots, webhooks and invites.'],
+        ['Members', 'Are in the workspaces they were invited to, and don’t see that there are others.'],
+      ])],
+      ['A workspace or a channel?', '<p>Make a workspace for another group of people: a second company, a client or a club. Make a channel for another subject. People can’t talk from one workspace to another.</p>'],
+      ['Delete one', '<p>A server admin can delete a workspace, and says yes with a passkey. They can bring it back for 14 days. After that it’s gone.</p>'],
+    ],
+  },
+  storage: {
+    nav: 'Storage', title: 'Storage', topic: 'Start with nothing to set up. Use Postgres or a bucket when you want to.',
+    sections: [
+      [null, stores],
+      ['Without any settings', '<p>moot keeps messages and accounts in SQLite, and files in a folder beside it. There is no database to install. Everything is in one data folder, and that folder is all you back up.</p><p>That is a good choice for most teams. Keep the folder on a disk of the machine itself, not on a network share or in a synced folder.</p>'],
+      ['Choose something else', `<p>Messages and files are two separate choices. Choose before your team starts: <b>changing these settings later doesn’t move your data</b>, and there is no tool for that yet.</p><p>Put the settings in a file called <code>config.toml</code>. Passwords and keys each go in a file of their own, and here you only say where that is.</p>${tabs('Where to keep things', [
+        ['Postgres', `${cmd('url = "https://chat.example.com"\n\ndatabase = "postgres"\npostgres_url_file = "/run/secrets/postgres-url"')}<p>The file <code>postgres-url</code> has one line, with your own password in it:</p>${code('postgresql://moot:<password>@db.example.com/moot')}<p>You need Postgres 17, with an empty database for moot alone. Connect to it directly and over TLS, not through a pooler.</p>`],
+        ['AWS S3', `${cmd('url = "https://chat.example.com"\n\nuploads = "s3"\nupload_prefix = "team-chat"\ns3_bucket = "example-team-uploads"\ns3_region = "eu-west-1"\ns3_access_key_id_file = "/run/secrets/aws-id"\ns3_secret_access_key_file = "/run/secrets/aws-key"')}<p>${trial} Use a private bucket, and a prefix with nothing in it. Messages stay in SQLite, unless you choose Postgres too.</p>`],
+        ['Azure', `${cmd('url = "https://chat.example.com"\n\nuploads = "azure"\nupload_prefix = "team-chat"\nazure_container = "team-uploads"\nazure_storage_account_name = "exampleteam"\nazure_storage_account_key_file = "/run/secrets/azure-key"')}<p>${trial} Use a private container, and a prefix with nothing in it. Messages stay in SQLite, unless you choose Postgres too.</p>`],
+      ])}`],
+      ['Start it', `<p>First let moot check the file. This doesn’t connect to anything yet.</p>${cmd('moot config --config config.toml')}<p>The first time, moot has to prepare the new place. Add <code>--postgres-init</code> for Postgres and <code>--upload-init</code> for a bucket, or both:</p>${cmd('moot serve --config config.toml --postgres-init')}<p>When it says that it’s ready, stop it with Ctrl+C. From now on, always start it without the extra option:</p>${cmd('moot serve --config config.toml')}<p>Then ask for the setup link in a second terminal, with the same file:</p>${cmd('moot setup-link --config config.toml')}`],
+      ['With Docker Compose', `<p>The same settings work there. You put <code>config.toml</code> and the secret files beside the Compose file, and switch them on in it. <a href="${blob}/deploy/compose/README.md#choose-storage-before-starting">Read the steps for Compose</a>.</p>`],
+      ['How sure are we?', facts([
+        ['SQLite and a folder', 'What moot uses when you choose nothing.'],
+        ['Postgres 17', 'Supported. One moot per database.'],
+        ['S3 and Azure', 'Experimental. We test with stand-ins for both, not yet with AWS and Azure themselves. Try it before you trust your files to it.'],
+        ['Cloudflare', 'Nothing to choose. Messages go in Durable Objects and files in R2.'],
+        ['Kubernetes', 'Our chart uses SQLite and a folder only.'],
+      ])],
+      ['Back it up', `<p>You make the backups, with the tools for the place you chose. Copy the messages and the files at the same moment, because one is no use without the other. Then try to restore them once. <a href="${blob}/docs/design/release.md#backup">What to back up</a>.</p>`],
+      ['Every setting', `<p><a href="${blob}/docs/configuration.md">All settings</a>, also as environment variables and as options on the command line, and <a href="${blob}/docs/config.example.toml">an example file</a>.</p>`],
     ],
   },
   bots: {
@@ -108,9 +163,9 @@ export const pages = {
     sections: [
       ['One list of actions', '<p>Every action in moot is one row in one table. The API, the command line, the MCP tools and the web app all come from it, so none of them lags behind.</p>'],
       ['The same message, three ways', tabs('Ways to send', [
-        ['Command line', cmd('moot send general "Sluis 2.4 is live."')],
-        ['HTTP', cmd('curl https://chat.example.com/stroopwafel/api/v1/message.send \\\n  -H "Authorization: Bearer $MOOT_TOKEN" \\\n  -H "Content-Type: application/json" \\\n  -d \'{"channel": "general", "text": "Sluis 2.4 is live."}\'')],
-        ['MCP', code('message_send\n{"channel": "general", "text": "Sluis 2.4 is live."}')],
+        ['Command line', cmd('moot send general "Version 2.4 is live."')],
+        ['HTTP', cmd('curl https://chat.example.com/stroopwafel/api/v1/message.send \\\n  -H "Authorization: Bearer $MOOT_TOKEN" \\\n  -H "Content-Type: application/json" \\\n  -d \'{"channel": "general", "text": "Version 2.4 is live."}\'')],
+        ['MCP', code('message_send\n{"channel": "general", "text": "Version 2.4 is live."}')],
       ])],
       ['From your terminal', `<p>The program that runs the server is also the command line. Make a token under Settings, Access tokens.</p>${cmd('moot login https://chat.example.com/stroopwafel\nmoot read general --limit 20\nmoot search flaky test\ngit log -1 | moot send @daan -')}`],
       ['Everything else', `<p><a href="${blob}/docs/commands.md">All commands</a>, and <a href="${blob}/docs/openapi.json">the whole API as OpenAPI 3.1</a>. Your own server has the one of its version at <code>/api/v1/openapi.json</code>.</p>`],

@@ -3,7 +3,7 @@
 const people = {
   sanne: ['Sanne de Vries', 'face-sanne.png'], daan: ['Daan Visser', 'face-daan.png'], priya: ['Priya Nair', 'face-priya.png'], bram: ['Bram Jansen', 'face-bram.png'],
   fleur: ['Fleur Bakker', '#9a4570', 'FB'], lee: ['Lee', '#2c7a58', 'LE'],
-  sluis: ['Sluis', '#4d5059', 'SL', true], helper: ['Release helper', '#6a4fb0', 'RH', true], oncall: ['On-call bot', '#a8522f', 'OB', true],
+  deploys: ['Deploys', '#4d5059', 'DE', true], issues: ['Issue bot', '#4d5059', 'IB', true], helper: ['Claude', '#6a4fb0', 'CL', true], oncall: ['On-call bot', '#a8522f', 'OB', true],
 };
 // Steps in order. cmd: typed on the left. out: appears on the left. tool: an agent's call. post: a message in moot. ask: the question in the browser.
 export const scenes = {
@@ -11,8 +11,8 @@ export const scenes = {
     tab: 'A bot answers', title: 'Somebody asks, a bot answers', left: 'Your bot, on the HTTP API', channel: 'platform',
     steps: [
       ['tool', 'WebSocket /api/v1/events', 'Connected. The bot hears what happens in its channels.'],
-      ['post', 'fleur', '<mark>@oncall</mark> who do I call tonight when Sluis is down?'],
-      ['out', '{"seq": 812, "type": "message.created", "data": {"message": {"id": 563, "text": "@oncall who do I call tonight…'],
+      ['post', 'fleur', '<mark>@oncall</mark> who can I call tonight if the site goes down?'],
+      ['out', '{"seq": 812, "type": "message.created", "data": {"message": {"id": 563, "text": "@oncall who can I call tonight…'],
       ['note', 'Your code looks it up in the schedule.'],
       ['tool', 'POST /api/v1/message.send', '{"channel": 2, "thread_id": 563, "text": "Priya until 08:00, then Daan."}'],
       ['reply', 'oncall', 'Priya until 08:00, then Daan.'],
@@ -23,35 +23,35 @@ export const scenes = {
     tab: 'A webhook posts', title: 'Your pipeline says what went live', left: 'The last step of your deploy', channel: 'deploys',
     steps: [
       ['note', 'Build 212: tests passed, image pushed, deployed.'],
-      ['cmd', `curl -d '{"text": "Sluis 2.4 is live. 212 tests passed."}' "$MOOT_HOOK"`],
-      ['post', 'sluis', 'Sluis 2.4 is live. 212 tests passed.'],
+      ['cmd', `curl -d '{"text": "Version 2.4 is live. 212 tests passed."}' "$MOOT_HOOK"`],
+      ['post', 'deploys', 'Version 2.4 is live. 212 tests passed.'],
       ['out', 'ok'],
       ['react', '🎉', 3],
-      ['post', 'sanne', 'And it’s not even Friday.'],
+      ['post', 'bram', 'I’m watching the error rate for the next half hour.'],
     ],
   },
   mcp: {
-    tab: 'An agent helps', title: 'An agent reads, and writes a summary', left: 'Claude Code, connected with MCP', channel: 'website',
+    tab: 'An agent helps', title: 'An agent reads, and writes a summary', left: 'Claude Code, connected with MCP', channel: 'platform',
     steps: [
-      ['you', 'What did we decide about build times on the dashboard? Post it in #website.'],
-      ['tool', 'message_search', '{"query": "build times", "channel": "general"}'],
+      ['you', 'What did we decide about the totals on the new dashboard? Post it in #platform.'],
+      ['tool', 'message_search', '{"query": "dashboard", "channel": "general"}'],
       ['tool', 'message_list', '{"channel": "general", "thread_id": 542}'],
       ['note', 'Read 14 replies.'],
-      ['tool', 'message_send', '{"channel": "website", "text": "Build times go next to the queue…"}'],
-      ['post', 'helper', 'Build times go next to the queue. In UTC, with your own time when you hover. Omar’s index goes in first.'],
-      ['post', 'bram', 'That’s the thread in three lines. Thanks.'],
+      ['tool', 'message_send', '{"channel": "platform", "text": "The dashboard shows what still has to be paid…"}'],
+      ['post', 'helper', 'The dashboard shows what still has to be paid, with one total for each currency. Omar’s index, pull request 482, goes in first.'],
+      ['post', 'bram', 'That’s the whole thread. Thanks!'],
       ['react', '❤️', 2],
     ],
   },
   out: {
     tab: 'A webhook listens', title: 'Your own tool hears what happens', left: 'Your program, at the address you gave', channel: 'support',
     steps: [
-      ['post', 'daan', 'Customer can’t sign in since the update.'],
+      ['post', 'fleur', 'A customer can’t open the new PDF export.'],
       ['out', 'POST /moot\nwebhook-id: 4-812\nwebhook-signature: v1,not-a-real-signature\n{"type": "message.created", "channel": {"name": "support"}, …}'],
       ['note', 'The signature is right. Your program makes an issue.'],
       ['out', '200 OK'],
-      ['tool', 'POST /api/v1/message.send', '{"channel": "support", "thread_id": 571, "text": "Issue 318 is open."}'],
-      ['reply', 'sluis', 'Issue 318 is open.'],
+      ['tool', 'POST /api/v1/message.send', '{"channel": "support", "thread_id": 571, "text": "I opened issue 318 for this."}'],
+      ['reply', 'issues', 'I opened issue 318 for this.'],
     ],
   },
   allow: {
