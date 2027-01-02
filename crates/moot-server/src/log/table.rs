@@ -145,6 +145,8 @@ events! {
         restarted: Error per what { what: &'static str, workspace: Option<i64> }
         /// The full health check could not verify a database write.
         health_failed: Warn { step: &'static str }
+        /// The server check could not verify its report.
+        check_failed: Warn { step: &'static str, request: moot_api::Number }
         /// The disk is nearly full.
         disk_low: Warn per what { what: &'static str, free: i64 }
         /// The disk is full. Nothing new can be written.

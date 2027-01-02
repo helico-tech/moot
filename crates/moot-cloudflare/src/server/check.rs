@@ -133,20 +133,30 @@ impl Server {
         (warning.wrong || warning.complete).then_some(warning.wrong)
     }
 
+    fn check_step<T>(&self, step: &'static str, result: Result<T>) -> Result<T> {
+        if let Err(error) = &result
+            && error.code == ErrorCode::Unavailable
+            && let Some(check) = &self.log
+        {
+            let event = moot_server::log::event::server::check_failed { step, request: check.number };
+            if let Some(line) = event.line(Clock.now(), check.base.levels) {
+                let _ = check.inspect.call1(&JsValue::UNDEFINED, &line.into());
+            }
+        }
+        result
+    }
+
     pub(super) async fn check(&self, me: &SignedIn, request: &Request) -> Result<Admitted> {
         let check = self.log.as_ref().ok_or_else(unavailable)?;
-        check.run.as_ref().ok_or_else(unavailable)?;
-        let measure = check.measure.as_ref().ok_or_else(unavailable)?;
-        let keys = self
-            .db
-            .read(|tx| {
-                directory::still_admin(tx, me, Clock.now())?;
-                lifecycle::check_keys(tx)
-            })
-            .map_err(check_error)?;
-        let server = crate::database_size(measure)?;
+        self.check_step("log_run", check.run.as_ref().ok_or_else(unavailable))?;
+        let keys = self.db.read(|tx| {
+            directory::still_admin(tx, me, Clock.now())?;
+            lifecycle::check_keys(tx)
+        });
+        let keys = self.check_step("directory", keys.map_err(check_error))?;
+        let server = self.check_size(check)?;
         if keys.is_empty() {
-            return self.report(server, Vec::new(), Health::default()).map(Admitted::Done);
+            return self.check_step("report", self.report(server, Vec::new(), Health::default())).map(Admitted::Done);
         }
         for (key, closed) in &keys {
             self.check_database(me, key, *closed, None).await?;
@@ -158,17 +168,20 @@ impl Server {
 
     async fn check_database(&self, me: &SignedIn, key: &Key, closed: bool, run: Option<i64>) -> Result<Sample> {
         let size = self.call::<Sample>(key, Command::CheckDatabase { closed, run }).await;
-        self.db
-            .read(|tx| {
-                recheck(tx, me)?;
-                lifecycle::check_current(tx, key, closed)
-            })
-            .map_err(check_error)?;
-        let bytes = size.map_err(|_| unavailable())?;
-        if !(1..=9_007_199_254_740_991).contains(&bytes.size) {
-            return Err(unavailable());
-        }
-        Ok(bytes)
+        let current = self.db.read(|tx| {
+            recheck(tx, me)?;
+            lifecycle::check_current(tx, key, closed)
+        });
+        self.check_step("directory", current.map_err(check_error))?;
+        let size = size.and_then(|sample| {
+            if (1..=9_007_199_254_740_991).contains(&sample.size) { Ok(sample) } else { Err(unavailable()) }
+        });
+        self.check_step("workspace_probe", size.map_err(|_| unavailable()))
+    }
+
+    fn check_size(&self, check: &CheckLog) -> Result<u64> {
+        let size = check.measure.as_ref().ok_or_else(unavailable).and_then(crate::database_size);
+        self.check_step("server_size", size)
     }
 
     fn report(&self, server: u64, workspaces: Vec<WorkspaceCheck>, health: Health) -> Result<Value> {
@@ -230,38 +243,42 @@ impl CheckFiles {
 
     async fn complete(&mut self, sizes: &str, version: Option<[u8; 32]>) -> Result<Value> {
         let Self { server, plan } = self;
-        let check = server.log.as_mut().ok_or_else(unavailable)?;
-        let run = check.run.as_mut().ok_or_else(unavailable)?;
-        if run.refresh(&server.db, version, Clock.now()).is_err() {
-            server.log = None; // Do not forward wishes or an observation from a stale run.
-            return Err(unavailable());
-        }
-        server
-            .db
-            .read(|tx| {
-                recheck(tx, &plan.me)?;
-                if lifecycle::check_keys(tx)? != plan.keys {
-                    return Err(store::Error::Value);
-                }
-                Ok(())
-            })
-            .map_err(check_error)?;
-        let sizes: Vec<u64> = serde_json::from_str(sizes).map_err(|_| unavailable())?;
-        if sizes.len() != plan.keys.len() || sizes.iter().any(|&n| n > 9_007_199_254_740_991) {
-            return Err(unavailable());
-        }
-        let measure = check.measure.as_ref().ok_or_else(unavailable)?;
-        let bytes = crate::database_size(measure)?;
+        let refreshed =
+            server.log.as_mut().and_then(|check| check.run.as_mut()).ok_or_else(unavailable).and_then(|run| {
+                run.refresh(&server.db, version, Clock.now()).map_err(|_| unavailable())?;
+                Ok(run.http_context().generation)
+            });
+        let generation = match server.check_step("log_run", refreshed) {
+            Ok(generation) => generation,
+            Err(error) => {
+                server.log = None; // Do not forward wishes or an observation from a stale run.
+                return Err(error);
+            }
+        };
+        let current = server.db.read(|tx| {
+            recheck(tx, &plan.me)?;
+            if lifecycle::check_keys(tx)? != plan.keys {
+                return Err(store::Error::Value);
+            }
+            Ok(())
+        });
+        server.check_step("directory", current.map_err(check_error))?;
+        let sizes = serde_json::from_str::<Vec<u64>>(sizes)
+            .ok()
+            .filter(|sizes| sizes.len() == plan.keys.len() && sizes.iter().all(|&n| n <= 9_007_199_254_740_991));
+        let sizes = server.check_step("uploaded_bytes", sizes.ok_or_else(unavailable))?;
+        let check = server.log.as_ref().ok_or_else(unavailable)?;
+        let bytes = server.check_size(check)?;
         let sampled = Clock.now();
         let mut workspaces = Vec::new();
         let mut health = Health::default();
-        let generation = run.http_context().generation;
         for ((key, closed), files) in plan.keys.iter().zip(sizes) {
             let sample = server.check_database(&plan.me, key, *closed, Some(generation)).await?;
             let database = sample.size;
             health.add(sample);
             let run = server.log.as_ref().and_then(|check| check.run.as_ref()).ok_or_else(unavailable)?;
-            let highs = server.db.read(|tx| run.timings(tx, key.id, sampled)).map_err(check_error)?;
+            let highs = server.db.read(|tx| run.timings(tx, key.id, sampled));
+            let highs = server.check_step("timings", highs.map_err(check_error))?;
             workspaces.push(WorkspaceCheck {
                 id: key.id,
                 database,
@@ -272,7 +289,7 @@ impl CheckFiles {
                 longest_wait_ms: highs.map_or(0, |one| one.longest_wait_ms),
             });
         }
-        server.report(bytes, workspaces, health)
+        server.check_step("report", server.report(bytes, workspaces, health))
     }
 }
 

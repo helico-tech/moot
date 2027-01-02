@@ -6,7 +6,7 @@ What changed for people who use or host moot. Newest first.
 
 - A server can now have up to 32 open workspaces, up from 10.
 - Cloudflare health checks no longer report an outage just because more than ten workspaces are open. Above ten they check only the server database.
-- When a Cloudflare full health check fails, the log now says which step failed.
+- On Cloudflare, the log now names the failed step of a full health check or a `server.check` measurement.
 - Cloudflare installs no longer show an npm warning about Wrangler’s WebSocket dependency. On an existing 0.11.0 installation, follow the [one-time installer update](deploy/cloudflare/README.md#update).
 - If `moot watch` cannot connect to the live stream, it now explains that the stream does not use a proxy.
 - If you host moot, the [host checklist](docs/design/release.md#checklist-for-a-host) explains how to block webhooks from reaching your own public addresses.

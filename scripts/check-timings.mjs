@@ -29,7 +29,10 @@ async function installation(mf, seed = true) {
   async function sample(at, missing = false) {
     await server.timingClock(at, at, at);
     const reply = await call('server.check', {}, undefined, missing ? 503 : 200);
-    if (missing) return assert.deepEqual(Object.keys(reply), ['error']);
+    if (missing) {
+      assert.deepEqual(Object.keys(reply), ['error']);
+      return reply.error.request;
+    }
     assert.doesNotMatch(JSON.stringify(reply.workspaces), secret);
     return reply.workspaces.map(({ slowest_op, slowest_ms, longest_wait_ms }) =>
       slowest_op === null ? null : high(slowest_op, slowest_ms, longest_wait_ms));
@@ -144,8 +147,12 @@ export async function checkTimings(run) {
   }, 'timing-file-discard');
   console.log('PASS: stale publication ends Workspace timing before discard but reconciles the override after cleanup');
   const peak = high('channel.show', 21, 14);
+  let ringStart;
   await run(async mf => {
     const { server, call, measure, sample } = await installation(mf);
+    // Even the preceding minute must be after this installation's log run starts.
+    const { started_at } = JSON.parse(await server.logRun());
+    const start = ringStart = (Math.floor(started_at / minute) + 2) * minute + 1000;
     await call('account.show', {});
     await call('harbour/channel.show', general, member, 404);
     await call('missing/channel.show', general, undefined, 404);
@@ -180,7 +187,12 @@ export async function checkTimings(run) {
   }, 'timing-ring');
   await run(async mf => {
     const { server, measure, sample } = await installation(mf, false);
+    const start = ringStart;
     assert.deepEqual((await sample(start))[0], peak);
+    const { started_at } = JSON.parse(await server.logRun());
+    const request = await sample(started_at - 1, true); // A clock older than the trusted run cannot verify timings.
+    const failed = JSON.parse(await server.takeReports()).filter(line => line.event === 'server.check_failed');
+    assert.deepEqual(failed.map(line => [line.step, line.request]), [['timings', request]]);
     assert.equal((await sample(start - minute))[0], null, 'future minutes are hidden');
     assert.deepEqual((await sample(start + 59 * minute))[0], peak);
     assert.equal((await sample(start + 60 * minute))[0], null);

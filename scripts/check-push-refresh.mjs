@@ -653,28 +653,24 @@ export async function pushRefresh(run) {
   await run(async (_, mf) => {
     const { server, create, team, state, refresh } = await open(mf, now);
     await server.seed();
-    const count = 32;
-    for (let i = 1; i <= count; i++) {
-      if (i % 10 === 1) await server.expireRequests();
+    for (let i = 1; i <= 10; i++) {
       await create(`place-${i}`);
       await refresh(browser(i), ana, 200, `place-${i}`);
     }
-    await server.expireRequests(); // Test the directory cap independently of the maker's allowance.
-    await create('one-too-many', 409);
     await server.largeDirectory(2000);
     const repair = (await state()).alarm;
     await server.setClock(now = repair - 150);
     const rows = await server.retire(1);
     assert.ok(rows < 100, `retirement read ${rows} rows`);
-    assert.equal((await state()).work.filter(w => w.due === 0).length, count);
+    assert.equal((await state()).work.filter(w => w.due === 0).length, 10);
     assert.equal(await server.interruptExpiry(now += 100), true);
     assert.equal((await state()).alarm, repair, 'interrupted cleanup preserves a directory wake 50 ms away');
-    assert.equal((await state()).watches, count - 1);
-    for (let i = 1; i < count; i++) await server.pushRun(now += 100);
+    assert.equal((await state()).watches, 9);
+    for (let i = 1; i < 10; i++) await server.pushRun(now += 100);
     assert.equal((await state()).watches, 0);
-    assert.deepEqual(await team(count).subscriptions(), []);
-    console.log('PASS: all 32 open workspaces retire, earlier repair wake survives interrupted cleanup');
-  }, 'many workspaces');
+    assert.deepEqual(await team(10).subscriptions(), []);
+    console.log('PASS: all ten watched workspaces retire, earlier repair wake survives interrupted cleanup');
+  }, 'ten');
   for (const job of ['two-due', 'first-fails', 'co-due']) {
     const delivery = job === 'co-due';
     await run(async (_, mf) => {

@@ -278,6 +278,12 @@ impl event::action::done {
     }
 }
 
+impl event::server::check_failed {
+    pub fn line(self, now: Time, levels: Levels) -> Option<String> {
+        Record::from(self).json(now, levels, |_| {})
+    }
+}
+
 impl event::server::log_changed {
     pub fn line(self, now: Time, levels: Levels, number: Number, how: AskedHow) -> Option<String> {
         Record::from(self).json(now, levels, |fields| {
