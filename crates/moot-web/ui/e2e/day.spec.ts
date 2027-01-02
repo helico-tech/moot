@@ -245,15 +245,22 @@ test("E6-04 twenty people see every message once", async ({ server }) => {
   // Give the virtual list room for all 100 short messages without leaving the live page.
   await Promise.all(pages.map((page) => page.setViewportSize({ width: 900, height: 6400 })));
   const line = (who: number, turn: number) => `Rider ${who + 1}: lap ${turn + 1}`;
-  await Promise.all(pages.map(async (page, who) => {
+  // All twenty write at once. Enter shows a pending message; wait for its answer, not for the keystroke.
+  const sent = await Promise.all(pages.map(async (page, who) => {
+    const lines: string[] = [];
     for (let turn = 0; turn < 5; turn++) {
-      await box(page).fill(line(who, turn));
-      await box(page).press("Enter");
+      const text = line(who, turn);
+      await box(page).fill(text);
+      const [answer] = await Promise.all([
+        page.waitForResponse((response) => response.url().endsWith("/message.send") && response.request().postDataJSON().text === text),
+        box(page).press("Enter"),
+      ]);
+      expect(answer.status(), text).toBe(200);
+      lines.push(text);
     }
+    return lines;
   }));
-  const wanted = pages.flatMap((_, who) => Array.from({ length: 5 }, (_, turn) => line(who, turn)));
-  const history = async () => (await mia.api("message.list", { channel: 1, limit: 200 })).items.map(({ text }) => text);
-  await expect.poll(async () => (await history()).sort()).toEqual(wanted.sort());
-  const order = await history();
+  const order = (await mia.api("message.list", { channel: 1, limit: 200 })).items.map(({ text }) => text);
+  expect(order.toSorted()).toEqual(sent.flat().sort());
   await Promise.all(pages.map((page) => expect(texts(page)).toHaveText(order)));
 });
