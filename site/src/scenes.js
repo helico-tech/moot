@@ -1,5 +1,7 @@
 // Live-like examples: what happens outside moot on the left, what the team sees on the right.
 // The commands, tool names and answers are those of 0.11.0; the people and their messages are made up.
+import { highlight } from './highlight.js';
+
 const people = {
   sanne: ['Sanne de Vries', 'face-sanne.png'], daan: ['Daan Visser', 'face-daan.png'], priya: ['Priya Nair', 'face-priya.png'], bram: ['Bram Jansen', 'face-bram.png'],
   fleur: ['Fleur Bakker', '#9a4570', 'FB'], lee: ['Lee', '#2c7a58', 'LE'],
@@ -17,6 +19,17 @@ export const scenes = {
       ['tool', 'POST /api/v1/message.send', '{"channel": 2, "thread_id": 563, "text": "Priya until 08:00, then Daan."}'],
       ['reply', 'oncall', 'Priya until 08:00, then Daan.'],
       ['react', '👍', 1],
+    ],
+  },
+  cli: {
+    tab: 'In a terminal', title: 'Read and write without leaving your terminal', left: 'Your terminal', channel: 'general',
+    steps: [
+      ['post', 'bram', 'Version 2.4 is live. I’m watching the error rate for the next half hour.'],
+      ['cmd', 'moot read general --limit 1'],
+      ['out', '…  #general  @bram  Version 2.4 is live. I’m watching…'],
+      ['cmd', 'git log -1 --format=%s | moot send general -'],
+      ['post', 'sanne', 'Update the docs for version 2.4'],
+      ['react', '👍', 2],
     ],
   },
   hook: {
@@ -68,6 +81,7 @@ export const scenes = {
   },
 };
 
+const coloured = s => s.replace(/\{.*/s, json => '\0' + json).split('\0').map((part, i) => i || part === '' ? highlight(part, 'json') : esc(part)).join('');
 const esc = s => s.replace(/&/g, '&amp;').replace(/</g, '&lt;');
 const face = ([name, look, initials]) => look.endsWith('.png') ? `<img class="face" src="/img/${look}" width="34" height="34" alt="">` : `<span class="face" style="background:${look}" aria-hidden="true">${initials}</span>`;
 export const message = (who, text, extra = '') => {
@@ -79,11 +93,11 @@ export function scene(key) {
   const s = scenes[key], left = [], right = [];
   s.steps.forEach(([kind, a, b], i) => {
     const at = `class="step ${kind}" data-i="${i}"`;
-    if (kind === 'cmd') left.push(`<li ${at}><code><i>$ </i><span data-type>${esc(a)}</span></code></li>`);
-    if (kind === 'out') left.push(`<li ${at}><code>${esc(a)}</code></li>`);
+    if (kind === 'cmd') left.push(`<li ${at}><code><i>$ </i><span data-type>${highlight(a, 'sh')}</span></code></li>`);
+    if (kind === 'out') left.push(`<li ${at}><code>${coloured(a)}</code></li>`);
     if (kind === 'note') left.push(`<li ${at}>${a}</li>`);
     if (kind === 'you') left.push(`<li ${at}><b>You</b><span data-type>${esc(a)}</span></li>`);
-    if (kind === 'tool') left.push(`<li ${at}><b>${a}</b><code>${esc(b)}</code></li>`);
+    if (kind === 'tool') left.push(`<li ${at}><b>${a}</b><code>${coloured(b)}</code></li>`);
     if (kind === 'post' || kind === 'reply') right.push(`<li ${at}>${message(a, b)}</li>`);
     if (kind === 'react') right.push(`<li ${at}><span class="reaction">${a} ${b}</span></li>`);
     if (kind === 'ask') right.push(`<li ${at}><div class="card"><img src="/favicon.svg" width="28" height="28" alt=""><b>laptop asks: ${a}</b><p>In Stroopwafel Software<br>${b}</p><p class="answers"><span>No</span><span data-allow>Allow</span></p></div></li>`);

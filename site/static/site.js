@@ -1,7 +1,7 @@
 // The only script: tabs, Copy, and the live examples. Without it everything is on the page.
 const still = matchMedia('(prefers-reduced-motion: reduce)');
 const wait = ms => new Promise(r => setTimeout(r, ms));
-const pause = { react: 700, tool: 850, post: 1100, reply: 1100, ask: 900 };
+const pause = { react: 700, tool: 850, post: 1100, reply: 1100, ask: 900, frame: 1300 };
 
 function showAll(figure) {
   figure.run = null;
@@ -27,14 +27,14 @@ async function play(figure, ended) {
 // The rest of the text is there but cannot be seen, so that nothing moves.
 async function type(place, here) {
   const text = place.textContent, pace = Math.min(28, 1500 / text.length), start = performance.now();
-  const shown = document.createElement('span'), rest = document.createElement('span');
+  const coloured = [...place.childNodes], shown = document.createElement('span'), rest = document.createElement('span');
   rest.className = 'rest';
   place.replaceChildren(shown, rest);
   for (let n = 1; n < text.length && here(); n = Math.floor((performance.now() - start) / pace)) {
     shown.textContent = text.slice(0, n); rest.textContent = text.slice(n);
     await new Promise(requestAnimationFrame);
   }
-  place.textContent = text;
+  place.replaceChildren(...coloured);
 }
 function pick(button) {
   const box = button.closest('[data-tabs]');
@@ -43,7 +43,7 @@ function pick(button) {
 }
 // On the front page the next example follows, until somebody picks one.
 function next(figure) {
-  const box = figure.closest('[data-tabs]'), panel = figure.closest('[data-panel]');
+  const box = figure.closest('.live [data-tabs]'), panel = figure.closest('[data-panel]');
   const button = box?.querySelector(`[data-tab="${Number(panel.dataset.panel) + 1}"]`);
   if (button) setTimeout(() => { if (!box.dataset.picked) pick(button); }, 2600);
 }
