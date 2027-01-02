@@ -29,7 +29,7 @@ pub fn sign_in_command() -> Command {
     let details = "Run on the server's machine with the same database and URL as the service. This does not initialize \
                    storage. The link works for an hour, and the one before stops working.";
     let command = command.arg(handle).args(options_of_a_link());
-    help::page(command, details, &["moot sign-in-link tom --url https://chat.example.com"], false)
+    help::page(command, details, &["moot sign-in-link daan --url https://chat.example.com"], false)
 }
 
 /// The link goes to stdout, on a line of its own.

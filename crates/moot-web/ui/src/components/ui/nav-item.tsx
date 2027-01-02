@@ -41,7 +41,7 @@ type Props = {
 export function NavItem({ name, icon, user, presence, state = "read", count = 0, unsent = 0, warning, selected = false, to, onClick, loading = false, className }: Props) {
   const news = state === "quiet" ? 0 : count, unread = state === "unread" || news > 0;
   const from = useLocation().pathname; // so that the arrow on a phone goes back, and not on
-  // "website, 1 new for you" · "deploys, unread" · "general, 1 message not sent" · "Tom Becker, active". What one sees is hidden, or its count would run into the name.
+  // "website, 1 new for you" · "deploys, unread" · "general, 1 message not sent" · "Daan Visser, active". What one sees is hidden, or its count would run into the name.
   const said = [name, news > 0 ? `${news} new for you` : unread ? "unread" : state === "quiet" && "quiet", unsent > 0 && `${unsent} ${unsent === 1 ? "message" : "messages"} not sent`, presence].filter(Boolean).join(", ");
   const row = {
     "data-slot": "nav-item",

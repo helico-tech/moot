@@ -51,7 +51,7 @@ const choose = (choice: "on" | "off" | "", at = base()) => { keep(choiceAt(at), 
 /** One at a time, over all tabs and workspaces: one that starts would find a subscription that another is still making, and nobody's. */
 const inTurn = <T>(work: () => Promise<T>) => navigator.locks.request("moot.push", work);
 
-/** The worker of a workspace, once it runs. Not `ready`: that waits without end on a page that was loaded at `/harbour-bikes`, which is outside `/harbour-bikes/`. */
+/** The worker of a workspace, once it runs. Not `ready`: that waits without end on a page that was loaded at `/stroopwafel`, which is outside `/stroopwafel/`. */
 async function worker(at = base()) {
   const registration = await navigator.serviceWorker.register("/sw.js", { scope: `${at}/` }), comes = registration.installing ?? registration.waiting;
   if (!registration.active && comes) {

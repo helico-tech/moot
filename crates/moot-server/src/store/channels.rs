@@ -146,7 +146,7 @@ pub fn notified(tx: &Transaction, message_id: i64) -> Result<Vec<i64>> {
 }
 
 /// The channel that somebody means, when they can read it: it is public, or they are in it. Any other one does not exist for
-/// them, whatever their role is. `@tom` is the direct message of the two, when there is one.
+/// them, whatever their role is. `@daan` is the direct message of the two, when there is one.
 pub fn readable(tx: &Transaction, channel: &ChannelRef, user_id: i64) -> Result<i64> {
     let (id, name) = match (channel, channel.person()) {
         (_, Some(person)) => {

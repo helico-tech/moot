@@ -1184,14 +1184,14 @@ async fn files_are_private_on_disk() {
 #[tokio::test]
 async fn the_demo_takes_files_too() {
     let s = TestServer::with(Options { demo: true, ..Default::default() }).await;
-    let (_, _, mia) = s.nobody().at("harbour-bikes").sign_in("auth.demo", json!({"handle": "mia"})).await;
-    let mia = mia.at("harbour-bikes");
-    let id = mia.upload("hi.txt", "text/plain", b"hi").await;
-    let res = get(&mia, &format!("/harbour-bikes/files/{id}/hi.txt"), &[("range", "bytes=1-")]).await;
+    let (_, _, sanne) = s.nobody().at("stroopwafel").sign_in("auth.demo", json!({"handle": "sanne"})).await;
+    let sanne = sanne.at("stroopwafel");
+    let id = sanne.upload("hi.txt", "text/plain", b"hi").await;
+    let res = get(&sanne, &format!("/stroopwafel/files/{id}/hi.txt"), &[("range", "bytes=1-")]).await;
     assert_eq!((res.status().as_u16(), res.text().await.unwrap().as_str()), (206, "i"));
-    let sent = mia.call("message.send", json!({"channel": "general", "file_ids": [id]})).await;
-    mia.call("message.delete", json!({"message_id": sent["id"]})).await;
-    assert_eq!(get(&mia, &format!("/harbour-bikes/files/{id}/hi.txt"), &[]).await.status(), 404);
+    let sent = sanne.call("message.send", json!({"channel": "general", "file_ids": [id]})).await;
+    sanne.call("message.delete", json!({"message_id": sent["id"]})).await;
+    assert_eq!(get(&sanne, &format!("/stroopwafel/files/{id}/hi.txt"), &[]).await.status(), 404);
     assert_eq!(fs::read_dir(s.dir()).unwrap().count(), 0);
 }
 
@@ -1346,7 +1346,7 @@ async fn an_address_ends() {
     ada.call("token.revoke", json!({"token_id": made["token"]["id"]})).await;
     over(&s, &his, "its token was revoked").await;
     // It was the newest one. The next token is another one, whoever makes it.
-    let next = s.member("mia").await.with_token().await;
+    let next = s.member("sanne").await.with_token().await;
     over(&s, &his, "somebody made a new token").await;
     assert_eq!(get(&s.nobody(), &both(&next).await.1, &[]).await.status(), 200);
     // Only what came with that token.

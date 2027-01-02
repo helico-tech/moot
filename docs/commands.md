@@ -34,7 +34,7 @@ List the messages of a channel, or of one thread
 
 **Arguments and flags**
 
-- `<channel>` (position 1; required; channel name, `#name` or id): A channel: its name, or its id. Or a person: @tom.
+- `<channel>` (position 1; required; channel name, `#name` or id): A channel: its name, or its id. Or a person: @daan.
 - `--thread <message-id>` (optional; whole id above 0 and below 2^53): Only this message and the replies to it.
 - `--before <message-id>` (optional; whole number): The ones just before this message.
 - `--after <message-id>` (optional; whole number): The ones just after this message.
@@ -50,13 +50,13 @@ List the messages of a channel, or of one thread
 Find messages by their words
 
 - **Usage:** `moot search [OPTIONS] <words>...`
-- **Example:** `moot search front rack`
-- **Rules:** It looks in every channel that you can read, and gives the newest first. A message has to have all the words. A word also finds longer ones that start with it: bik finds bikes. Short for moot message search. Use a workspace address and its token.
+- **Example:** `moot search pdf export`
+- **Rules:** It looks in every channel that you can read, and gives the newest first. A message has to have all the words. A word also finds longer ones that start with it: invo finds invoices. Short for moot message search. Use a workspace address and its token.
 
 **Arguments and flags**
 
 - `<words>...` (position 1; required; takes multiple values; 1 to 200 characters, including a letter or digit): What to look for. Put words that stand together between double quotes.
-- `--channel <channel>` (optional; channel name, `#name` or id): Only in this channel, or with this person: @tom.
+- `--channel <channel>` (optional; channel name, `#name` or id): Only in this channel, or with this person: @daan.
 - `--author <user>` (optional; handle, `@handle` or id): Only from this person or bot.
 - `--from <time>` (optional; UTC date, days (d) or hours (h) ago, or Unix milliseconds): Only what was sent from then on: 2026-03-12, 3d or 12h.
 - `--to <time>` (optional; UTC date, days (d) or hours (h) ago, or Unix milliseconds): Only what was sent before then: 2026-03-12, 3d or 12h.
@@ -72,12 +72,12 @@ Find messages by their words
 Send a message to a channel or a person
 
 - **Usage:** `moot send [OPTIONS] <channel> [text]`
-- **Example:** `moot send website "The new rack is in."`
+- **Example:** `moot send website "Version 2.4 is live."`
 - **Rules:** You have to be in the channel. To answer a message, name it with thread. Give each message a nonce of its own, and the same one again when you try again: then nothing is sent twice. Short for moot message send. Use a workspace address and its token. Give text, `--files`, or both.
 
 **Arguments and flags**
 
-- `<channel>` (position 1; required; channel name, `#name` or id): A channel: its name, or its id. Or a person: @tom.
+- `<channel>` (position 1; required; channel name, `#name` or id): A channel: its name, or its id. Or a person: @daan.
 - `[text]` (position 2; optional; default: `""`; up to 8000 characters; empty only with files): What it says, in Markdown. It may be left out when there are files. - reads it from stdin.
 - `--thread <message-id>` (optional; whole id above 0 and below 2^53): Answer this message, in its thread.
 - `--files <file>` (optional; repeatable; default: `[]`; repeat `--files` or separate ids with commas; use `./12` for a file named 12): A file that you uploaded and have not sent yet: its id. Up to 10, in this order. Or a path on this computer.
@@ -148,7 +148,7 @@ List the messages of a channel, or of one thread
 
 **Arguments and flags**
 
-- `<channel>` (position 1; required; channel name, `#name` or id): A channel: its name, or its id. Or a person: @tom.
+- `<channel>` (position 1; required; channel name, `#name` or id): A channel: its name, or its id. Or a person: @daan.
 - `--thread <message-id>` (optional; whole id above 0 and below 2^53): Only this message and the replies to it.
 - `--before <message-id>` (optional; whole number): The ones just before this message.
 - `--after <message-id>` (optional; whole number): The ones just after this message.
@@ -164,13 +164,13 @@ List the messages of a channel, or of one thread
 Find messages by their words
 
 - **Usage:** `moot message search [OPTIONS] <words>...`
-- **Example:** `moot message search front rack --channel general`
-- **Rules:** It looks in every channel that you can read, and gives the newest first. A message has to have all the words. A word also finds longer ones that start with it: bik finds bikes. Use a workspace address and its token.
+- **Example:** `moot message search pdf export --channel general`
+- **Rules:** It looks in every channel that you can read, and gives the newest first. A message has to have all the words. A word also finds longer ones that start with it: invo finds invoices. Use a workspace address and its token.
 
 **Arguments and flags**
 
 - `<words>...` (position 1; required; takes multiple values; 1 to 200 characters, including a letter or digit): What to look for. Put words that stand together between double quotes.
-- `--channel <channel>` (optional; channel name, `#name` or id): Only in this channel, or with this person: @tom.
+- `--channel <channel>` (optional; channel name, `#name` or id): Only in this channel, or with this person: @daan.
 - `--author <user>` (optional; handle, `@handle` or id): Only from this person or bot.
 - `--from <time>` (optional; UTC date, days (d) or hours (h) ago, or Unix milliseconds): Only what was sent from then on: 2026-03-12, 3d or 12h.
 - `--to <time>` (optional; UTC date, days (d) or hours (h) ago, or Unix milliseconds): Only what was sent before then: 2026-03-12, 3d or 12h.
@@ -202,12 +202,12 @@ Show one message
 Send a message to a channel or a person
 
 - **Usage:** `moot message send [OPTIONS] <channel> [text]`
-- **Example:** `moot message send website "The new rack is in."`
+- **Example:** `moot message send website "Version 2.4 is live."`
 - **Rules:** You have to be in the channel. To answer a message, name it with thread. Give each message a nonce of its own, and the same one again when you try again: then nothing is sent twice. Use a workspace address and its token. Give text, `--files`, or both.
 
 **Arguments and flags**
 
-- `<channel>` (position 1; required; channel name, `#name` or id): A channel: its name, or its id. Or a person: @tom.
+- `<channel>` (position 1; required; channel name, `#name` or id): A channel: its name, or its id. Or a person: @daan.
 - `[text]` (position 2; optional; default: `""`; up to 8000 characters; empty only with files): What it says, in Markdown. It may be left out when there are files. - reads it from stdin.
 - `--thread <message-id>` (optional; whole id above 0 and below 2^53): Answer this message, in its thread.
 - `--files <file>` (optional; repeatable; default: `[]`; repeat `--files` or separate ids with commas; use `./12` for a file named 12): A file that you uploaded and have not sent yet: its id. Up to 10, in this order. Or a path on this computer.
@@ -222,7 +222,7 @@ Send a message to a channel or a person
 Change the text of a message that you wrote
 
 - **Usage:** `moot message edit <message-id> <text>`
-- **Example:** `moot message edit 562 "The new rack is in, and it fits."`
+- **Example:** `moot message edit 562 "Version 2.4 is live, with the new export."`
 - **Rules:** It then says that it was edited, and the old text is not kept. Nobody hears of it again. Use a workspace address and its token.
 
 **Arguments and flags**
@@ -328,7 +328,7 @@ Show one channel
 
 **Arguments and flags**
 
-- `<channel>` (position 1; required; channel name, `#name` or id): A channel: its name, or its id. Or a person: @tom.
+- `<channel>` (position 1; required; channel name, `#name` or id): A channel: its name, or its id. Or a person: @daan.
 - `--json` (optional; default: `false`): Answer with one line of JSON, for programs.
 - `--help`, `-h` (optional): Print help.
 - `--server <url>` (optional; inherited; HTTP or HTTPS; before or after the command): Ask this workspace or server, not that of your last login.
@@ -375,7 +375,7 @@ Change the name or the topic of a channel
 Join a public channel
 
 - **Usage:** `moot channel join <channel>`
-- **Example:** `moot channel join photography`
+- **Example:** `moot channel join design`
 - **Rules:** Use a workspace address and its token.
 
 **Arguments and flags**
@@ -391,7 +391,7 @@ Join a public channel
 Leave a channel
 
 - **Usage:** `moot channel leave [OPTIONS] <channel>`
-- **Example:** `moot channel leave photography`
+- **Example:** `moot channel leave design`
 - **Rules:** You cannot come back to a private one by yourself, so that one asks for sure. When you are the last one in it, nobody can ever read it again. Use a workspace address and its token. When confirmation is needed, `--sure` skips the prompt. With `--json` or without a terminal, moot never prompts.
 
 **Arguments and flags**
@@ -413,7 +413,7 @@ List who is in a channel
 
 **Arguments and flags**
 
-- `<channel>` (position 1; required; channel name, `#name` or id): A channel: its name, or its id. Or a person: @tom.
+- `<channel>` (position 1; required; channel name, `#name` or id): A channel: its name, or its id. Or a person: @daan.
 - `--limit <n>` (optional; at least 1): How many at once [default: 200, at most 1000].
 - `--cursor <text>` (optional): Where to go on: the next_cursor of the answer before.
 - `--json` (optional; default: `false`): Answer with one line of JSON, for programs.
@@ -467,7 +467,7 @@ Mark a channel as read
 
 **Arguments and flags**
 
-- `<channel>` (position 1; required; channel name, `#name` or id): A channel: its name, or its id. Or a person: @tom.
+- `<channel>` (position 1; required; channel name, `#name` or id): A channel: its name, or its id. Or a person: @daan.
 - `--message <message-id>` (optional; whole id above 0 and below 2^53): The last message that you have read [default: the newest].
 - `--json` (optional; default: `false`): Answer with one line of JSON, for programs.
 - `--help`, `-h` (optional): Print help.
@@ -484,7 +484,7 @@ Choose what you hear of a channel
 
 **Arguments and flags**
 
-- `<channel>` (position 1; required; channel name, `#name` or id): A channel: its name, or its id. Or a person: @tom.
+- `<channel>` (position 1; required; channel name, `#name` or id): A channel: its name, or its id. Or a person: @daan.
 - `<all|mentions|none|default>` (position 2; required): What to hear of.
 - `--json` (optional; default: `false`): Answer with one line of JSON, for programs.
 - `--help`, `-h` (optional): Print help.
@@ -544,7 +544,7 @@ Open direct messages
 Open a direct message with one or more people
 
 - **Usage:** `moot dm open <user>...`
-- **Example:** `moot dm open tom priya`
+- **Example:** `moot dm open daan priya`
 - **Rules:** The same people always share the same one. It is created when it is new. Use a workspace address and its token.
 
 **Arguments and flags**
@@ -679,7 +679,7 @@ List the people and bots of the workspace
 Show one person or bot
 
 - **Usage:** `moot user show <user>`
-- **Example:** `moot user show tom`
+- **Example:** `moot user show daan`
 - **Rules:** Use a workspace address and its token.
 
 **Arguments and flags**
@@ -695,7 +695,7 @@ Show one person or bot
 Create a bot: a user for a program
 
 - **Usage:** `moot user create-bot <handle> <name>`
-- **Example:** `moot user create-bot stock-bot "Stock bot"`
+- **Example:** `moot user create-bot report-bot "Report bot"`
 - **Rules:** Only admins can. It is in no channel yet, and it needs a token to sign in. Needs a token that may manage. Use a workspace address and its token.
 
 **Arguments and flags**
@@ -712,14 +712,14 @@ Create a bot: a user for a program
 Change your name, status, picture or notifications
 
 - **Usage:** `moot user update [OPTIONS]`
-- **Example:** `moot user update --status "At the workshop"`
+- **Example:** `moot user update --status "In the office"`
 - **Rules:** What you leave out stays as it is. An admin can also change a bot. Use a workspace address and its token. `--avatar` conflicts with `--remove-avatar`. Only bots can change their handle here.
 
 **Arguments and flags**
 
 - `--name <name>` (optional; 1 to 80 characters): The new name, in this workspace.
 - `--handle <handle>` (optional; 1 to 32 letters (a–z), digits, dots, dashes or underscores; start with a letter and end with a letter or digit): The new handle of a bot. Yours is in your account.
-- `--status <text>` (optional; up to 80 characters): The new status, such as At the workshop. "" takes it away.
+- `--status <text>` (optional; up to 80 characters): The new status, such as In the office. "" takes it away.
 - `--avatar <file>` (optional; digits mean an id; use `./12` for a file named 12): The new picture: the id of a PNG, JPEG, GIF or WebP that you uploaded, 2 MB at most. Or a path on this computer.
 - `--remove-avatar` (optional; default: `false`): Take the picture away.
 - `--notify <all|mentions|none>` (optional): What to hear of in channels without a level of their own.
@@ -800,7 +800,7 @@ Let people in with a link
 Show which workspace an invite link is for
 
 - **Usage:** `moot invite show <url>`
-- **Example:** `moot invite show "https://chat.example.com/harbour-bikes/invite#not-a-real-invite"`
+- **Example:** `moot invite show "https://chat.example.com/stroopwafel/invite#not-a-real-invite"`
 - **Rules:** The link chooses the server. `--server` must match it.
 
 **Arguments and flags**
@@ -816,7 +816,7 @@ Show which workspace an invite link is for
 Join a workspace with an invite link
 
 - **Usage:** `moot invite join <url>`
-- **Example:** `moot invite join "https://chat.example.com/harbour-bikes/invite#not-a-real-invite"`
+- **Example:** `moot invite join "https://chat.example.com/stroopwafel/invite#not-a-real-invite"`
 - **Rules:** You join with the account that you have. Without one, open the link in the browser and make it there. Needs a token that may manage. This asks the server and not a workspace. Sign in to it with moot login https://chat.example.com. The link chooses the server. `--server` must match it.
 
 **Arguments and flags**
@@ -912,7 +912,7 @@ List every workspace on the server
 Create a workspace, with you as its owner
 
 - **Usage:** `moot workspace create <name> <address>`
-- **Example:** `moot workspace create "Paint Shop" paint-shop`
+- **Example:** `moot workspace create "Beta Testers" beta-testers`
 - **Rules:** Only server admins can. To write in it from a terminal, create an access token there first: that of the server opens no workspace. Needs a token that may manage. This asks the server and not a workspace. Sign in to it with moot login https://chat.example.com.
 
 **Arguments and flags**
@@ -962,7 +962,7 @@ Bring a deleted workspace back
 List what admins did in this workspace
 
 - **Usage:** `moot workspace list-actions [OPTIONS]`
-- **Example:** `moot workspace list-actions --user tom`
+- **Example:** `moot workspace list-actions --user daan`
 - **Rules:** Only admins can. The last year, newest first. Give a user to see only what they did. Needs a token that may manage. Use a workspace address and its token.
 
 **Arguments and flags**
@@ -980,7 +980,7 @@ List what admins did in this workspace
 Change the name of the workspace
 
 - **Usage:** `moot workspace update --name <name>`
-- **Example:** `moot workspace update --name "Harbour Cycles"`
+- **Example:** `moot workspace update --name "Stroopwafel Apps"`
 - **Rules:** Only admins of the workspace can. The address stays. Needs a token that may manage. Use a workspace address and its token.
 
 **Arguments and flags**
@@ -1178,7 +1178,7 @@ Show who you are, and your workspaces
 Change your handle, in all your workspaces
 
 - **Usage:** `moot account update --handle <handle>`
-- **Example:** `moot account update --handle mia-larsen`
+- **Example:** `moot account update --handle sanne-de-vries`
 - **Rules:** For 30 days nobody else can take the old one, and you can take it back. This asks the server and not a workspace. Sign in to it with moot login https://chat.example.com.
 
 **Arguments and flags**
@@ -1194,7 +1194,7 @@ Change your handle, in all your workspaces
 Create a link that signs one browser in, once
 
 - **Usage:** `moot account sign-in-link [OPTIONS] [account]`
-- **Example:** `moot account sign-in-link tom`
+- **Example:** `moot account sign-in-link daan`
 - **Rules:** It works for an hour, or for 10 minutes when a program asked for it. The one before stops working. A server admin can create one for anybody. Needs a token that may manage, and a person who says yes in the browser with a passkey. This asks the server and not a workspace. Sign in to it with moot login https://chat.example.com.
 
 **Arguments and flags**
@@ -1211,7 +1211,7 @@ Create a link that signs one browser in, once
 Make somebody a server admin, or take that away
 
 - **Usage:** `moot account set-admin [OPTIONS] <account> <yes|no>`
-- **Example:** `moot account set-admin tom yes`
+- **Example:** `moot account set-admin daan yes`
 - **Rules:** Only server admins can. One creates and deletes workspaces, and creates sign-in links, with which one can sign in as anybody. The last one stays one. Their tokens that may manage can only write from then on. Taking it away also ends every open sign-in link of the server. Needs a token that may manage, and a person who says yes in the browser with a passkey. This asks the server and not a workspace. Sign in to it with moot login https://chat.example.com.
 
 **Arguments and flags**
@@ -1651,7 +1651,7 @@ Tell a channel that you are writing, for 5 seconds
 
 **Arguments and flags**
 
-- `<channel>` (position 1; required; channel name, `#name` or id): A channel: its name, or its id. Or a person: @tom.
+- `<channel>` (position 1; required; channel name, `#name` or id): A channel: its name, or its id. Or a person: @daan.
 - `--json` (optional; default: `false`): Answer with one line of JSON, for programs.
 - `--help`, `-h` (optional): Print help.
 - `--server <url>` (optional; inherited; HTTP or HTTPS; before or after the command): Ask this workspace or server, not that of your last login.
@@ -1826,7 +1826,7 @@ Create the link that sets up a new server
 Create a link that signs somebody in, once
 
 - **Usage:** `moot sign-in-link [OPTIONS] <handle>`
-- **Example:** `moot sign-in-link tom --url https://chat.example.com`
+- **Example:** `moot sign-in-link daan --url https://chat.example.com`
 - **Rules:** Run on the server's machine with the same database and URL as the service. This does not initialize storage. The link works for an hour, and the one before stops working. For ordinary settings, options override variables, then file settings, then defaults. `--data` without `--config` skips the file, not inherited storage settings such as `MOOT_DATABASE=postgres`. Link commands ignore first-start variables and need no upload credentials.
 
 **Arguments and flags**
@@ -1847,7 +1847,7 @@ Create a link that signs somebody in, once
 Sign in to a workspace, or to a server
 
 - **Usage:** `moot login <url>`
-- **Example:** `moot login https://chat.example.com/harbour-bikes`
+- **Example:** `moot login https://chat.example.com/stroopwafel`
 - **Rules:** It asks for an access token, which you create in the browser. For a workspace that is in Settings, Access tokens. For a server it is /account/tokens at its address. From then on commands go to the workspace of your last login. If you give both the address and `--server`, they must agree.
 
 **Arguments and flags**

@@ -228,7 +228,7 @@ pub fn handle(text: &str) -> Result<String, ApiError> {
     Ok(handle.into())
 }
 
-/// The handle for a bot that is called so: `Workshop bot` is `workshop-bot`. Somebody can have it already, or it can be a word
+/// The handle for a bot that is called so: `Report bot` is `report-bot`. Somebody can have it already, or it can be a word
 /// that nobody can have.
 pub fn handle_of(name: &str) -> String {
     let inside = |c: char| matches!(c, 'a'..='z' | '0'..='9' | '.' | '_' | '-');
@@ -269,7 +269,7 @@ pub const OURS: [&str; 19] = [
     "workspaces",
 ];
 
-/// The address of a workspace: `/harbour-bikes`, without its slash.
+/// The address of a workspace: `/stroopwafel`, without its slash.
 pub fn address(text: &str) -> Result<String, ApiError> {
     let address = text.trim().to_lowercase();
     if address.is_empty() {
@@ -455,7 +455,7 @@ mod tests {
     #[test]
     fn a_bot_has_the_handle_of_its_name() {
         for (name, handle) in [
-            ("Workshop bot", "workshop-bot".to_string()),
+            ("Report bot", "report-bot".to_string()),
             ("  2nd Build!  ", "nd-build".into()),
             ("CI/CD — main", "ci-cd---main".into()),
             ("Lucía", "luc-a".into()),
@@ -492,7 +492,7 @@ mod tests {
     fn an_address_has_one_form() {
         let of = |typed: &str| address(typed).map_err(|e| e.message);
         for (typed, address) in
-            [("harbour-bikes", "harbour-bikes"), (" Team2 ", "team2"), ("ab", "ab"), (&"a".repeat(32), &"a".repeat(32))]
+            [("paint-shop", "paint-shop"), (" Team2 ", "team2"), ("ab", "ab"), (&"a".repeat(32), &"a".repeat(32))]
         {
             assert_eq!(of(typed), Ok(address.to_string()));
         }

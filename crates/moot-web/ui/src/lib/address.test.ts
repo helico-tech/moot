@@ -7,7 +7,7 @@ const at = (pathname: string) => vi.stubGlobal("location", { pathname });
 const load = (pathname: string) => { at(pathname); vi.resetModules(); return import("./address"); };
 
 test("the first part of the address is the workspace, but on the server's own pages", () => {
-  for (const [path, is] of [["/test", "/test"], ["/test/", "/test"], ["/harbour-bikes/c/7", "/harbour-bikes"], ["/Test/c/7", "/test"], ["/logins", "/logins"]] as const) expect(baseOf(path), path).toBe(is);
+  for (const [path, is] of [["/test", "/test"], ["/test/", "/test"], ["/stroopwafel/c/7", "/stroopwafel"], ["/Test/c/7", "/test"], ["/logins", "/logins"]] as const) expect(baseOf(path), path).toBe(is);
   for (const path of ["/", "/login", "/setup", "/link", "/account/allow", "/server/people", "/kit/controls", "//evil.example/c/1"]) expect(baseOf(path), path).toBe("");
 });
 

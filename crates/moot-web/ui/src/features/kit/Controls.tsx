@@ -32,10 +32,10 @@ const THEMES = [
   { value: "light", label: "Light", icon: "sun" },
   { value: "dark", label: "Dark", icon: "moon" },
 ] as const;
-const LINK = "https://chat.harbourbikes.example/invite#mti_not-a-real-invite-code";
-const COMMAND = "claude mcp add --transport http moot https://chat.harbourbikes.example/mcp \\\n  --header \"Authorization: Bearer mtp_not-a-real-token\"";
+const LINK = "https://chat.stroopwafel.example/invite#mti_not-a-real-invite-code";
+const COMMAND = "claude mcp add --transport http moot https://chat.stroopwafel.example/mcp \\\n  --header \"Authorization: Bearer mtp_not-a-real-token\"";
 
-const TOO_LONG = "The new shop on the website: what goes where, who writes the texts, and when each page goes live. Pictures go to Priya first. Prices come from the list in the workshop, and only from there. Whoever changes one says so here on the same day, so that the shop, the website and the invoices never say three different things about one bike.";
+const TOO_LONG = "The new price page on the website: what goes where, who writes the texts, and when each page goes live. Pictures go to Aiko first. Prices come from the list in the design folder, and only from there. Whoever changes one says so here on the same day, so that the app, the website and the invoices never say three different things about one plan.";
 
 const BUTTONS: [NonNullable<ButtonProps["variant"]>, string][] = [
   ["primary", "Create channel"], ["secondary", "Cancel"], ["ghost", "Try again"], ["danger", "Delete"],
@@ -105,19 +105,19 @@ export default function Controls() {
       <Section title="Input">
         <Grid>
           {STATES.filter(([, look]) => look !== "active").map(([state, look]) => (
-            <Shown key={state} state={state} look={look}><Field label="Your name"><Input placeholder="Mia Larsen" /></Field></Shown>
+            <Shown key={state} state={state} look={look}><Field label="Your name"><Input placeholder="Sanne de Vries" /></Field></Shown>
           ))}
-          <Shown state="Filled"><Field label="Your name"><Input defaultValue="Mia Larsen" /></Field></Shown>
-          <Shown state="Disabled"><Field label="Your name" disabled><Input defaultValue="Mia Larsen" /></Field></Shown>
-          <Shown state="Prefix, hint"><Field label="Handle" hint="People use it to mention you: @mia"><Input prefix="@" defaultValue="mia" /></Field></Shown>
+          <Shown state="Filled"><Field label="Your name"><Input defaultValue="Sanne de Vries" /></Field></Shown>
+          <Shown state="Disabled"><Field label="Your name" disabled><Input defaultValue="Sanne de Vries" /></Field></Shown>
+          <Shown state="Prefix, hint"><Field label="Handle" hint="People use it to mention you: @sanne"><Input prefix="@" defaultValue="sanne" /></Field></Shown>
           <Shown state="Prefix, error"><Field label="Name" error="There is already a channel called #website."><Input prefix="#" defaultValue="website" /></Field></Shown>
           <Shown state="Search"><Search start="" /></Shown>
           <Shown state="Search, filled"><Search start="invoice" /></Shown>
           <Shown state="Search, disabled"><Search start="invoice" disabled /></Shown>
-          <Shown state="Button at the end"><Field label="Status"><Input defaultValue="At the workshop" suffix={<IconButton icon="smile" label="Add an emoji" size="sm" />} /></Field></Shown>
-          <Shown state="lg"><Field label="Workspace name"><Input size="lg" defaultValue="Harbour Bikes" /></Field></Shown>
-          <Shown state="lg, prefix"><Field label="Handle"><Input size="lg" prefix="@" defaultValue="mia" /></Field></Shown>
-          <Shown state="lg, before"><Field label="Address"><Input size="lg" before="localhost:8484/" defaultValue="harbour-bikes" /></Field></Shown>
+          <Shown state="Button at the end"><Field label="Status"><Input defaultValue="In the office" suffix={<IconButton icon="smile" label="Add an emoji" size="sm" />} /></Field></Shown>
+          <Shown state="lg"><Field label="Workspace name"><Input size="lg" defaultValue="Stroopwafel Software" /></Field></Shown>
+          <Shown state="lg, prefix"><Field label="Handle"><Input size="lg" prefix="@" defaultValue="sanne" /></Field></Shown>
+          <Shown state="lg, before"><Field label="Address"><Input size="lg" before="localhost:8484/" defaultValue="stroopwafel" /></Field></Shown>
           <Shown state="A day"><Field label="From"><Input type="date" defaultValue="2026-03-06" /></Field></Shown>
           <Shown state="A number in a line"><Number start="7" /></Shown>
           <Shown state="A number, error"><Number start="70" error="Enter a number from 1 to 30." /></Shown>
@@ -129,9 +129,9 @@ export default function Controls() {
           {STATES.filter(([, look]) => look !== "active").map(([state, look]) => (
             <Shown key={state} state={state} look={look}><Field label="Topic"><Textarea placeholder="What is this channel for?" /></Field></Shown>
           ))}
-          <Shown state="Grown"><Field label="Topic"><Textarea defaultValue="The new shop on the website: what goes where, who writes the texts, and when each page goes live. Pictures go to Priya first." /></Field></Shown>
+          <Shown state="Grown"><Field label="Topic"><Textarea defaultValue="The new price page on the website: what goes where, who writes the texts, and when each page goes live. Pictures go to Priya first." /></Field></Shown>
           <Shown state="Error"><Field label="Topic" error="Use at most 300 characters."><Textarea defaultValue={TOO_LONG} /></Field></Shown>
-          <Shown state="Disabled"><Field label="Topic" disabled><Textarea defaultValue="The new shop on the website" /></Field></Shown>
+          <Shown state="Disabled"><Field label="Topic" disabled><Textarea defaultValue="The new price page on the website" /></Field></Shown>
         </Grid>
       </Section>
 
@@ -150,7 +150,7 @@ export default function Controls() {
       <Section title="Filter">
         <Row>
           {STATES.map(([state, look]) => <Shown key={state} state={state} look={look}><FilterButton label="In" value="any channel" on={false} /></Shown>)}
-          <Shown state="Something picked"><FilterButton label="From" value="Tom Becker" on /></Shown>
+          <Shown state="Something picked"><FilterButton label="From" value="Daan Visser" on /></Shown>
         </Row>
       </Section>
 
@@ -226,7 +226,7 @@ export default function Controls() {
 
       <Section title="Progress and spinner">
         <Grid>
-          <Shown state="Just started"><Progress label="Uploading frame-plan.pdf" value={4} /></Shown>
+          <Shown state="Just started"><Progress label="Uploading export-plan.pdf" value={4} /></Shown>
           <Shown state="Under way"><Progress label="Uploading photo.png" value={60} /></Shown>
           <Shown state="Done"><Progress label="Uploading notes.txt" value={100} /></Shown>
           <Shown state="14 and 20"><span className="flex items-center gap-4"><Spinner /><Spinner size={20} /></span></Shown>

@@ -92,7 +92,7 @@ cat >> "$work/config.toml" << 'EOF'
 oidc_issuer = "https://id.example.com"
 oidc_client_id = "moot"
 oidc_client_secret_file = "/run/secrets/oidc-secret"
-oidc_name = "Harbour ID"
+oidc_name = "Stroopwafel ID"
 EOF
 echo not-a-real-secret > "$work/oidc-secret"
 chmod 600 "$work/oidc-secret"
@@ -105,6 +105,6 @@ settings="$(docker run --rm "${strict[@]}" "${secret[@]}" "$image" config)"
 grep --quiet '^oidc_client_secret_file = "/run/secrets/oidc-secret" *# line ' <<< "$settings" || fail 'missing secret path'
 [[ $settings != *not-a-real-secret* ]] || fail 'config printed the secret'
 start "${secret[@]}" "$image"
-says '"provider":"Harbour ID"'
+says '"provider":"Stroopwafel ID"'
 
 echo "smoke test passed: $image"

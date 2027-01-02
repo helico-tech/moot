@@ -29,13 +29,13 @@ pub const HERE: &str = "http://localhost:8484";
 /// What people type all day: an operation under a short name, with its texts and its arguments.
 const SHORT: [(&str, &str, &[&str]); 5] = [
     ("read", "message.list", &["moot read website --limit 20", "moot read website --thread 562"]),
-    ("search", "message.search", &["moot search front rack", "moot search tandem --author tom --from 7d"]),
+    ("search", "message.search", &["moot search pdf export", "moot search export --author daan --from 7d"]),
     (
         "send",
         "message.send",
         &[
-            "moot send website \"The new rack is in.\"",
-            "git log -1 | moot send @tom -",
+            "moot send website \"Version 2.4 is live.\"",
+            "git log -1 | moot send @daan -",
             "moot send website \"The drawing.\" --files plan.pdf",
         ],
     ),
@@ -188,7 +188,7 @@ fn client(op: &Op, input: &Value, args: &ArgMatches) -> Result<Client, Failure> 
 
 /// The server of an invite link. The link is a secret, so no other server sees it.
 fn behind(link: &str, args: &ArgMatches) -> Result<Address, Failure> {
-    let not_one = "This is no invite link. One looks like https://chat.example.com/harbour-bikes/invite#…";
+    let not_one = "This is no invite link. One looks like https://chat.example.com/stroopwafel/invite#…";
     let place = link.trim().split('#').next().and_then(|place| place.strip_suffix("/invite"));
     let server = place.and_then(|place| workspace_url(place).ok()).filter(|(_, workspace)| workspace.is_some());
     let (server, _) = server.ok_or_else(|| Failure::here(ErrorCode::Invalid, not_one).at("url"))?;
@@ -241,7 +241,7 @@ fn no_last(scope: Scope, logins: &Logins) -> Failure {
 pub fn nobody(scope: Scope) -> Failure {
     let text = match scope {
         Scope::Workspace => {
-            "Sign in first: moot login https://chat.example.com/harbour-bikes, with the address of your workspace."
+            "Sign in first: moot login https://chat.example.com/stroopwafel, with the address of your workspace."
         }
         Scope::Server => {
             "Sign in to the server first: moot login https://chat.example.com, with the address of your server."
@@ -876,7 +876,7 @@ mod tests {
             ("moot send general --files 3 --files 4", "message.send"),
             ("moot read #general --thread 3 --limit 5 --json", "message.list"),
             ("moot channels --include-archived", "channel.list"),
-            ("moot search summer fair --channel general --from 3d", "message.search"),
+            ("moot search trade fair --channel general --from 3d", "message.search"),
         ] {
             let args = root.clone().try_get_matches_from(typed.split(' ')).unwrap();
             let (name, args) = args.subcommand().unwrap();
@@ -891,13 +891,13 @@ mod tests {
             "moot read",
             "moot channels general",
             "moot log general",
-            "moot find rack",
+            "moot find export",
             "moot search",
             "moot message send hi --channel general",
             "moot message list --channel general",
             "moot message send general hi --thread-id 3",
             "moot workspace update New",
-            "moot account update mia",
+            "moot account update sanne",
             "moot channel set-notify general",
         ] {
             assert!(root.clone().try_get_matches_from(wrong.split(' ')).is_err(), "{wrong}");

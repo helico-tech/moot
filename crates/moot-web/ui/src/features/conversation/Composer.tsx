@@ -161,7 +161,7 @@ function Tiles({ uploads, onAgain, onRemove }: Pick<BoxProps, "onAgain" | "onRem
 }
 
 type BoxProps = Pick<ComponentProps<typeof WriteBox>, "box" | "boot" | "text" | "onText" | "onSubmit" | "onKey" | "completing" | "onFiles"> & {
-  /** "#general", "Tom Becker" */
+  /** "#general", "Daan Visser" */
   to: string;
   inThread?: boolean;
   /** The names of who else writes here. */

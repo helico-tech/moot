@@ -1389,10 +1389,10 @@ mod questions {
         }
         // Nobody gets into the demo at another address either.
         let demo = TestServer::with(Options { demo: true, ..Default::default() }).await;
-        let (_, _, mia) = demo.nobody().at("harbour-bikes").sign_in("auth.demo", json!({"handle": "mia"})).await;
-        let made = mia.call("token.create", json!({"name": "laptop", "may": "manage"})).await;
+        let (_, _, sanne) = demo.nobody().at("stroopwafel").sign_in("auth.demo", json!({"handle": "sanne"})).await;
+        let made = sanne.call("token.create", json!({"name": "laptop", "may": "manage"})).await;
         let bearer = format!("Bearer {}", made["secret"].as_str().unwrap());
-        let program = demo.nobody().at("harbour-bikes").with("authorization", &bearer);
+        let program = demo.nobody().at("stroopwafel").with("authorization", &bearer);
         let asked = program.with("host", &demo.addr.to_string()).needs_a_yes("invite.create", nothing()).await;
         let url = asked["open_url"].as_str().unwrap();
         assert_eq!(url.split_once('#').unwrap().0, format!("{}/account/allow", local(&demo)));

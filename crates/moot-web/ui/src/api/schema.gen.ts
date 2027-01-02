@@ -560,7 +560,7 @@ export interface paths {
             query?: never;
             header?: never;
             path: {
-                /** @description The address of the workspace: `harbour-bikes`. */
+                /** @description The address of the workspace: `stroopwafel`. */
                 workspace: string;
             };
             cookie?: never;
@@ -583,7 +583,7 @@ export interface paths {
             query?: never;
             header?: never;
             path: {
-                /** @description The address of the workspace: `harbour-bikes`. */
+                /** @description The address of the workspace: `stroopwafel`. */
                 workspace: string;
             };
             cookie?: never;
@@ -606,7 +606,7 @@ export interface paths {
             query?: never;
             header?: never;
             path: {
-                /** @description The address of the workspace: `harbour-bikes`. */
+                /** @description The address of the workspace: `stroopwafel`. */
                 workspace: string;
             };
             cookie?: never;
@@ -615,7 +615,7 @@ export interface paths {
         put?: never;
         /**
          * Find messages by their words
-         * @description It looks in every channel that you can read, and gives the newest first. A message has to have all the words. A word also finds longer ones that start with it: bik finds bikes.
+         * @description It looks in every channel that you can read, and gives the newest first. A message has to have all the words. A word also finds longer ones that start with it: invo finds invoices.
          */
         post: operations["message.search"];
         delete?: never;
@@ -629,7 +629,7 @@ export interface paths {
             query?: never;
             header?: never;
             path: {
-                /** @description The address of the workspace: `harbour-bikes`. */
+                /** @description The address of the workspace: `stroopwafel`. */
                 workspace: string;
             };
             cookie?: never;
@@ -649,7 +649,7 @@ export interface paths {
             query?: never;
             header?: never;
             path: {
-                /** @description The address of the workspace: `harbour-bikes`. */
+                /** @description The address of the workspace: `stroopwafel`. */
                 workspace: string;
             };
             cookie?: never;
@@ -672,7 +672,7 @@ export interface paths {
             query?: never;
             header?: never;
             path: {
-                /** @description The address of the workspace: `harbour-bikes`. */
+                /** @description The address of the workspace: `stroopwafel`. */
                 workspace: string;
             };
             cookie?: never;
@@ -695,7 +695,7 @@ export interface paths {
             query?: never;
             header?: never;
             path: {
-                /** @description The address of the workspace: `harbour-bikes`. */
+                /** @description The address of the workspace: `stroopwafel`. */
                 workspace: string;
             };
             cookie?: never;
@@ -718,7 +718,7 @@ export interface paths {
             query?: never;
             header?: never;
             path: {
-                /** @description The address of the workspace: `harbour-bikes`. */
+                /** @description The address of the workspace: `stroopwafel`. */
                 workspace: string;
             };
             cookie?: never;
@@ -738,7 +738,7 @@ export interface paths {
             query?: never;
             header?: never;
             path: {
-                /** @description The address of the workspace: `harbour-bikes`. */
+                /** @description The address of the workspace: `stroopwafel`. */
                 workspace: string;
             };
             cookie?: never;
@@ -761,7 +761,7 @@ export interface paths {
             query?: never;
             header?: never;
             path: {
-                /** @description The address of the workspace: `harbour-bikes`. */
+                /** @description The address of the workspace: `stroopwafel`. */
                 workspace: string;
             };
             cookie?: never;
@@ -784,7 +784,7 @@ export interface paths {
             query?: never;
             header?: never;
             path: {
-                /** @description The address of the workspace: `harbour-bikes`. */
+                /** @description The address of the workspace: `stroopwafel`. */
                 workspace: string;
             };
             cookie?: never;
@@ -804,7 +804,7 @@ export interface paths {
             query?: never;
             header?: never;
             path: {
-                /** @description The address of the workspace: `harbour-bikes`. */
+                /** @description The address of the workspace: `stroopwafel`. */
                 workspace: string;
             };
             cookie?: never;
@@ -824,7 +824,7 @@ export interface paths {
             query?: never;
             header?: never;
             path: {
-                /** @description The address of the workspace: `harbour-bikes`. */
+                /** @description The address of the workspace: `stroopwafel`. */
                 workspace: string;
             };
             cookie?: never;
@@ -847,7 +847,7 @@ export interface paths {
             query?: never;
             header?: never;
             path: {
-                /** @description The address of the workspace: `harbour-bikes`. */
+                /** @description The address of the workspace: `stroopwafel`. */
                 workspace: string;
             };
             cookie?: never;
@@ -867,7 +867,7 @@ export interface paths {
             query?: never;
             header?: never;
             path: {
-                /** @description The address of the workspace: `harbour-bikes`. */
+                /** @description The address of the workspace: `stroopwafel`. */
                 workspace: string;
             };
             cookie?: never;
@@ -890,7 +890,7 @@ export interface paths {
             query?: never;
             header?: never;
             path: {
-                /** @description The address of the workspace: `harbour-bikes`. */
+                /** @description The address of the workspace: `stroopwafel`. */
                 workspace: string;
             };
             cookie?: never;
@@ -910,7 +910,7 @@ export interface paths {
             query?: never;
             header?: never;
             path: {
-                /** @description The address of the workspace: `harbour-bikes`. */
+                /** @description The address of the workspace: `stroopwafel`. */
                 workspace: string;
             };
             cookie?: never;
@@ -933,7 +933,7 @@ export interface paths {
             query?: never;
             header?: never;
             path: {
-                /** @description The address of the workspace: `harbour-bikes`. */
+                /** @description The address of the workspace: `stroopwafel`. */
                 workspace: string;
             };
             cookie?: never;
@@ -956,7 +956,7 @@ export interface paths {
             query?: never;
             header?: never;
             path: {
-                /** @description The address of the workspace: `harbour-bikes`. */
+                /** @description The address of the workspace: `stroopwafel`. */
                 workspace: string;
             };
             cookie?: never;
@@ -979,7 +979,7 @@ export interface paths {
             query?: never;
             header?: never;
             path: {
-                /** @description The address of the workspace: `harbour-bikes`. */
+                /** @description The address of the workspace: `stroopwafel`. */
                 workspace: string;
             };
             cookie?: never;
@@ -1002,7 +1002,7 @@ export interface paths {
             query?: never;
             header?: never;
             path: {
-                /** @description The address of the workspace: `harbour-bikes`. */
+                /** @description The address of the workspace: `stroopwafel`. */
                 workspace: string;
             };
             cookie?: never;
@@ -1025,7 +1025,7 @@ export interface paths {
             query?: never;
             header?: never;
             path: {
-                /** @description The address of the workspace: `harbour-bikes`. */
+                /** @description The address of the workspace: `stroopwafel`. */
                 workspace: string;
             };
             cookie?: never;
@@ -1048,7 +1048,7 @@ export interface paths {
             query?: never;
             header?: never;
             path: {
-                /** @description The address of the workspace: `harbour-bikes`. */
+                /** @description The address of the workspace: `stroopwafel`. */
                 workspace: string;
             };
             cookie?: never;
@@ -1071,7 +1071,7 @@ export interface paths {
             query?: never;
             header?: never;
             path: {
-                /** @description The address of the workspace: `harbour-bikes`. */
+                /** @description The address of the workspace: `stroopwafel`. */
                 workspace: string;
             };
             cookie?: never;
@@ -1094,7 +1094,7 @@ export interface paths {
             query?: never;
             header?: never;
             path: {
-                /** @description The address of the workspace: `harbour-bikes`. */
+                /** @description The address of the workspace: `stroopwafel`. */
                 workspace: string;
             };
             cookie?: never;
@@ -1117,7 +1117,7 @@ export interface paths {
             query?: never;
             header?: never;
             path: {
-                /** @description The address of the workspace: `harbour-bikes`. */
+                /** @description The address of the workspace: `stroopwafel`. */
                 workspace: string;
             };
             cookie?: never;
@@ -1140,7 +1140,7 @@ export interface paths {
             query?: never;
             header?: never;
             path: {
-                /** @description The address of the workspace: `harbour-bikes`. */
+                /** @description The address of the workspace: `stroopwafel`. */
                 workspace: string;
             };
             cookie?: never;
@@ -1163,7 +1163,7 @@ export interface paths {
             query?: never;
             header?: never;
             path: {
-                /** @description The address of the workspace: `harbour-bikes`. */
+                /** @description The address of the workspace: `stroopwafel`. */
                 workspace: string;
             };
             cookie?: never;
@@ -1186,7 +1186,7 @@ export interface paths {
             query?: never;
             header?: never;
             path: {
-                /** @description The address of the workspace: `harbour-bikes`. */
+                /** @description The address of the workspace: `stroopwafel`. */
                 workspace: string;
             };
             cookie?: never;
@@ -1206,7 +1206,7 @@ export interface paths {
             query?: never;
             header?: never;
             path: {
-                /** @description The address of the workspace: `harbour-bikes`. */
+                /** @description The address of the workspace: `stroopwafel`. */
                 workspace: string;
             };
             cookie?: never;
@@ -1229,7 +1229,7 @@ export interface paths {
             query?: never;
             header?: never;
             path: {
-                /** @description The address of the workspace: `harbour-bikes`. */
+                /** @description The address of the workspace: `stroopwafel`. */
                 workspace: string;
             };
             cookie?: never;
@@ -1252,7 +1252,7 @@ export interface paths {
             query?: never;
             header?: never;
             path: {
-                /** @description The address of the workspace: `harbour-bikes`. */
+                /** @description The address of the workspace: `stroopwafel`. */
                 workspace: string;
             };
             cookie?: never;
@@ -1275,7 +1275,7 @@ export interface paths {
             query?: never;
             header?: never;
             path: {
-                /** @description The address of the workspace: `harbour-bikes`. */
+                /** @description The address of the workspace: `stroopwafel`. */
                 workspace: string;
             };
             cookie?: never;
@@ -1298,7 +1298,7 @@ export interface paths {
             query?: never;
             header?: never;
             path: {
-                /** @description The address of the workspace: `harbour-bikes`. */
+                /** @description The address of the workspace: `stroopwafel`. */
                 workspace: string;
             };
             cookie?: never;
@@ -1321,7 +1321,7 @@ export interface paths {
             query?: never;
             header?: never;
             path: {
-                /** @description The address of the workspace: `harbour-bikes`. */
+                /** @description The address of the workspace: `stroopwafel`. */
                 workspace: string;
             };
             cookie?: never;
@@ -1344,7 +1344,7 @@ export interface paths {
             query?: never;
             header?: never;
             path: {
-                /** @description The address of the workspace: `harbour-bikes`. */
+                /** @description The address of the workspace: `stroopwafel`. */
                 workspace: string;
             };
             cookie?: never;
@@ -1367,7 +1367,7 @@ export interface paths {
             query?: never;
             header?: never;
             path: {
-                /** @description The address of the workspace: `harbour-bikes`. */
+                /** @description The address of the workspace: `stroopwafel`. */
                 workspace: string;
             };
             cookie?: never;
@@ -1390,7 +1390,7 @@ export interface paths {
             query?: never;
             header?: never;
             path: {
-                /** @description The address of the workspace: `harbour-bikes`. */
+                /** @description The address of the workspace: `stroopwafel`. */
                 workspace: string;
             };
             cookie?: never;
@@ -1413,7 +1413,7 @@ export interface paths {
             query?: never;
             header?: never;
             path: {
-                /** @description The address of the workspace: `harbour-bikes`. */
+                /** @description The address of the workspace: `stroopwafel`. */
                 workspace: string;
             };
             cookie?: never;
@@ -1436,7 +1436,7 @@ export interface paths {
             query?: never;
             header?: never;
             path: {
-                /** @description The address of the workspace: `harbour-bikes`. */
+                /** @description The address of the workspace: `stroopwafel`. */
                 workspace: string;
             };
             cookie?: never;
@@ -1459,7 +1459,7 @@ export interface paths {
             query?: never;
             header?: never;
             path: {
-                /** @description The address of the workspace: `harbour-bikes`. */
+                /** @description The address of the workspace: `stroopwafel`. */
                 workspace: string;
             };
             cookie?: never;
@@ -1482,7 +1482,7 @@ export interface paths {
             query?: never;
             header?: never;
             path: {
-                /** @description The address of the workspace: `harbour-bikes`. */
+                /** @description The address of the workspace: `stroopwafel`. */
                 workspace: string;
             };
             cookie?: never;
@@ -1505,7 +1505,7 @@ export interface paths {
             query?: never;
             header?: never;
             path: {
-                /** @description The address of the workspace: `harbour-bikes`. */
+                /** @description The address of the workspace: `stroopwafel`. */
                 workspace: string;
             };
             cookie?: never;
@@ -1528,7 +1528,7 @@ export interface paths {
             query?: never;
             header?: never;
             path: {
-                /** @description The address of the workspace: `harbour-bikes`. */
+                /** @description The address of the workspace: `stroopwafel`. */
                 workspace: string;
             };
             cookie?: never;
@@ -1551,7 +1551,7 @@ export interface paths {
             query?: never;
             header?: never;
             path: {
-                /** @description The address of the workspace: `harbour-bikes`. */
+                /** @description The address of the workspace: `stroopwafel`. */
                 workspace: string;
             };
             cookie?: never;
@@ -1574,7 +1574,7 @@ export interface paths {
             query?: never;
             header?: never;
             path: {
-                /** @description The address of the workspace: `harbour-bikes`. */
+                /** @description The address of the workspace: `stroopwafel`. */
                 workspace: string;
             };
             cookie?: never;
@@ -1597,7 +1597,7 @@ export interface paths {
             query?: never;
             header?: never;
             path: {
-                /** @description The address of the workspace: `harbour-bikes`. */
+                /** @description The address of the workspace: `stroopwafel`. */
                 workspace: string;
             };
             cookie?: never;
@@ -1620,7 +1620,7 @@ export interface paths {
             query?: never;
             header?: never;
             path: {
-                /** @description The address of the workspace: `harbour-bikes`. */
+                /** @description The address of the workspace: `stroopwafel`. */
                 workspace: string;
             };
             cookie?: never;
@@ -1643,7 +1643,7 @@ export interface paths {
             query?: never;
             header?: never;
             path: {
-                /** @description The address of the workspace: `harbour-bikes`. */
+                /** @description The address of the workspace: `stroopwafel`. */
                 workspace: string;
             };
             cookie?: never;
@@ -1904,7 +1904,7 @@ export interface paths {
             query?: never;
             header?: never;
             path: {
-                /** @description The address of the workspace: `harbour-bikes`. */
+                /** @description The address of the workspace: `stroopwafel`. */
                 workspace: string;
             };
             cookie?: never;
@@ -1924,7 +1924,7 @@ export interface paths {
             query?: never;
             header?: never;
             path: {
-                /** @description The address of the workspace: `harbour-bikes`. */
+                /** @description The address of the workspace: `stroopwafel`. */
                 workspace: string;
             };
             cookie?: never;
@@ -1944,7 +1944,7 @@ export interface paths {
             query?: never;
             header?: never;
             path: {
-                /** @description The address of the workspace: `harbour-bikes`. */
+                /** @description The address of the workspace: `stroopwafel`. */
                 workspace: string;
             };
             cookie?: never;
@@ -1964,7 +1964,7 @@ export interface paths {
             query?: never;
             header?: never;
             path: {
-                /** @description The address of the workspace: `harbour-bikes`. */
+                /** @description The address of the workspace: `stroopwafel`. */
                 workspace: string;
             };
             cookie?: never;
@@ -1984,7 +1984,7 @@ export interface paths {
             query?: never;
             header?: never;
             path: {
-                /** @description The address of the workspace: `harbour-bikes`. */
+                /** @description The address of the workspace: `stroopwafel`. */
                 workspace: string;
             };
             cookie?: never;
@@ -2004,7 +2004,7 @@ export interface paths {
             query?: never;
             header?: never;
             path: {
-                /** @description The address of the workspace: `harbour-bikes`. */
+                /** @description The address of the workspace: `stroopwafel`. */
                 workspace: string;
             };
             cookie?: never;
@@ -2024,7 +2024,7 @@ export interface paths {
             query?: never;
             header?: never;
             path: {
-                /** @description The address of the workspace: `harbour-bikes`. */
+                /** @description The address of the workspace: `stroopwafel`. */
                 workspace: string;
             };
             cookie?: never;
@@ -2041,7 +2041,7 @@ export interface paths {
                 };
                 header?: never;
                 path: {
-                    /** @description The address of the workspace: `harbour-bikes`. */
+                    /** @description The address of the workspace: `stroopwafel`. */
                     workspace: string;
                 };
                 cookie?: never;
@@ -2083,7 +2083,7 @@ export interface paths {
             query?: never;
             header?: never;
             path: {
-                /** @description The address of the workspace: `harbour-bikes`. */
+                /** @description The address of the workspace: `stroopwafel`. */
                 workspace: string;
             };
             cookie?: never;
@@ -2106,7 +2106,7 @@ export interface paths {
                 };
                 header?: never;
                 path: {
-                    /** @description The address of the workspace: `harbour-bikes`. */
+                    /** @description The address of the workspace: `stroopwafel`. */
                     workspace: string;
                 };
                 cookie?: never;
@@ -2151,7 +2151,7 @@ export interface paths {
             query?: never;
             header?: never;
             path: {
-                /** @description The address of the workspace: `harbour-bikes`. */
+                /** @description The address of the workspace: `stroopwafel`. */
                 workspace: string;
             };
             cookie?: never;
@@ -2172,7 +2172,7 @@ export interface paths {
                     "If-None-Match"?: string;
                 };
                 path: {
-                    /** @description The address of the workspace: `harbour-bikes`. */
+                    /** @description The address of the workspace: `stroopwafel`. */
                     workspace: string;
                     /** @description The file: its id. */
                     id: number;
@@ -2252,7 +2252,7 @@ export interface paths {
             query?: never;
             header?: never;
             path: {
-                /** @description The address of the workspace: `harbour-bikes`. */
+                /** @description The address of the workspace: `stroopwafel`. */
                 workspace: string;
             };
             cookie?: never;
@@ -2268,7 +2268,7 @@ export interface paths {
                 query?: never;
                 header?: never;
                 path: {
-                    /** @description The address of the workspace: `harbour-bikes`. */
+                    /** @description The address of the workspace: `stroopwafel`. */
                     workspace: string;
                     /** @description The secret in the address. */
                     token: string;
@@ -2319,7 +2319,7 @@ export interface paths {
             query?: never;
             header?: never;
             path: {
-                /** @description The address of the workspace: `harbour-bikes`. */
+                /** @description The address of the workspace: `stroopwafel`. */
                 workspace: string;
             };
             cookie?: never;
@@ -2335,7 +2335,7 @@ export interface paths {
                 query?: never;
                 header?: never;
                 path: {
-                    /** @description The address of the workspace: `harbour-bikes`. */
+                    /** @description The address of the workspace: `stroopwafel`. */
                     workspace: string;
                 };
                 cookie?: never;
@@ -2776,7 +2776,7 @@ export interface components {
         /** @description A person's or a bot's id, or their handle. */
         UserRef: number | string;
         ListMessages: {
-            /** @description A channel: its name, or its id. Or a person: @tom */
+            /** @description A channel: its name, or its id. Or a person: @daan */
             channel: components["schemas"]["ChannelRef"];
             /**
              * Format: int64
@@ -2811,7 +2811,7 @@ export interface components {
         SearchMessages: {
             /** @description What to look for. Put words that stand together between double quotes */
             query: string;
-            /** @description Only in this channel, or with this person: @tom */
+            /** @description Only in this channel, or with this person: @daan */
             channel?: components["schemas"]["ChannelRef"] | null;
             /** @description Only from this person or bot */
             author?: components["schemas"]["UserRef"] | null;
@@ -2839,7 +2839,7 @@ export interface components {
             message_id: number;
         };
         SendMessage: {
-            /** @description A channel: its name, or its id. Or a person: @tom */
+            /** @description A channel: its name, or its id. Or a person: @daan */
             channel: components["schemas"]["ChannelRef"];
             /**
              * @description What it says, in Markdown. It may be left out when there are files
@@ -2907,7 +2907,7 @@ export interface components {
         };
         /** @description The same for what can be done to a direct message too. */
         OneChat: {
-            /** @description A channel: its name, or its id. Or a person: @tom */
+            /** @description A channel: its name, or its id. Or a person: @daan */
             channel: components["schemas"]["ChannelRef"];
         };
         CreateChannel: {
@@ -2952,7 +2952,7 @@ export interface components {
             sure?: boolean;
         };
         ListMembers: {
-            /** @description A channel: its name, or its id. Or a person: @tom */
+            /** @description A channel: its name, or its id. Or a person: @daan */
             channel: components["schemas"]["ChannelRef"];
             /**
              * Format: uint32
@@ -2977,7 +2977,7 @@ export interface components {
         };
         /** @description A place in a channel: everything up to it has been read. */
         MarkRead: {
-            /** @description A channel: its name, or its id. Or a person: @tom */
+            /** @description A channel: its name, or its id. Or a person: @daan */
             channel: components["schemas"]["ChannelRef"];
             /**
              * Format: int64
@@ -2987,7 +2987,7 @@ export interface components {
         };
         /** @description What you want to hear of a channel. */
         SetNotify: {
-            /** @description A channel: its name, or its id. Or a person: @tom */
+            /** @description A channel: its name, or its id. Or a person: @daan */
             channel: components["schemas"]["ChannelRef"];
             /** @description What to hear of */
             notify: components["schemas"]["Level"];
@@ -3089,7 +3089,7 @@ export interface components {
             name?: string | null;
             /** @description The new handle of a bot. Yours is in your account */
             handle?: string | null;
-            /** @description The new status, such as At the workshop. "" takes it away */
+            /** @description The new status, such as In the office. "" takes it away */
             status?: string | null;
             /**
              * Format: upload
@@ -3455,11 +3455,11 @@ export interface components {
              * @description On the server.
              */
             id: number;
-            /** @description What stands behind the server's address: `harbour-bikes`. */
+            /** @description What stands behind the server's address: `stroopwafel`. */
             address: string;
             /** @description What people see. */
             name: string;
-            /** @description The whole address: `https://chat.example.com/harbour-bikes`. That of a file in `data` joins to it. */
+            /** @description The whole address: `https://chat.example.com/stroopwafel`. That of a file in `data` joins to it. */
             url: string;
         };
         Workspace: {
@@ -3468,7 +3468,7 @@ export interface components {
              * @description On the server. What a browser keeps for this workspace is under it.
              */
             id: number;
-            /** @description What stands behind the server's address: `harbour-bikes`. */
+            /** @description What stands behind the server's address: `stroopwafel`. */
             address: string;
             /** @description What people see. */
             name: string;
@@ -3500,7 +3500,7 @@ export interface components {
             role: string;
             /** @description Empty when it is not set. */
             status: string;
-            /** @description A path from the root of the server: `/harbour-bikes/files/12/anna.png`. */
+            /** @description A path from the root of the server: `/stroopwafel/files/12/anna.png`. */
             avatar_url: string | null;
             /**
              * Format: unix-ms
@@ -3609,7 +3609,7 @@ export interface components {
              * @description Of a picture, in pixels, as it is shown. `null` when nobody said it.
              */
             height: number | null;
-            /** @description A path from the root of the server: `/harbour-bikes/files/12/plan.pdf`. */
+            /** @description A path from the root of the server: `/stroopwafel/files/12/plan.pdf`. */
             url: string;
             /**
              * Format: unix-ms
@@ -3752,7 +3752,7 @@ export interface components {
              * @description On the server.
              */
             id: number;
-            /** @description What stands behind the server’s address: `harbour-bikes`. */
+            /** @description What stands behind the server’s address: `stroopwafel`. */
             address: string;
             /** @description What people see. */
             name: string;
@@ -3800,7 +3800,7 @@ export interface components {
              * @description On the server.
              */
             id: number;
-            /** @description What stands behind the server's address: `harbour-bikes`. */
+            /** @description What stands behind the server's address: `stroopwafel`. */
             address: string;
             /** @description What people see. */
             name: string;
@@ -4901,7 +4901,7 @@ export interface components {
             action: string;
             /** @description The name of the workspace. `null` when it is about the server. */
             workspace_name: string | null;
-            /** @description What stands behind the server’s address: `harbour-bikes`. `null` when it is about the server. */
+            /** @description What stands behind the server’s address: `stroopwafel`. `null` when it is about the server. */
             workspace_address: string | null;
             /** @description To whom or to what, in names. What others wrote stands between quotes. */
             lines: string[];
@@ -6848,7 +6848,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                /** @description The address of the workspace: `harbour-bikes`. */
+                /** @description The address of the workspace: `stroopwafel`. */
                 workspace: string;
             };
             cookie?: never;
@@ -6894,7 +6894,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                /** @description The address of the workspace: `harbour-bikes`. */
+                /** @description The address of the workspace: `stroopwafel`. */
                 workspace: string;
             };
             cookie?: never;
@@ -6939,7 +6939,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                /** @description The address of the workspace: `harbour-bikes`. */
+                /** @description The address of the workspace: `stroopwafel`. */
                 workspace: string;
             };
             cookie?: never;
@@ -6984,7 +6984,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                /** @description The address of the workspace: `harbour-bikes`. */
+                /** @description The address of the workspace: `stroopwafel`. */
                 workspace: string;
             };
             cookie?: never;
@@ -7029,7 +7029,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                /** @description The address of the workspace: `harbour-bikes`. */
+                /** @description The address of the workspace: `stroopwafel`. */
                 workspace: string;
             };
             cookie?: never;
@@ -7076,7 +7076,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                /** @description The address of the workspace: `harbour-bikes`. */
+                /** @description The address of the workspace: `stroopwafel`. */
                 workspace: string;
             };
             cookie?: never;
@@ -7123,7 +7123,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                /** @description The address of the workspace: `harbour-bikes`. */
+                /** @description The address of the workspace: `stroopwafel`. */
                 workspace: string;
             };
             cookie?: never;
@@ -7170,7 +7170,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                /** @description The address of the workspace: `harbour-bikes`. */
+                /** @description The address of the workspace: `stroopwafel`. */
                 workspace: string;
             };
             cookie?: never;
@@ -7217,7 +7217,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                /** @description The address of the workspace: `harbour-bikes`. */
+                /** @description The address of the workspace: `stroopwafel`. */
                 workspace: string;
             };
             cookie?: never;
@@ -7263,7 +7263,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                /** @description The address of the workspace: `harbour-bikes`. */
+                /** @description The address of the workspace: `stroopwafel`. */
                 workspace: string;
             };
             cookie?: never;
@@ -7308,7 +7308,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                /** @description The address of the workspace: `harbour-bikes`. */
+                /** @description The address of the workspace: `stroopwafel`. */
                 workspace: string;
             };
             cookie?: never;
@@ -7353,7 +7353,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                /** @description The address of the workspace: `harbour-bikes`. */
+                /** @description The address of the workspace: `stroopwafel`. */
                 workspace: string;
             };
             cookie?: never;
@@ -7400,7 +7400,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                /** @description The address of the workspace: `harbour-bikes`. */
+                /** @description The address of the workspace: `stroopwafel`. */
                 workspace: string;
             };
             cookie?: never;
@@ -7447,7 +7447,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                /** @description The address of the workspace: `harbour-bikes`. */
+                /** @description The address of the workspace: `stroopwafel`. */
                 workspace: string;
             };
             cookie?: never;
@@ -7494,7 +7494,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                /** @description The address of the workspace: `harbour-bikes`. */
+                /** @description The address of the workspace: `stroopwafel`. */
                 workspace: string;
             };
             cookie?: never;
@@ -7541,7 +7541,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                /** @description The address of the workspace: `harbour-bikes`. */
+                /** @description The address of the workspace: `stroopwafel`. */
                 workspace: string;
             };
             cookie?: never;
@@ -7586,7 +7586,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                /** @description The address of the workspace: `harbour-bikes`. */
+                /** @description The address of the workspace: `stroopwafel`. */
                 workspace: string;
             };
             cookie?: never;
@@ -7633,7 +7633,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                /** @description The address of the workspace: `harbour-bikes`. */
+                /** @description The address of the workspace: `stroopwafel`. */
                 workspace: string;
             };
             cookie?: never;
@@ -7680,7 +7680,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                /** @description The address of the workspace: `harbour-bikes`. */
+                /** @description The address of the workspace: `stroopwafel`. */
                 workspace: string;
             };
             cookie?: never;
@@ -7726,7 +7726,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                /** @description The address of the workspace: `harbour-bikes`. */
+                /** @description The address of the workspace: `stroopwafel`. */
                 workspace: string;
             };
             cookie?: never;
@@ -7772,7 +7772,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                /** @description The address of the workspace: `harbour-bikes`. */
+                /** @description The address of the workspace: `stroopwafel`. */
                 workspace: string;
             };
             cookie?: never;
@@ -7819,7 +7819,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                /** @description The address of the workspace: `harbour-bikes`. */
+                /** @description The address of the workspace: `stroopwafel`. */
                 workspace: string;
             };
             cookie?: never;
@@ -7865,7 +7865,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                /** @description The address of the workspace: `harbour-bikes`. */
+                /** @description The address of the workspace: `stroopwafel`. */
                 workspace: string;
             };
             cookie?: never;
@@ -7912,7 +7912,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                /** @description The address of the workspace: `harbour-bikes`. */
+                /** @description The address of the workspace: `stroopwafel`. */
                 workspace: string;
             };
             cookie?: never;
@@ -7957,7 +7957,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                /** @description The address of the workspace: `harbour-bikes`. */
+                /** @description The address of the workspace: `stroopwafel`. */
                 workspace: string;
             };
             cookie?: never;
@@ -8003,7 +8003,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                /** @description The address of the workspace: `harbour-bikes`. */
+                /** @description The address of the workspace: `stroopwafel`. */
                 workspace: string;
             };
             cookie?: never;
@@ -8048,7 +8048,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                /** @description The address of the workspace: `harbour-bikes`. */
+                /** @description The address of the workspace: `stroopwafel`. */
                 workspace: string;
             };
             cookie?: never;
@@ -8095,7 +8095,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                /** @description The address of the workspace: `harbour-bikes`. */
+                /** @description The address of the workspace: `stroopwafel`. */
                 workspace: string;
             };
             cookie?: never;
@@ -8140,7 +8140,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                /** @description The address of the workspace: `harbour-bikes`. */
+                /** @description The address of the workspace: `stroopwafel`. */
                 workspace: string;
             };
             cookie?: never;
@@ -8185,7 +8185,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                /** @description The address of the workspace: `harbour-bikes`. */
+                /** @description The address of the workspace: `stroopwafel`. */
                 workspace: string;
             };
             cookie?: never;
@@ -8232,7 +8232,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                /** @description The address of the workspace: `harbour-bikes`. */
+                /** @description The address of the workspace: `stroopwafel`. */
                 workspace: string;
             };
             cookie?: never;
@@ -8279,7 +8279,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                /** @description The address of the workspace: `harbour-bikes`. */
+                /** @description The address of the workspace: `stroopwafel`. */
                 workspace: string;
             };
             cookie?: never;
@@ -8327,7 +8327,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                /** @description The address of the workspace: `harbour-bikes`. */
+                /** @description The address of the workspace: `stroopwafel`. */
                 workspace: string;
             };
             cookie?: never;
@@ -8374,7 +8374,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                /** @description The address of the workspace: `harbour-bikes`. */
+                /** @description The address of the workspace: `stroopwafel`. */
                 workspace: string;
             };
             cookie?: never;
@@ -8420,7 +8420,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                /** @description The address of the workspace: `harbour-bikes`. */
+                /** @description The address of the workspace: `stroopwafel`. */
                 workspace: string;
             };
             cookie?: never;
@@ -8465,7 +8465,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                /** @description The address of the workspace: `harbour-bikes`. */
+                /** @description The address of the workspace: `stroopwafel`. */
                 workspace: string;
             };
             cookie?: never;
@@ -8513,7 +8513,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                /** @description The address of the workspace: `harbour-bikes`. */
+                /** @description The address of the workspace: `stroopwafel`. */
                 workspace: string;
             };
             cookie?: never;
@@ -8559,7 +8559,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                /** @description The address of the workspace: `harbour-bikes`. */
+                /** @description The address of the workspace: `stroopwafel`. */
                 workspace: string;
             };
             cookie?: never;
@@ -8605,7 +8605,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                /** @description The address of the workspace: `harbour-bikes`. */
+                /** @description The address of the workspace: `stroopwafel`. */
                 workspace: string;
             };
             cookie?: never;
@@ -8651,7 +8651,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                /** @description The address of the workspace: `harbour-bikes`. */
+                /** @description The address of the workspace: `stroopwafel`. */
                 workspace: string;
             };
             cookie?: never;
@@ -8699,7 +8699,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                /** @description The address of the workspace: `harbour-bikes`. */
+                /** @description The address of the workspace: `stroopwafel`. */
                 workspace: string;
             };
             cookie?: never;
@@ -8745,7 +8745,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                /** @description The address of the workspace: `harbour-bikes`. */
+                /** @description The address of the workspace: `stroopwafel`. */
                 workspace: string;
             };
             cookie?: never;
@@ -8791,7 +8791,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                /** @description The address of the workspace: `harbour-bikes`. */
+                /** @description The address of the workspace: `stroopwafel`. */
                 workspace: string;
             };
             cookie?: never;
@@ -8839,7 +8839,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                /** @description The address of the workspace: `harbour-bikes`. */
+                /** @description The address of the workspace: `stroopwafel`. */
                 workspace: string;
             };
             cookie?: never;
@@ -8885,7 +8885,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                /** @description The address of the workspace: `harbour-bikes`. */
+                /** @description The address of the workspace: `stroopwafel`. */
                 workspace: string;
             };
             cookie?: never;
@@ -8930,7 +8930,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                /** @description The address of the workspace: `harbour-bikes`. */
+                /** @description The address of the workspace: `stroopwafel`. */
                 workspace: string;
             };
             cookie?: never;
@@ -8975,7 +8975,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                /** @description The address of the workspace: `harbour-bikes`. */
+                /** @description The address of the workspace: `stroopwafel`. */
                 workspace: string;
             };
             cookie?: never;
@@ -9022,7 +9022,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                /** @description The address of the workspace: `harbour-bikes`. */
+                /** @description The address of the workspace: `stroopwafel`. */
                 workspace: string;
             };
             cookie?: never;
@@ -9069,7 +9069,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                /** @description The address of the workspace: `harbour-bikes`. */
+                /** @description The address of the workspace: `stroopwafel`. */
                 workspace: string;
             };
             cookie?: never;
@@ -9605,7 +9605,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                /** @description The address of the workspace: `harbour-bikes`. */
+                /** @description The address of the workspace: `stroopwafel`. */
                 workspace: string;
             };
             cookie?: never;
@@ -9643,7 +9643,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                /** @description The address of the workspace: `harbour-bikes`. */
+                /** @description The address of the workspace: `stroopwafel`. */
                 workspace: string;
             };
             cookie?: never;
@@ -9681,7 +9681,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                /** @description The address of the workspace: `harbour-bikes`. */
+                /** @description The address of the workspace: `stroopwafel`. */
                 workspace: string;
             };
             cookie?: never;
@@ -9719,7 +9719,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                /** @description The address of the workspace: `harbour-bikes`. */
+                /** @description The address of the workspace: `stroopwafel`. */
                 workspace: string;
             };
             cookie?: never;
@@ -9757,7 +9757,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                /** @description The address of the workspace: `harbour-bikes`. */
+                /** @description The address of the workspace: `stroopwafel`. */
                 workspace: string;
             };
             cookie?: never;
@@ -9795,7 +9795,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                /** @description The address of the workspace: `harbour-bikes`. */
+                /** @description The address of the workspace: `stroopwafel`. */
                 workspace: string;
             };
             cookie?: never;

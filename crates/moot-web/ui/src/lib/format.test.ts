@@ -72,5 +72,5 @@ test("counts, sizes and lists of names", () => {
     [1_440_000, "1.4 MB"], [2_000_000, "2 MB"], [9_990_000, "10 MB"], [52_428_800, "52 MB"], [5e9, "5 GB"], [5e12, "5000 GB"],
   ];
   for (const [bytes, words] of sizes) expect(size(bytes), `${bytes}`).toBe(words);
-  expect([names([]), names(["Tom"]), names(["Priya", "Tom"]), names(["Tom", "Priya", "you"])]).toEqual(["", "Tom", "Priya and Tom", "Tom, Priya and you"]);
+  expect([names([]), names(["Daan"]), names(["Priya", "Daan"]), names(["Daan", "Priya", "you"])]).toEqual(["", "Daan", "Priya and Daan", "Daan, Priya and you"]);
 });

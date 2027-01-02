@@ -34,7 +34,7 @@ done
 
 # The chart takes a path, not the login secret, and needs its mount.
 login=(--set-string config.oidc_issuer=https://id.example.com,config.oidc_client_id=moot \
-  --set-string 'config.oidc_name=Harbour ID,config.oidc_client_secret_file=/run/secrets/moot/oidc-secret')
+  --set-string 'config.oidc_name=Stroopwafel ID,config.oidc_client_secret_file=/run/secrets/moot/oidc-secret')
 if helm template moot "$chart" --set host="$host" "${login[@]}" >/dev/null 2>&1; then fail 'accepted a missing secretName'; fi
 
 # Settings are text, including a size given as a number of bytes.
@@ -122,22 +122,22 @@ grep -q '^# database = "sqlite" *# default$' <<<"$settings"
 grep -q '^# uploads = "local" *# default$' <<<"$settings"
 grep -q '^oidc_client_secret_file = "/run/secrets/moot/oidc-secret" *# line ' <<<"$settings"
 [[ $settings != *not-a-real-secret* ]] || fail 'config printed the login secret'
-request api/v1/server.info --json '{}' | jq -e '.provider == "Harbour ID"'
+request api/v1/server.info --json '{}' | jq -e '.provider == "Stroopwafel ID"'
 link=$(kubectl -n moot exec moot-0 -- moot setup-link)
 [[ $link == "https://$host/setup#"?* ]] || fail 'wrong setup address'
 # Use the same software passkey as the browser tests. No link, challenge or cookie goes to the log.
-jq -n --arg token "${link#*#}" '{token: $token, workspace_name: "Harbour", workspace_address: "harbour", handle: "mia", name: "Mia"}' |
+jq -n --arg token "${link#*#}" '{token: $token, workspace_name: "Stroopwafel", workspace_address: "stroopwafel", handle: "sanne", name: "Sanne"}' |
   request api/v1/setup.start --json @- |
   node --input-type=module -e '
     import { readFileSync } from "node:fs";
     import { Passkey } from "./crates/moot-web/ui/e2e/passkey.ts";
     const { input } = Passkey.make(JSON.parse(readFileSync(0, "utf8")), process.argv[1]);
     console.log(JSON.stringify(input));' "https://$host" |
-  request api/v1/setup.finish --json @- -c "$work/session" | jq -e '.workspace.address == "harbour"'
-message=$(request harbour/api/v1/message.send -b "$work/session" --json '{"channel":"general","text":"Still here"}' | jq -er .id)
+  request api/v1/setup.finish --json @- -c "$work/session" | jq -e '.workspace.address == "stroopwafel"'
+message=$(request stroopwafel/api/v1/message.send -b "$work/session" --json '{"channel":"general","text":"Still here"}' | jq -er .id)
 read_back() {
   ready
-  request harbour/api/v1/message.show -b "$work/session" --json "{\"message_id\":$message}" | jq -e '.text == "Still here"'
+  request stroopwafel/api/v1/message.show -b "$work/session" --json "{\"message_id\":$message}" | jq -e '.text == "Still here"'
 }
 
 # A settings change alone must roll the pod. Losing the replacement must not lose the message either.
@@ -151,7 +151,7 @@ kubectl -n moot wait --for=create pod/moot-0 --timeout=60s
 kubectl -n moot wait --for=condition=Ready pod/moot-0 --timeout=90s
 [[ $(uid pod/moot-0) != "$second" ]] || fail 'the pod was not replaced'
 read_back
-link=$(kubectl -n moot exec moot-0 -- moot sign-in-link mia)
+link=$(kubectl -n moot exec moot-0 -- moot sign-in-link sanne)
 [[ $link == "https://$host/link#"?* ]] || fail 'wrong sign-in address'
 
 # The gateway namespace can reach the same Service, but not its Prometheus port.

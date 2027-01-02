@@ -195,7 +195,7 @@ mod tests {
     async fn only_events_for_the_receiver_wait_and_a_browser_counts_once() {
         let clock = Clock::stopped_at(Time(1_800_000_000_000));
         let server = demo::server(Settings { clock: clock.clone(), ..Default::default() }).await.unwrap();
-        let shop = server.at("harbour-bikes");
+        let shop = server.at("stroopwafel");
         for app in server.workspaces() {
             let now = clock.now();
             app.store

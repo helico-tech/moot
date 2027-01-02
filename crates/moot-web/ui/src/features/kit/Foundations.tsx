@@ -38,7 +38,7 @@ const TYPE: [string, string, string, string, string][] = [
   ["tag", "text-tag", "11/16, phone 12/16", "500, pills 600", "Bot"],
   ["small", "text-xs", "12/16, phone 13/18", "400, labels 500", "Last reply at 09:41"],
   ["ui", "text-sm", "14/20, phone 16/22", "400, buttons 500", "Create a channel"],
-  ["message", "text-base", "15/22, phone 16/24", "400, author 600", "The new front rack is in. Have a look."],
+  ["message", "text-base", "15/22, phone 16/24", "400, author 600", "The new dashboard is on staging. Have a look."],
   ["code", "text-code font-mono", "13/20, phone 14/20", "400", "moot serve --demo"],
   ["title", "text-title", "17/24", "600", "Notifications"],
   ["hero", "text-hero", "22/28", "600, −0.01em", "Set up moot"],

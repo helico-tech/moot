@@ -49,7 +49,7 @@ max_upload = "100MB"
 #oidc_client_secret_file = "~/.config/moot/oidc-secret"
 
 # What stands on the button, after "Sign in with".
-#oidc_name = "Harbour ID"
+#oidc_name = "Stroopwafel ID"
 
 # Logging and metrics
 

@@ -1143,7 +1143,7 @@ An effect must not return what `scrollIntoView` does: in newer browsers that is 
 `public/manifest.webmanifest`. No Vite plugin.
 
 The manifest is for the server, which is one app. The worker is registered once per workspace, with
-`register("/sw.js", { scope: "/harbour-bikes/" })`: a scope below the script's own folder is allowed, and each registration has its
+`register("/sw.js", { scope: "/stroopwafel/" })`: a scope below the script's own folder is allowed, and each registration has its
 own subscription.
 
 ```json
@@ -1169,7 +1169,7 @@ own subscription.
 handler and no cache. [`app/push.ts`](../../crates/moot-web/ui/src/app/push.ts) is the page's side. What M4-04 found:
 
 - **Not `navigator.serviceWorker.ready`.** It waits for a worker of the address that the page was loaded at. The home page on a phone
-  is `/harbour-bikes`, which is outside the scope `/harbour-bikes/`, so there it waits without end, also after the router has gone on.
+  is `/stroopwafel`, which is outside the scope `/stroopwafel/`, so there it waits without end, also after the router has gone on.
   What `register()` gives is the right one; before `subscribe` it has to be `activated`.
 - For the same reason the worker finds a window with `includeUncontrolled: true` and the path, and not by what it controls.
 - `requestPermission()` comes first in the press, before anything is waited for: Safari and Firefox refuse it later.

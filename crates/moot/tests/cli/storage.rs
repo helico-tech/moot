@@ -220,12 +220,12 @@ async fn round_trip(database: &str, uploads: &str) {
         assert!(has("postgres_init", "--postgres-init"));
     }
     let key = token(&server, cookie).await;
-    let url = link(&["sign-in-link", "mia"]);
+    let url = link(&["sign-in-link", "sanne"]);
     let secret = url.strip_prefix(&format!("{}/link#", server.url())).unwrap();
     let used = post(&server, "auth.use_link", "", json!({"token": secret}).to_string()).await;
     assert_eq!(used.status(), 200);
     let sign_in = |server: &Server| {
-        assert_eq!(login(home, &format!("{}/harbour-bikes", server.url()), &key).0, Some(0));
+        assert_eq!(login(home, &format!("{}/stroopwafel", server.url()), &key).0, Some(0));
     };
     sign_in(&server);
 
@@ -234,7 +234,7 @@ async fn round_trip(database: &str, uploads: &str) {
         assert_eq!(code, Some(0), "{args:?}");
         serde_json::from_str::<Value>(&stdout).unwrap()
     };
-    let mut bytes = b"%PDF-1.7\n\x00\xffHarbour Bikes\n".to_vec();
+    let mut bytes = b"%PDF-1.7\n\x00\xffStroopwafel Software\n".to_vec();
     if remote {
         // Cross the 8 MiB multipart boundary and verify the short final part too.
         bytes.resize(8 * 1024 * 1024, 42);
@@ -252,7 +252,7 @@ async fn round_trip(database: &str, uploads: &str) {
     let message = sent["id"].as_i64().unwrap().to_string();
     let file = sent["files"][0]["id"].as_i64().unwrap().to_string();
     if sas {
-        let path = format!("/harbour-bikes/files/{file}/plan.pdf");
+        let path = format!("/stroopwafel/files/{file}/plan.pdf");
         assert!(sent["files"][0]["url"] == path);
         let anonymous = reqwest::get(format!("{}{path}", server.url())).await.unwrap();
         assert_eq!(anonymous.status(), 401);

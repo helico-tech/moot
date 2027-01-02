@@ -1,0 +1,30 @@
+289d 06:10 daan This channel is about everything under the app: the servers, the database and the tests.
+289d 05:49 priya Good idea. I’ll write here when I change something in the database.
+264d 23:18 priya Making a large PDF needs a lot of memory, because the app loads all pictures first. I’m changing it, so that it loads them one by one.
+264d 23:10 daan Good that you found it. With a few big customers at once, that could have stopped the server.
+180d 04:28 sam Do we have a backup of last Friday? A customer deleted an invoice by mistake.
+180d 04:26 omar Yes, we have one of every night, for 30 days. Which customer is it?
+180d 04:25 sam I’ve sent you the name and the number of the invoice.
+180d 03:59 omar The invoice is back. I restored only that one, and nothing else changed.
+87d 22:16 omar We’re on the new servers now. The old ones stay on until the end of the month, in case we have to go back.
+33d 04:40 lee my first change to the database is live! it’s only one new column
+33d 04:32 priya Well done! You also tested how to undo it, and many people forget that.
+20d 03:23 daan Please test the export when you change the table with the invoices. It failed twice last week, because a column had a new name.
+20d 03:18 priya I’ve added a test that does this for every pull request. Now we can’t forget it.
+8d 23:46 aiko Can somebody show me how the app makes a PDF? I’d like to know what I can change in the design.
+8d 23:44 priya Sure. Come by at ten tomorrow, it takes fifteen minutes.
+2d 03:27 priya The export now uses the time zone of the customer. Before, an invoice from late in the evening got the date of the next day.
+1d 05:28 daan This is how the parts of version 2.4 work together. The queue and the PDF worker are new.
+📎 architecture.webp How 2.4 fits together.webp
+1d 02:20 daan Somebody asked why there is a queue. Many customers want their PDF in the same week, and with a queue the app stays fast for everybody else.
+0d 05:31 omar How fast the app answered in the last seven days, in one picture. The high part is the morning when the mail server stopped.
+📎 week.webp Answer times of seven days.webp
+0d 05:29 sam Thanks, now I can show the customers who asked that it was only one morning.
+0d 04:54 priya This is how the new index for the search works. I took a picture before somebody cleans the whiteboard.
+📎 whiteboard.webp The index on the whiteboard.webp
+0d 01:35 aiko Four pictures of 2.4 for the help pages. Is everything in them right?
+📎 invoices.webp List of invoices.webp
+📎 reminder.webp Send a reminder.webp
+📎 phone.webp Invoice on a phone.webp
+📎 year.webp Choose a year.webp
+0d 00:49 priya Yes, all four are right. I checked the amounts too.

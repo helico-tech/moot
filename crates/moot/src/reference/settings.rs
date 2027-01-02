@@ -145,7 +145,7 @@ fn client(rows: &mut Vec<Value>) {
         "name": "login_address", "purpose": "Choose the server or workspace for a saved login.",
         "toml": "—", "env": "—", "cli": "—", "commands": "login, logout",
         "values": "HTTP or HTTPS origin, optionally followed by one workspace of ASCII letters, digits or hyphens. A trailing slash is optional.",
-        "default": "Required for login. The current login for logout.", "example": "moot login https://chat.example.com/harbour-bikes",
+        "default": "Required for login. The current login for logout.", "example": "moot login https://chat.example.com/stroopwafel",
         "rules": "An empty address is invalid. If the positional address and --server are both given, they must agree. A workspace login becomes current. A server login does not displace a different current login. Applies on the next command."
     }));
     rows.push(json!({

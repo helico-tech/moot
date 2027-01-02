@@ -19,7 +19,7 @@ const SIZES = {
 const letters = new Intl.Segmenter();
 const first = (word: string) => [...letters.segment(word)][0]?.segment.toUpperCase() ?? "";
 
-/** Of the first name and the last one, which starts with a capital: "Noor de Vries" is NV, "Aiko Tanaka 田中愛子" is AT. Of one word its first two letters. */
+/** Of the first name and the last one, which starts with a capital: "Noor el Amrani" is NA, "Aiko Tanaka 田中愛子" is AT. Of one word its first two letters. */
 export function initials(name: string) {
   const [one = "", ...more] = name.split(/\s+/).filter(Boolean);
   const last = more.findLast((word) => /^\p{Lu}/u.test(word)) ?? more.at(-1);

@@ -61,7 +61,7 @@ pub fn sample(id: &str) -> Value {
         // No question has this one.
         "allow.show" => json!({"secret": "nothing"}),
         "allow.answer" => json!({"secret": "nothing", "allow": true}),
-        "auth.demo" => json!({"handle": "mia"}),
+        "auth.demo" => json!({"handle": "sanne"}),
         // Nobody has this one, and olga is the first account.
         "auth.revoke_session" => json!({"session_id": 999_999}),
         "account.update" => json!({"handle": "a-new-one"}),
@@ -81,7 +81,7 @@ pub fn sample(id: &str) -> Value {
         "user.list" => json!({"limit": 2}),
         // Who is asked about is active, and the owner: the second one changes nothing, and the third is the wrong one.
         "user.show" | "user.reactivate" | "user.deactivate" => json!({"user": "@olga"}),
-        "user.update" => json!({"status": "At the workshop"}),
+        "user.update" => json!({"status": "In the office"}),
         "user.set_role" => json!({"user": "@olga", "role": "owner"}),
         "user.create_bot" => json!({"handle": "stock-bot", "name": "Stock bot"}),
         "token.create" => json!({"name": "laptop"}),

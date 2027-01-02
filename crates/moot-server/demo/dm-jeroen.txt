@@ -1,0 +1,7 @@
+16d 04:05 jeroen-van-oldenbarnevelt Hello Sanne, I have a hotel for the trade fair: three rooms with breakfast, ten minutes on foot from hall 4.
+16d 03:50 sanne That’s perfect. Do they have a place where we can practise our demo?
+16d 03:41 jeroen-van-oldenbarnevelt Yes, a small meeting room. I reserved it for the first evening, from seven to nine.
+3d 02:20 jeroen-van-oldenbarnevelt Our train leaves at 06:12. I’ve reserved seats at a table, so that we can go through the price list on the way.
+3d 02:02 sanne That’s early! I’ll bring coffee for all of us.
+2d 23:40 jeroen-van-oldenbarnevelt And this is the price list. I have corrected two prices.
+📎 prices.csv Stroopwafel Software price list for the trade fair 2026, all plans and extras, for a month or for a year (corrected).csv

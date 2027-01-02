@@ -1,0 +1,19 @@
+41d 05:20 sanne Do you have a minute? It’s about the rent of our office.
+41d 05:12 daan Yes, tell me.
+41d 05:10 sanne We can stay for one more year, or for three years at the same price. I’d rather take three.
+41d 04:51 daan Me too. We’ve just built the big meeting room, and I don’t want to move.
+12d 02:40 daan Omar asked for Fridays off in April. I said yes, I hope that’s all right.
+12d 02:31 sanne Of course. Thank you for telling me.
+2d 06:02 sanne Priya says that the PDF of a year can have more than 5,000 invoices. What do we tell our customers?
+2d 05:58 daan She’s right, but then it takes more than a minute. I’d rather say 5,000 and be safe.
+2d 05:57 sanne Then we say 5,000.
+1d 04:10 daan For your talk with the accountants: a PDF, and an export with the list and a short explanation. The last one is the new sound when an invoice is paid.
+📎 invoices.pdf Invoices 2025.pdf
+📎 export.zip Invoices 2025.zip
+📎 paid.wav Invoice paid.wav
+1d 03:58 sanne Thank you! I like the sound, it’s short and friendly.
+0d 03:20 daan I’ll join your call with the bank at five. Should I prepare something?
+0d 03:16 sanne Only how our backups work. They asked about that last time.
+0d 03:15 daan I have a page about it. I’ll bring that.
+0d 03:14 sanne Perfect, thank you.
+0d 00:16 daan The bank has just called: they want to start at half past five. Is that OK for you?

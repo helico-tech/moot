@@ -19,14 +19,14 @@ Press Ctrl+C to stop the demo and discard your changes before starting your own 
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="site/public/shots/conversation--thread-open--desktop-dark.png">
-  <img src="site/public/shots/conversation--thread-open--desktop-light.png" width="100%" alt="The Harbour Bikes team chatting in #general with a thread open alongside the conversation">
+  <img src="site/public/shots/conversation--thread-open--desktop-light.png" width="100%" alt="The Stroopwafel Software team chatting in #general with a thread open alongside the conversation">
 </picture>
 
 Search across conversations on desktop or catch up on your phone.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="site/public/shots/search--results--desktop-dark.png">
-  <img src="site/public/shots/search--results--desktop-light.png" width="76%" alt="Search results for “frame” with filters for channel, author and date">
+  <img src="site/public/shots/search--results--desktop-light.png" width="76%" alt="Search results for “export” with filters for channel, author and date">
 </picture>
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="site/public/shots/conversation--long--phone-dark.png">
@@ -163,13 +163,13 @@ The same program is the command line. Make an access token in the browser, under
 can write is enough for all of this:
 
 ```sh
-moot login https://chat.example.com/harbour-bikes   # asks for the token, and shows nothing of it
+moot login https://chat.example.com/stroopwafel   # asks for the token, and shows nothing of it
 moot channels
-moot send general "The new rack is in."
-git log -1 | moot send @tom -                       # to one person, with the text from another program
+moot send general "Version 2.4 is live."
+git log -1 | moot send @daan -                       # to one person, with the text from another program
 moot read general --limit 20
-moot search summer fair
-moot send website "The drawing." --files plan.pdf   # a file on this computer goes along
+moot search trade fair
+moot send website "The plan for May." --files plan.pdf # a file on this computer goes along
 moot download 12 plan.pdf                           # saves file 12 there, never over one that is there. moot read has the number
 moot watch --mentions                               # each new message for you, as a line of JSON, until Ctrl+C
 ```
@@ -189,7 +189,7 @@ Your account and the server itself have a token of their own, which opens no wor
 ```sh
 moot login https://chat.example.com                 # beside the login of your workspace
 moot account update --handle ben2
-moot workspace create Workshop workshop              # for a server admin, with a token that may manage
+moot workspace create "Beta Testers" beta-testers    # for a server admin, with a token that may manage
 ```
 
 ## From an agent
@@ -198,13 +198,13 @@ Give an agent an account of its own: an admin makes a bot and its token under Se
 public ones itself, and people add it to private ones.
 
 - **Claude Code, with the command line:** copy the folder [skills/moot](skills/moot/SKILL.md) to `~/.claude/skills/`, and run
-  `moot login https://chat.example.com/harbour-bikes` with the bot’s token and your workspace address.
+  `moot login https://chat.example.com/stroopwafel` with the bot’s token and your workspace address.
 - **Any agent that speaks MCP:** each workspace has its tools at its own address with `/mcp` behind it. In Claude Code, where the first line
   waits until you paste the token and press Enter, so that it does not stay in the history of your shell:
 
   ```sh
   read -rs MOOT_TOKEN
-  claude mcp add --transport http moot https://chat.example.com/harbour-bikes/mcp --header "Authorization: Bearer $MOOT_TOKEN"
+  claude mcp add --transport http moot https://chat.example.com/stroopwafel/mcp --header "Authorization: Bearer $MOOT_TOKEN"
   ```
 
   For as long as that command runs, other programs of this computer can still see the token, and Claude Code keeps it in its settings. So use
@@ -222,7 +222,7 @@ press Enter.
 
 ```sh
 read -rs MOOT_TOKEN
-curl https://chat.example.com/harbour-bikes/api/v1/message.send -H "Authorization: Bearer $MOOT_TOKEN" -H "Content-Type: application/json" -d '{"channel": "general", "text": "Hello"}'
+curl https://chat.example.com/stroopwafel/api/v1/message.send -H "Authorization: Bearer $MOOT_TOKEN" -H "Content-Type: application/json" -d '{"channel": "general", "text": "Hello"}'
 ```
 
 [docs/openapi.json](docs/openapi.json) has the rest, as OpenAPI 3.1: how to begin, every operation, the stream of what happens and what
@@ -234,7 +234,7 @@ An admin makes a webhook under Settings, Webhooks. An incoming one is an address
 webhooks have:
 
 ```sh
-curl -d '{"text": "Build 212 passed"}' https://chat.example.com/harbour-bikes/hooks/<token>
+curl -d '{"text": "Build 212 passed"}' https://chat.example.com/stroopwafel/hooks/<token>
 ```
 
 Add a `"nonce"`, such as `"build-212"`, and a second try after a broken line writes nothing twice. Take another one for each message:

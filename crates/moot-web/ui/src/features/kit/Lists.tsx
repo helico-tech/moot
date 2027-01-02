@@ -12,7 +12,7 @@ import { SectionLabel } from "@/components/ui/section-label";
 import { Loading, Skeleton } from "@/components/ui/skeleton";
 import { Tag } from "@/components/ui/tag";
 import { Grid, Row, Section, Shown, STATES } from "./parts";
-import { aiko, bot, broken, jonas, lee, lucia, maximiliane, mia, omar, pictured, pictured2, priya, sam, tom } from "./people";
+import { aiko, bot, broken, bram, lee, fleur, jeroen, sanne, omar, pictured, pictured2, priya, sam, daan } from "./people";
 
 const nothing = () => {};
 
@@ -30,22 +30,22 @@ export default function Lists() {
 
       <Section title="Avatar">
         <Row>
-          {[mia, tom, priya, jonas, aiko, sam, lucia, omar].map((user) => <Shown key={user.id} state={user.name.split(" ")[0]!}><Avatar user={user} /></Shown>)}
+          {[sanne, daan, priya, bram, aiko, sam, fleur, omar].map((user) => <Shown key={user.id} state={user.name.split(" ")[0]!}><Avatar user={user} /></Shown>)}
         </Row>
         {([20, 28, 36, 48, 72] as const).map((size) => (
           <Row key={size}>
-            <Shown state={`${size}`}><Avatar user={mia} size={size} /></Shown>
+            <Shown state={`${size}`}><Avatar user={sanne} size={size} /></Shown>
             <Shown state="Picture"><Avatar user={pictured} size={size} /></Shown>
             <Shown state="Active"><Avatar user={pictured2} size={size} presence="active" /></Shown>
-            <Shown state="Away"><Avatar user={jonas} size={size} presence="away" /></Shown>
+            <Shown state="Away"><Avatar user={bram} size={size} presence="away" /></Shown>
             <Shown state="Bot"><Avatar user={bot} size={size} /></Shown>
           </Row>
         ))}
         <Row>
           <Shown state="Picture gone"><Avatar user={broken} /></Shown>
           <Shown state="One word"><Avatar user={lee} /></Shown>
-          <Shown state="Group of one"><AvatarGroup users={[tom]} /></Shown>
-          <Shown state="Group, three at most"><AvatarGroup users={[pictured, priya, bot, tom]} /></Shown>
+          <Shown state="Group of one"><AvatarGroup users={[daan]} /></Shown>
+          <Shown state="Group, three at most"><AvatarGroup users={[pictured, priya, bot, daan]} /></Shown>
         </Row>
       </Section>
 
@@ -66,14 +66,14 @@ export default function Lists() {
               <NavItem icon="lock" name="money" to="/kit/lists" />
               <NavItem icon="hash" name="random" state="quiet" to="/kit/lists" />
               <NavItem icon="hash" name="website" count={3} to="/kit/lists" />
-              <NavItem icon="hash" name="workshop" unsent={1} to="/kit/lists" />
+              <NavItem icon="hash" name="platform" unsent={1} to="/kit/lists" />
               <NavItem icon="hash" name="visitors" count={2} unsent={1} to="/kit/lists" />
-              <NavItem icon="hash" name="customer-support-and-warranty-claims-europe-2026" count={128} to="/kit/lists" />
+              <NavItem icon="hash" name="customer-support-and-refund-requests-europe-2026" count={128} to="/kit/lists" />
               <NavItem icon="search" name="Browse channels" onClick={nothing} />
               <SectionLabel action={<IconButton icon="plus" label="New message" size="sm" />}>Direct messages</SectionLabel>
-              <NavItem user={pictured2} presence="active" name="Tom Becker" count={1} to="/kit/lists" />
-              <NavItem user={maximiliane} presence="away" name="Maximiliane von Hohenberg-Lichtenstein" to="/kit/lists" />
-              <NavItem user={bot} name="Workshop bot" to="/kit/lists" />
+              <NavItem user={pictured2} presence="active" name="Daan Visser" count={1} to="/kit/lists" />
+              <NavItem user={jeroen} presence="away" name="Jeroen van Oldenbarnevelt-Hoogendoorn" to="/kit/lists" />
+              <NavItem user={bot} name="Deploys" to="/kit/lists" />
               <NavItem icon="plus" name="Invite people" onClick={nothing} />
             </Sidebar>
           </li>
@@ -85,14 +85,14 @@ export default function Lists() {
               <NavItem icon="hash" name="for you" count={12} selected to="/kit/lists" />
               <NavItem icon="hash" name="quiet" state="quiet" selected to="/kit/lists" />
               <NavItem icon="hash" name="not sent" unsent={1} selected to="/kit/lists" />
-              <NavItem user={jonas} presence="away" name="Jonas Weber" selected to="/kit/lists" />
+              <NavItem user={bram} presence="away" name="Bram Jansen" selected to="/kit/lists" />
               <NavItem icon="plus" name="an action" selected to="/kit/lists" />
             </Sidebar>
           </li>
           <li className="max-sm:w-full">
             <Sidebar>
               <SectionLabel>States</SectionLabel>
-              <ul className="grid gap-3">{STATES.map(([state, look]) => <Shown key={state} state={state} look={look}><NavItem icon="hash" name="photography" onClick={nothing} /></Shown>)}</ul>
+              <ul className="grid gap-3">{STATES.map(([state, look]) => <Shown key={state} state={state} look={look}><NavItem icon="hash" name="design" onClick={nothing} /></Shown>)}</ul>
             </Sidebar>
           </li>
         </ul>
@@ -101,26 +101,26 @@ export default function Lists() {
       <Section title="List row">
         <div className="grid grid-cols-1 gap-x-8 gap-y-6 lg:grid-cols-2">
           <ul>
-            <ListRow start={<Avatar user={pictured} presence="active" />} title="Mia Larsen" tags={<Tag>Owner</Tag>} text="@mia" onClick={nothing} />
+            <ListRow start={<Avatar user={pictured} presence="active" />} title="Sanne de Vries" tags={<Tag>Owner</Tag>} text="@sanne" onClick={nothing} />
             <ListRow
-              start={<Avatar user={pictured2} presence="active" />} title="Tom Becker" tags={<Tag>Admin</Tag>} text="@tom" onClick={nothing}
-              actions={<IconButton icon="more" label="More about Tom Becker" />}
+              start={<Avatar user={pictured2} presence="active" />} title="Daan Visser" tags={<Tag>Admin</Tag>} text="@daan" onClick={nothing}
+              actions={<IconButton icon="more" label="More about Daan Visser" />}
             />
             <ListRow
-              start={<Avatar user={maximiliane} presence="away" />} title="Maximiliane von Hohenberg-Lichtenstein" text="@maximiliane-hohenberg" onClick={nothing}
+              start={<Avatar user={jeroen} presence="away" />} title="Jeroen van Oldenbarnevelt-Hoogendoorn" text="@jeroen-van-oldenbarnevelt" onClick={nothing}
               actions={<Button size="sm">Message</Button>}
             />
-            <ListRow start={<Avatar user={bot} />} title="Workshop bot" tags={<Tag>Bot</Tag>} text="@workshop-bot" />
+            <ListRow start={<Avatar user={bot} />} title="Deploys" tags={<Tag>Bot</Tag>} text="@deploys-bot" />
           </ul>
           <ul>
             <ListRow start={<Icon name="hash" />} title="general" onClick={nothing} />
             <ListRow start={<Icon name="lock" />} title="money" tags={<Tag>Private</Tag>} onClick={nothing} />
-            <ListRow start={<Icon name="hash" />} title="photography" actions={<Button size="sm">Join</Button>} />
-            <ListRow title="Workspace" text="Harbour Bikes" onClick={nothing} onward />
+            <ListRow start={<Icon name="hash" />} title="design" actions={<Button size="sm">Join</Button>} />
+            <ListRow title="Workspace" text="Stroopwafel Software" onClick={nothing} onward />
             <ListRow title="Canal Rowing Club" text="/canal-rowing" href="#canal-rowing" news={{ unread: true, count: 2 }} onward />
-            <ListRow title="Harbour Bikes" text="/harbour-bikes" href="#harbour-bikes" news={{ unread: false, count: 0 }} onward />
+            <ListRow title="Stroopwafel Software" text="/stroopwafel" href="#stroopwafel" news={{ unread: false, count: 0 }} onward />
             <ListRow title="Firefox on Linux" text="Last used 2 March" actions={<Button size="sm">Sign out</Button>} />
-            <ListRow title="status.harbour-bikes.example" wrong="Stopped, because Tom Becker is no longer an admin. Make a new one." actions={<Button size="sm">Delete</Button>} />
+            <ListRow title="status.stroopwafel.example" wrong="Stopped, because Daan Visser is no longer an admin. Make a new one." actions={<Button size="sm">Delete</Button>} />
             <ListRow title="Safari on iPhone" tags={<Tag>This device</Tag>} text="Active now" />
           </ul>
         </div>
@@ -133,10 +133,10 @@ export default function Lists() {
 
       <Section title="Card">
         <ul className="grid grid-cols-1 gap-x-8 gap-y-4 lg:grid-cols-2">
-          <Card start={<Avatar user={bot} />} title="Workshop bot" tags={<Tag>Bot</Tag>} text="@workshop-bot">
+          <Card start={<Avatar user={bot} />} title="Deploys" tags={<Tag>Bot</Tag>} text="@deploys-bot">
             <ul className="px-2"><ListRow title="deploy script" text="Last used today" actions={<Button size="sm">Revoke</Button>} /></ul>
           </Card>
-          <Card start={<Avatar user={maximiliane} />} title="Maximiliane von Hohenberg-Lichtenstein" text="@maximiliane-hohenberg"><p className="px-4 py-3 text-muted-foreground">Nothing here yet</p></Card>
+          <Card start={<Avatar user={jeroen} />} title="Jeroen van Oldenbarnevelt-Hoogendoorn" text="@jeroen-van-oldenbarnevelt"><p className="px-4 py-3 text-muted-foreground">Nothing here yet</p></Card>
         </ul>
       </Section>
 

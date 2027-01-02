@@ -32,7 +32,7 @@ fn setup_link_competing_serve_and_loss_of_the_postgres_lock() {
         cmd
     };
     // A shell may still have the first-start variables. Neither link can create the missing schemas.
-    for (name, args) in [("setup-link", &[][..]), ("sign-in-link", &["mia"][..])] {
+    for (name, args) in [("setup-link", &[][..]), ("sign-in-link", &["sanne"][..])] {
         let mut link =
             Process::start(moot(name, "empty").args(args).env("MOOT_POSTGRES_INIT", "1").env("MOOT_UPLOAD_INIT", "1"));
         assert_eq!(link.exit().code(), Some(1), "{}", link.stderr());

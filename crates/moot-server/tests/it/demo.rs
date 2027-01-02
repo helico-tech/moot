@@ -13,7 +13,7 @@ async fn server() -> Server {
 }
 
 async fn filled() -> App {
-    server().await.at("harbour-bikes")
+    server().await.at("stroopwafel")
 }
 
 /// Everyone in a workspace, in the order of their ids.
@@ -32,13 +32,13 @@ async fn the_other_workspace() {
     let all = server.accounts.read(move |tx| store::all_workspaces(tx, Time(0))).await.unwrap();
     let all: Vec<_> = all.iter().map(|one| (one.address.as_str(), one.name.as_str(), one.people_count)).collect();
     // Noor is in none any more, and the bot is no person.
-    assert_eq!(all, [("harbour-bikes", "Harbour Bikes", 10), ("canal-rowing", "Canal Rowing Club", 3)]);
+    assert_eq!(all, [("stroopwafel", "Stroopwafel Software", 10), ("canal-rowing", "Canal Rowing Club", 3)]);
 
     let app = server.at("canal-rowing");
     let club =
-        ["vera|Vera Lindqvist|human|owner||0", "tom|Tom Becker|human|member||0", "mia|Mia (cox)|human|member||0"];
+        ["vera|Vera Lindqvist|human|owner||0", "daan|Daan Visser|human|member||0", "sanne|Sanne (cox)|human|member||0"];
     assert_eq!(people(&app).await, club);
-    let (mia, vera, messages) = app
+    let (sanne, vera, messages) = app
         .store
         .read(|tx| {
             let general = store::messages(tx, 1, None, Part::Newest, 100)?.items;
@@ -50,9 +50,9 @@ async fn the_other_workspace() {
         let count = |me: moot_api::Membership| (me.unread_count, me.mention_count);
         channels.into_iter().map(|c| (c.name.unwrap(), count(c.me.unwrap()))).collect()
     };
-    assert_eq!(counts(mia), [("general".to_string(), (2, 1)), ("boats".to_string(), (3, 0))]);
+    assert_eq!(counts(sanne), [("general".to_string(), (2, 1)), ("boats".to_string(), (3, 0))]);
     assert_eq!(counts(vera), [("general".to_string(), (0, 0)), ("boats".to_string(), (0, 0))]);
-    assert_eq!((messages.len(), messages.iter().filter(|m| m.text.contains("@mia")).count()), (12, 1));
+    assert_eq!((messages.len(), messages.iter().filter(|m| m.text.contains("@sanne")).count()), (12, 1));
 }
 
 #[tokio::test]
@@ -60,21 +60,21 @@ async fn the_team() {
     // Two at once: each has a database of its own.
     let (app, _other) = (filled().await, filled().await);
     let team = [
-        "mia|Mia Larsen|human|owner||0",
-        "tom|Tom Becker|human|admin||0",
-        "priya|Priya Nair|human|member|At the workshop|0",
-        "jonas|Jonas Weber|human|member||0",
+        "sanne|Sanne de Vries|human|owner||0",
+        "daan|Daan Visser|human|admin||0",
+        "priya|Priya Nair|human|member|In the office|0",
+        "bram|Bram Jansen|human|member||0",
         "aiko|Aiko Tanaka 田中愛子|human|member||0",
         "sam|Sam O'Neill|human|member||0",
-        "lucia|Lucía Fernández|human|member||0",
+        "fleur|Fleur Daniëls|human|member||0",
         "omar|عمر حداد|human|member||0",
         "lee|Lee|human|member||0",
-        "maximiliane-hohenberg|Maximiliane von Hohenberg-Lichtenstein|human|member||0",
-        "noor|Noor de Vries|human|member||1",
-        "workshop-bot|Workshop bot|bot|member||0",
+        "jeroen-van-oldenbarnevelt|Jeroen van Oldenbarnevelt-Hoogendoorn|human|member||0",
+        "noor|Noor el Amrani|human|member||1",
+        "deploys-bot|Deploys|bot|member||0",
     ];
     assert_eq!(people(&app).await, team);
-    // Tom and Priya are there, though nobody has a page open. At the other workspace nobody is.
+    // Daan and Priya are there, though nobody has a page open. At the other workspace nobody is.
     assert_eq!((app.active(), server().await.at("canal-rowing").active()), (vec![2, 3], vec![]));
 
     // Four have a drawn picture, which everybody may read.
@@ -88,9 +88,9 @@ async fn the_team() {
         Ok(found)
     });
     let png = |handle: &str| (handle.to_string(), "image/png".to_string());
-    assert_eq!(pictured.await.unwrap(), ["mia", "tom", "priya", "jonas"].map(png));
+    assert_eq!(pictured.await.unwrap(), ["sanne", "daan", "priya", "bram"].map(png));
 
-    // Everyone has an account, the bot aside. Mia runs the server, and Noor is in no workspace any more. Mia and Tom are in
+    // Everyone has an account, the bot aside. Sanne runs the server, and Noor is in no workspace any more. Sanne and Daan are in
     // the other one too, and Vera only there.
     let accounts = app.accounts.read(|tx| {
         let sql = "SELECT concat_ws('|', handle, name, server_admin,
@@ -103,10 +103,10 @@ async fn the_team() {
         .map(|line| {
             let workspaces = match line[0] {
                 "noor" => 0,
-                "mia" | "tom" => 2,
+                "sanne" | "daan" => 2,
                 _ => 1,
             };
-            format!("{}|{}|{}|{workspaces}", line[0], line[1], i32::from(line[0] == "mia"))
+            format!("{}|{}|{}|{workspaces}", line[0], line[1], i32::from(line[0] == "sanne"))
         })
         .chain(["vera|Vera Lindqvist|0|1".to_string()])
         .collect();
@@ -122,26 +122,26 @@ async fn the_team() {
     assert_eq!((general.member_count, of_noor.len()), (11, 2));
     assert!(!general.topic.is_empty());
 
-    // All of them as Mia sees them: how many are in each, whether she is, and whether it is archived.
+    // All of them as Sanne sees them: how many are in each, whether she is, and whether it is archived.
     let channels = app.store.read(|tx| store::channels(tx, 1, true, 0, 100)).await.unwrap();
     let direct: Vec<_> = channels.iter().filter_map(|c| c.member_ids.clone()).collect();
-    // Tom, Noor, Maximiliane, and Priya with Jonas: in the order in which they were opened.
+    // Daan, Noor, Jeroen, and Priya with Bram: in the order in which they were opened.
     assert_eq!(direct, [vec![1, 2], vec![1, 11], vec![1, 10], vec![1, 3, 4]]);
     let channels: Vec<_> = channels
         .iter()
         .filter(|c| c.kind != ChannelKind::Dm)
         .map(|c| (c.name.as_deref().unwrap(), c.member_count, c.me.is_some(), c.archived_at.is_some()))
         .collect();
-    let long = "customer-support-and-warranty-claims-europe-2026";
+    let long = "customer-support-and-refund-requests-europe-2026";
     // In the order in which they were made.
     let expected = [
         ("general", 11, true, false),
-        ("workshop", 7, true, false),
+        ("platform", 7, true, false),
         ("website", 5, true, false),
-        ("summer-fair-2025", 4, true, true),
+        ("hackathon-2025", 4, true, true),
         ("deploys", 5, true, false),
         ("random", 11, true, false),
-        ("photography", 3, false, false),
+        ("design", 3, false, false),
         (long, 4, true, false),
         ("money", 3, true, false),
         ("ideas", 3, true, false),
@@ -172,7 +172,7 @@ async fn the_team() {
     let sql = "SELECT group_concat(u.handle || ' ' || c.name || ' ' || m.notify) FROM members m
                JOIN users u ON u.id = user_id JOIN channels c ON c.id = channel_id WHERE m.notify IS NOT NULL";
     let levels = app.store.read(|tx| Ok(tx.query_row(sql, [], |r| r.get::<_, String>(0))?)).await.unwrap();
-    assert_eq!(levels, "mia random none");
+    assert_eq!(levels, "sanne random none");
 
     let with_bot = app.store.read(|tx| store::channels_of(tx, 12)).await.unwrap();
     let with_bot: Vec<_> = with_bot.iter().filter_map(|c| c.name.as_deref()).collect();
@@ -216,20 +216,33 @@ async fn the_messages() {
     has("Japanese", &|m| m.text.contains('の'));
     has("Arabic", &|m| m.text.contains('ا'));
     has("a script", &|m| m.text.contains("<script>alert(1)</script>"));
-    has("an edited one", &|m| m.edited_at.is_some_and(|at| at > m.created_at) && m.text == "We say 15.");
-    has("a mention of Mia", &|m| m.text.contains("@mia"));
-    has("a mention of Tom", &|m| m.text.contains("@tom"));
+    has("an edited one", &|m| {
+        m.edited_at.is_some_and(|at| at > m.created_at) && m.text == "No new errors, and memory use is the same."
+    });
+    has("a mention of Sanne", &|m| m.text.contains("@sanne"));
+    has("a mention of Daan", &|m| m.text.contains("@daan"));
     has("a thread of 14", &|m| m.user_id == 1 && m.reply_count == 14);
     has("a thread of one", &|m| m.deleted_at.is_none() && m.reply_count == 1);
     has("a deleted one whose thread remains", &|m| m.deleted_at.is_some() && m.reply_count == 2);
     has("one of Noor’s", &|m| m.user_id == 11);
-    has("twelve reactions, two of them Mia’s", &|m| {
+    has("twelve reactions, two of them Sanne’s", &|m| {
         m.user_id == 11
             && m.reactions.len() == 12
             && m.reactions.iter().filter(|r| r.user_ids.contains(&1)).count() == 2
     });
-    let marks =
-        ["\n# ", "**", "*almost*", "~~", "`HB-200`", "\n```\n", "\n> ", "\n- ", "\n1. ", "](https://", "\n|---"];
+    let marks = [
+        "\n# ",
+        "**",
+        "*less than a minute*",
+        "~~",
+        "`Export`",
+        "\n```\n",
+        "\n> ",
+        "\n- ",
+        "\n1. ",
+        "](https://",
+        "\n|---",
+    ];
     has("every mark", &|m| marks.iter().all(|mark| format!("\n{}", m.text).contains(mark)));
     let five = 300_000;
     let row = newest
@@ -246,13 +259,13 @@ async fn the_messages() {
     );
     assert!(of("deploys").await.iter().filter(|m| m.user_id == 12).count() >= 128);
     assert!(of("ideas").await.is_empty());
-    assert_eq!(of("summer-fair-2025").await.len(), 12);
-    let mut frames = Vec::new();
-    for name in ["general", "website", "workshop", "photography"] {
-        frames.extend(of(name).await.into_iter().filter(|m| m.text.contains("frame")));
+    assert_eq!(of("hackathon-2025").await.len(), 12);
+    let mut exports = Vec::new();
+    for name in ["general", "website", "platform", "design"] {
+        exports.extend(of(name).await.into_iter().filter(|m| m.text.contains("export")));
     }
-    assert!(frames.len() >= 5);
-    assert!(frames.iter().any(|m| m.user_id == 2 && NOW - m.created_at.0 < 30 * 86_400_000));
+    assert!(exports.len() >= 5);
+    assert!(exports.iter().any(|m| m.user_id == 2 && NOW - m.created_at.0 < 30 * 86_400_000));
 
     // The ids are in the order of time, over all channels.
     let order = app.store.read(|tx| {
@@ -299,7 +312,7 @@ async fn many_at_once() {
 
 /// So that her page has something to show: ui.md, section 5.13, "Account". Nobody can sign in with any of it.
 #[tokio::test]
-async fn what_mia_is_signed_in_with() {
+async fn what_sanne_is_signed_in_with() {
     let server = server().await;
     let kept = server.accounts.read(|tx| {
         let texts = |sql: &str| -> store::Result<Vec<String>> {
@@ -313,18 +326,18 @@ async fn what_mia_is_signed_in_with() {
         Ok((passkeys, sessions))
     });
     let (passkeys, sessions) = kept.await.unwrap();
-    assert_eq!(passkeys, ["mia|Safari on Mac|localhost", "mia|Safari on iPhone|chat.old.example"]);
+    assert_eq!(passkeys, ["sanne|Safari on Mac|localhost", "sanne|Safari on iPhone|chat.old.example"]);
     // Now, three days ago and ten days ago.
-    assert_eq!(sessions, ["mia|20", "mia|1|4320", "mia|14400"]);
-    let bikes = server.at("harbour-bikes");
-    let tokens = bikes.store.read(|tx| {
+    assert_eq!(sessions, ["sanne|20", "sanne|1|4320", "sanne|14400"]);
+    let company = server.at("stroopwafel");
+    let tokens = company.store.read(|tx| {
         let sql = "SELECT concat_ws('|', handle, t.name, may, (? - last_used_at) / 60000) FROM tokens t JOIN users u ON u.id = user_id
                    ORDER BY t.id";
         Ok(tx.prepare(sql)?.query_map([NOW], |r| r.get(0))?.collect::<Result<Vec<String>, _>>()?)
     });
     assert_eq!(
         tokens.await.unwrap(),
-        ["mia|laptop|write|120", "mia|stock-count script|read", "mia|clean-up|manage|1200"]
+        ["sanne|laptop|write|120", "sanne|daily report|read", "sanne|clean-up|manage|1200"]
     );
 }
 
@@ -347,7 +360,7 @@ async fn the_files() {
     let of = |name: &'static str| sent.iter().filter(move |(channel, _)| channel == name).map(|(_, message)| message);
     let sizes = |m: &Message| m.files.iter().map(|f| f.width.zip(f.height).unwrap()).collect::<Vec<_>>();
     let four = vec![(1600, 1000), (1200, 900), (900, 1200), (1200, 1200)];
-    let pictures: Vec<_> = of("workshop").map(sizes).collect();
+    let pictures: Vec<_> = of("platform").map(sizes).collect();
     assert_eq!(pictures, [vec![(1600, 900)], vec![(4000, 300)], vec![(900, 1200)], four]);
     let mut kinds: Vec<Vec<_>> = of("dm").map(|m| m.files.iter().map(|f| f.r#type.as_str()).collect()).collect();
     kinds.sort();
@@ -362,7 +375,7 @@ async fn the_files() {
     assert!(size < 500_000, "the demo is {size} bytes");
 }
 
-/// testing.md, section 5: the bot has a webhook for `#deploys`, and Tom made one that would send what happens.
+/// testing.md, section 5: the bot has a webhook for `#deploys`, and Daan made one that would send what happens.
 #[tokio::test]
 async fn the_webhooks() {
     let app = filled().await;
@@ -373,6 +386,6 @@ async fn the_webhooks() {
         .unwrap();
     let all: Vec<_> =
         all.iter().map(|w| (w.name.as_str(), w.channel_id, w.user_id, w.host.as_deref(), w.created_by)).collect();
-    let host = "status.harbour-bikes.example";
-    assert_eq!(all, [("Workshop bot", Some(deploys), Some(12), None, 1), (host, None, None, Some(host), 2)]);
+    let host = "status.stroopwafel.example";
+    assert_eq!(all, [("Deploys", Some(deploys), Some(12), None, 1), (host, None, None, Some(host), 2)]);
 }

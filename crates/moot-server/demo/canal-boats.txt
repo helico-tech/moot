@@ -1,7 +1,7 @@
-30d 20:00 vera The double is back from repair. The new seam is on the left side.
-30d 19:41 tom It looks better than the rest of the boat.
-12d 21:12 mia Seat three in the eight squeaks. I’ve put oil on it.
-5d 20:30 tom Somebody has put the oars back in the wrong order again.
-0d 05:10 vera The trailer is booked for the regatta in April.
-0d 04:55 tom Which boats go on it?
-0d 04:52 vera The eight and the double. The single stays here, it leaks.
+30d 20:00 vera The double is back from repair. You can use it again from today.
+30d 19:41 daan Good news! It looks like new.
+12d 21:12 sanne The third seat in the eight made a noise. I’ve put oil on it, and now it’s quiet.
+5d 20:30 daan I’ve put numbers on the wall for the oars, so that everybody can see where they go.
+0d 05:10 vera I’ve reserved the trailer for the regatta in April.
+0d 04:55 daan Which boats do we take?
+0d 04:52 vera The eight and the double. The single stays here, because it leaks.
