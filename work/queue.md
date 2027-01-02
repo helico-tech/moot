@@ -18,7 +18,8 @@ The order of the work. One milestone at a time, its stories from top to bottom u
 | 10 | [M5.7 Configuration consistency](epics/M5.7-configuration.md) | 0.10.0 | configure ordinary startup settings through a file, environment or flag, handle secrets consistently, and follow one checked reference |
 | 11 | [M5.8 Azure SAS](epics/M5.8-azure-sas.md) | 0.10.1 | use a container SAS instead of giving moot the Azure account key |
 | 12 | [M5.9 Cloudflare hosting](epics/M5.9-cloudflare.md) | 0.11.0 | deploy the same moot in their own Cloudflare account and upgrade without a terminal |
-| 13 | [M6 Release](epics/M6-release.md) | 1.0.0 | read what moot is at moot.helico.app and how to run it with what they have, run it behind HTTPS with one file, and upgrade safely |
+| 13 | M5.10 After the first Cloudflare release | 0.11.1 | run up to 32 workspaces, update moot on Cloudflare with two files, and read the whole API on the site |
+| 14 | [M6 Release](epics/M6-release.md) | 1.0.0 | read what moot is at moot.helico.app and how to run it with what they have, run it behind HTTPS with one file, and upgrade safely |
 
 The 0.8.0 implementation was integrated from `lane/M5.3-all`. See [the reconciliation record](reconciliation.md) for how the plans fit together.
 

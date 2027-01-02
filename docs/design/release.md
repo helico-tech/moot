@@ -562,8 +562,8 @@ back, so the next run finds a clean tree.
      The gates `design` and `security` are `pass`.
    - `gh auth status` works. `git ls-remote https://github.com/helico-tech/homebrew-tap.git` works. The tap has
      `Formula/moot.rb`.
-2. **Test.** Is `ci.yml` green on this very commit, on `main` or on a branch `try/...`? Then only `just speed` runs here. So push first, also after a fix. Otherwise `just ci`, then gate
-   `ci`, and `just e2e` and `just speed`, then gate `e2e`. A failure sets the gate to `fail` and stops.
+2. **Test.** Is `ci.yml` green on this very commit, on `main` or on a branch `try/...`? Then only `just speed` and `just site` run here. So push first, also after a fix. Otherwise `just ci`, then gate
+   `ci`, and `just e2e`, `just speed` and `just site`, then gate `e2e`. A failure sets the gate to `fail` and stops.
 3. **Set the version.**
    ```sh
    sed -i.bak "/^\[workspace.package\]/,/^\[/ s/^version = .*/version = \"$version\"/" Cargo.toml && rm Cargo.toml.bak
@@ -1073,8 +1073,8 @@ Everything is readable without JavaScript, and nobody who asked for less motion 
 **Check.** `just site` builds it, serves it as Cloudflare does, and opens every page at both sizes, in both themes, with and without JavaScript. It fails on
 an error, a request to another host, something wider than the screen and a dead link. It puts pictures in `target/shots/site/`, including a write and an action that asks first from the reference. Look at them. Set `SITE_LOCAL_ONLY=1` to check only local links.
 
-**Deploy** with `just site-deploy`, signed in with `npx wrangler@4 login` to the account that holds `helico.app`. At release the script builds and deploys a copy of the site from the tag. Going back:
-`npx wrangler@4 rollback --config site/wrangler.jsonc`. CI never deploys the site, so no Cloudflare key is stored on GitHub.
+**Deploy** with `just site-deploy`, signed in with `npx wrangler@4.177.0 login` to the account that holds `helico.app`. At release the script builds and deploys a copy of the site from the tag. Going back:
+`npx wrangler@4.177.0 rollback --config site/wrangler.jsonc`. CI never deploys the site, so no Cloudflare key is stored on GitHub.
 
 ## 10. The README
 

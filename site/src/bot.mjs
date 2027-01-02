@@ -29,5 +29,5 @@ stream.onmessage = async ({ data }) => {
     channel: message.channel_id,
     thread_id: message.thread_id ?? message.id,
     text: 'Priya until 08:00, then Daan.',
-  })
+  }).catch(error => console.error(error.message))
 }

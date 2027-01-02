@@ -48,7 +48,7 @@ M6-01 was dropped. Operators handle backup and recovery with their database and 
       MOOT_LAST_BIN to it, or leave this test out: just e2e --grep-invert E6-03". AGENTS.md ("Build, run, test") says the same beside
       "no Docker". Nothing else needs either.
 - [x] After a day of 40 steps on three devices, everyone's screen equals a fresh `client.boot`.
-- [ ] `just speed` measures every row of testing 10, on the demo and on "large", and all are within budget.
+- [x] `just speed` measures every row of testing 10, on the demo and on "large", and all are within budget.
 - [x] `every_operation_is_in_the_spine` now wants the table and the code to be equal.
 
 **Test**

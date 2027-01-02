@@ -1,6 +1,6 @@
 {
   "project": "moot",
-  "updated": "2027-01-02T20:28:12.573Z",
+  "updated": "2027-01-02T20:50:25.424Z",
   "phase": "build",
   "now": "",
   "milestones": [
@@ -1017,6 +1017,43 @@
       ]
     },
     {
+      "id": "M5.10",
+      "title": "After the first Cloudflare release",
+      "version": "0.11.1",
+      "status": "doing",
+      "release": null,
+      "gates": {
+        "ci": "pending",
+        "e2e": "pending",
+        "design": "pending",
+        "security": "pending"
+      },
+      "stories": [
+        {
+          "id": "M5.10-01",
+          "title": "Up to 32 workspaces, clearer health checks and an easier Cloudflare update",
+          "status": "done",
+          "note": "on main at a98125e7",
+          "ui": false
+        },
+        {
+          "id": "M5.10-02",
+          "title": "A new demo team, and the API on the site",
+          "status": "done",
+          "note": "on main at a98125e7",
+          "ui": true
+        },
+        {
+          "id": "M5.10-03",
+          "title": "Release 0.11.1",
+          "status": "todo",
+          "note": "",
+          "ui": false,
+          "release": true
+        }
+      ]
+    },
+    {
       "id": "M6",
       "title": "Release",
       "version": "1.0.0",
@@ -1032,15 +1069,15 @@
         {
           "id": "M6-02",
           "title": "Upgrade, a whole day, and speed",
-          "status": "review",
-          "note": "on main; the speed run on a quiet Mac is left",
+          "status": "done",
+          "note": "speed within every budget on a98125e7",
           "ui": false
         },
         {
           "id": "M6-03",
           "title": "Compose with Caddy, and the pages for a host",
           "status": "doing",
-          "note": "",
+          "note": "what needs no host is on main; the trial on a real host is left",
           "ui": false
         },
         {
@@ -1067,8 +1104,8 @@
         {
           "id": "M6-08",
           "title": "The docs and the API on the site",
-          "status": "doing",
-          "note": "",
+          "status": "review",
+          "note": "on main; the trial by an agent with only llms.txt is left",
           "ui": true
         },
         {
@@ -1083,6 +1120,46 @@
     }
   ],
   "log": [
+    {
+      "at": "2027-01-02T20:50:25.423Z",
+      "text": "M6-03 doing: what needs no host is on main; the trial on a real host is left"
+    },
+    {
+      "at": "2027-01-02T20:50:25.386Z",
+      "text": "M6-08 review: on main; the trial by an agent with only llms.txt is left"
+    },
+    {
+      "at": "2027-01-02T20:50:25.349Z",
+      "text": "M6-02 done: speed within every budget on a98125e7"
+    },
+    {
+      "at": "2027-01-02T20:50:25.310Z",
+      "text": "M5.10-02 done: on main at a98125e7"
+    },
+    {
+      "at": "2027-01-02T20:50:25.276Z",
+      "text": "M5.10-01 done: on main at a98125e7"
+    },
+    {
+      "at": "2027-01-02T20:50:25.237Z",
+      "text": "M5.10 doing"
+    },
+    {
+      "at": "2027-01-02T20:50:25.199Z",
+      "text": "M5.10-03 planned: Release 0.11.1"
+    },
+    {
+      "at": "2027-01-02T20:50:25.160Z",
+      "text": "M5.10-02 planned: A new demo team, and the API on the site"
+    },
+    {
+      "at": "2027-01-02T20:50:25.122Z",
+      "text": "M5.10-01 planned: Up to 32 workspaces, clearer health checks and an easier Cloudflare update"
+    },
+    {
+      "at": "2027-01-02T20:50:25.085Z",
+      "text": "M5.10 planned for 0.11.1: After the first Cloudflare release"
+    },
     {
       "at": "2027-01-02T20:28:12.572Z",
       "text": "M6-08 doing"
@@ -1162,46 +1239,6 @@
     {
       "at": "2027-01-02T10:32:11.457Z",
       "text": "M5.9-10 done: On lane/M5.9-all. Run 53282095296 on b8110201: every native, Worker, Safari and picture job passed."
-    },
-    {
-      "at": "2027-01-01T09:59:09.331Z",
-      "text": "M5.9-12 doing: On lane/M5.9-all: fault handling and cloudflare-bench, both reviewed. Own-message speed is ready on lane/M5.9-12-speed, not integrated. Still to do: hosted workloads and dead sockets."
-    },
-    {
-      "at": "2027-01-01T09:59:09.304Z",
-      "text": "M5.9-11 doing: On lane/M5.9-all. A trial deployment has run since 30 December: healthy after two idle days, usage far within the included amounts. Still to do: the deploy button, the browser upgrade, rollback, recovery and teardown."
-    },
-    {
-      "at": "2027-01-01T09:59:09.278Z",
-      "text": "M5.9-10 doing: On lane/M5.9-all. GitHub run 53118787243: everything native passed. On the Worker the sign-out cases pass now; seven other browser cases failed (issue worker-browser-on-linux). The timing fix for the routing check passed locally, GitHub has not run it yet."
-    },
-    {
-      "at": "2027-01-01T09:59:09.249Z",
-      "text": "M5.8-02 done: v0.10.1 is tagged and released."
-    },
-    {
-      "at": "2027-01-01T09:59:09.222Z",
-      "text": "M5.7-06 done: v0.10.0 is tagged and released."
-    },
-    {
-      "at": "2026-12-30T15:26:48.338Z",
-      "text": "M5.9-11 doing: Isolated A and B builds from 03cd1a7c on lane/M5.9-all verified 162 files per copy. Offline Wrangler dry runs and Chromium key generation passed. Hosted installation and upgrade still need account checks, billing headroom and teardown. No resources created, no publication."
-    },
-    {
-      "at": "2026-12-30T15:26:48.309Z",
-      "text": "M5.9-10 doing: On lane/M5.9-all: all 377 Worker groups passed, including 4,309 access cases per host. After the last fixture fix the affected 340 groups were warning-free. The remaining two browser timing fixes at b2d28c9f passed 40 focused cases on each host. Full paired runs in progress."
-    },
-    {
-      "at": "2026-12-30T14:37:06.435Z",
-      "text": "M5.9-11 doing: Package and local Git distribution checks passed through e2bc7a09 on lane/M5.9-all. No release or permanent publication authorized. Hosted install and upgrade on hold pending local gates and verified unused allowances: one new duration unit alone costs more than $5."
-    },
-    {
-      "at": "2026-12-30T14:37:06.401Z",
-      "text": "M5.9-10 doing: On lane/M5.9-all: 4,309 access cases per host, native CI (738 integration and 495 client tests) and 434 PostgreSQL cases passed. Combined Worker Chromium at c5f213ac: 494 passed, six host-only skips, two timing failures under investigation. Rechecking the combined suite after the fixture fix at 4afc08ae."
-    },
-    {
-      "at": "2026-12-30T13:44:12.911Z",
-      "text": "M5.9-11 doing: Local repository and archive verified at 6fc1b1e6 on lane/M5.9-all. Nine mixed-version, retry and rollback groups passed on 2b6d2698. Hosted button and browser verification remain; $5 total additional cost ceiling, no release authorization."
     }
   ]
 }

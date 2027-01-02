@@ -136,10 +136,10 @@ if ! grep -qxF "$tag" <<< "$tags"; then
   if tested "$(git rev-parse HEAD)"; then
     echo "release: GitHub has tested this commit"
     gate ci
-    gate e2e speed
+    gate e2e speed site
   else
     gate ci ci
-    gate e2e e2e speed
+    gate e2e e2e speed site
   fi
   clean || stop "the working tree changed while the tests ran: git status"
 
@@ -259,7 +259,7 @@ step "deploying the site"
   git archive "$commit" site Cargo.toml docs/openapi.json docs/openapi-released.json docs/api-examples.json | tar -xf - -C "$snapshot"
   cd "$snapshot"
   GIT_DIR="$repo" node site/build.mjs
-  npx --yes wrangler@4 deploy --config site/wrangler.jsonc
+  npx --yes wrangler@4.177.0 deploy --config site/wrangler.jsonc
 )
 curl -fsS --retry 5 --retry-all-errors -o /dev/null https://moot.helico.app/
 

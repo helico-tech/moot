@@ -11,7 +11,7 @@ const pages = readdirSync('site/dist', { recursive: true }).filter(f => f.endsWi
 mkdirSync(shots, { recursive: true });
 const answers = url => fetch(url).then(r => r.status, e => e.message);
 if (!given && typeof await answers(at) === 'number') throw new Error(`Port ${port} is in use, so this would look at another site. Stop that one first.`);
-const server = given ? undefined : spawn('npx', ['--yes', 'wrangler@4', 'dev', '--config', 'site/wrangler.jsonc', '--port', port], { stdio: ['ignore', 'pipe', 'inherit'], detached: true });
+const server = given ? undefined : spawn('npx', ['--yes', 'wrangler@4.177.0', 'dev', '--config', 'site/wrangler.jsonc', '--port', port], { stdio: ['ignore', 'pipe', 'inherit'], detached: true });
 let bad = 0;
 const say = (...what) => { bad++; console.log('site:', ...what); };
 try {
