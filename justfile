@@ -6,6 +6,11 @@ ui := "crates/moot-web/ui"
 default:
     @just --list --unsorted
 
+# The product site: builds it, opens every page as Cloudflare serves it, and looks for errors and dead links
+site:
+    node site/build.mjs
+    node scripts/site.mjs
+
 # The product site on :8788, as Cloudflare serves it
 site-preview:
     node site/build.mjs

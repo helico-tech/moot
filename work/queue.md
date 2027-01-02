@@ -42,7 +42,6 @@ The epics decide what lands when. The design pages say what it is, and name the 
 | M5.9-11 to 14 | [Isolated tests approved](epics/M5.9-cloudflare.md#hosted-test-approval) on `moot.helico.app` with a $5 total additional budget. Publication of 0.11.0 approved on 1 January 2027, once its gates pass. |
 | M6-03 | Lend a public name and a machine for the compose test |
 | M6-07 and M6-06 | Authorize disposable Cloudflare installs to verify the deploy page and the released package |
-| M6-06 | Sign in to Cloudflare for the first deploy of the site |
 
 ## Issues
 

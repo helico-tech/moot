@@ -597,7 +597,7 @@ back, so the next run finds a clean tree.
     ```
     For 0.1.0 the last check fails until the owner has made the package public (section 4). The script says so and goes on.
     For any other version it stops.
-13. **Deploy the site** when it is there (`site/wrangler.jsonc`, from M6) and `site/` changed since the last tag (section 9).
+13. **Deploy the site** (section 9): its download links name the version.
 14. **Record it.** Check the [published Worker](#cloudflare-distribution) first. `node scripts/progress.mjs release M1 v0.2.0 brew`, `node scripts/progress.mjs now ""`, then
     `git commit -m "Record the release of 0.2.0 [skip ci]" -- work/progress.json` and `git push origin main`. Only that
     file is in it, so it needs no CI run.
@@ -1027,91 +1027,37 @@ the old passkeys work again.
 
 ## 9. The product site
 
-Two pages at `https://moot.helico.app`: the front page below, and [`/deploy`](hosting.md#6-the-deploy-page) (M6-07), on Cloudflare
-Workers static assets. No framework, no build step, no tracking, no cookies, no request to another host. ui.md section 9 has their
-look. This page adds one section to the front page: what moot doesn't do. First deployed with 1.0.0.
+`https://moot.helico.app`, online since 2 January 2027, on Cloudflare Workers static assets. A front page and a page for each subject: get started,
+Cloudflare, storage, workspaces, the app, bots, agents, webhooks, the command line, the API, why, and the source. `node site/build.mjs` makes them
+in `site/dist/`, which is not in git. No framework and no package, no tracking, no cookies, no request to another host.
 
-| File in `site/` | What |
+| In `site/` | What |
 |---|---|
-| `wrangler.jsonc` | below |
-| `public/index.html` | the page |
-| `public/deploy.html` | the deploy page |
-| `public/404.html` | the mark, "This page doesn't exist", a link home |
-| `public/site.css` | the layout, with ui.md's token names |
-| `public/tokens.css`, `public/fonts/inter.woff2`, `public/favicon.svg` | copies from the web app (`tokens.css`; `inter-latin-wght-normal.woff2` of the Inter package, with its `OFL.txt`; the mark) |
-| `public/copy.js` | the Copy button. Without it the command can still be selected |
-| `public/shots/*.png` | three pictures of the app, light and dark. `just site` makes and copies them |
-| `public/og.png` | 1200×630 for link previews: the wordmark on `--bg` and the headline |
-| `public/robots.txt`, `public/_headers` | allow all; below |
+| `src/content.js` | the words of every page but the front page, and the order of its sections |
+| `src/front.js` | the front page, the menu and the footer |
+| `src/scenes.js`, `src/install.js` | the live examples, and how to install the app, drawn in HTML |
+| `src/costs.js` | the charts on Cloudflare's costs, from `just cloudflare-bench` |
+| `src/highlight.js`, `src/bot.mjs` | the colours of code; the bot of the page on bots, a program that runs |
+| `static/` | the look, the script, the font, the pictures, and `_headers` with the content policy. `tokens.css` is a copy of the web app's |
+| `wrangler.jsonc` | the Worker `moot-site` on `moot.helico.app`. No code, only files |
+| `public/shots/` | the pictures of the README |
 
-`site/wrangler.jsonc`:
-
-```jsonc
-{
-  // Static site on Cloudflare Workers: no code, only the files in public/.
-  "name": "moot-site",
-  "compatibility_date": "2026-12-01",
-  "assets": { "directory": "./public", "not_found_handling": "404-page" },
-  // Cloudflare makes the DNS record and the certificate for this name.
-  "routes": [{ "pattern": "moot.helico.app", "custom_domain": true }],
-  "workers_dev": false,
-  "preview_urls": false
-}
-```
-
-`site/public/_headers`:
-
-```
-/*
-  Content-Security-Policy: default-src 'none'; img-src 'self'; style-src 'self'; font-src 'self'; script-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
-  X-Content-Type-Options: nosniff
-  Referrer-Policy: strict-origin-when-cross-origin
-
-/fonts/*
-  Cache-Control: public, max-age=31536000, immutable
-```
-
-**The page**, top to bottom, at most 1040 px wide:
-
-| Section | Holds | Words |
-|---|---|---|
-| Top | wordmark; link to GitHub | |
-| Headline | h1, one sentence, the command in a copy field, one line below it | "Team chat you run yourself." · "moot is one program and one folder of data, on a machine you pick. People use it in the browser." · `docker run --rm -p 127.0.0.1:8484:8484 ghcr.io/helico-tech/moot serve --demo` · "Open http://localhost:8484 and pick who you want to be." |
-| Picture | `conversation--thread-open--desktop`, light or dark to match the visitor | alt text says what is in it |
-| Seven facts | seven short paragraphs, each with a bold start; the picture `conversation--long--phone` beside them on wide screens | "Yours." one binary, one folder, no account elsewhere · "All your teams." a workspace for each on one server, and one sign-in for all · "What you expect." channels, threads, direct messages, reactions, files, search · "Local by default." SQLite and your files in one folder; no other service · "Agents are users too." each action is there for the browser, the CLI, HTTP and MCP · "Desktop and phone." one web app that can be installed, light and dark · "Open source." MIT or Apache-2.0 |
-| What it doesn't do | five lines from vision.md | "No calls. No passwords: you sign in with a passkey. No end-to-end encryption: the server can read what is on it. No phone app from a store. No channels shared between teams." |
-| How to run it | one command to look at the demo, and a link to `/deploy` | "Put it on Cloudflare, your own server or in Kubernetes." with only the places that are on that page |
-| Footer | licence, GitHub, "Made by Helico" with a link | |
+Everything is readable without JavaScript, and nobody who asked for less motion sees an animation. Download links take the version from `Cargo.toml`.
 
 **Rules for the words**
 
 - ui.md section 8 holds here too. Say what it does, in short sentences, and stop.
-- No superlatives, no "simple", "powerful", "modern" or "blazing", no comparison with other products, no numbers
-  that no test measures, no invented quotes or users.
-- Every sentence is true of the newest release. Check each one against it before a deploy. What is not built yet is left
-  out until it is.
-- No version number and no Homebrew command (the tap is private).
+- No superlatives, no "simple", "powerful", "modern" or "blazing", no comparison with other products, no invented quotes or users.
+- A number has a source: prices and limits come from Cloudflare's pages, the rest from a benchmark of ours, with its date.
+- Every sentence is true of the newest release. What is not built yet is left out. What is experimental or untested says so.
+- Run a command before it goes on a page. No Homebrew command: the tap is private.
+- The team is made up: Stroopwafel Software, which makes an app for invoices.
 
-**Pictures** are the screenshot suite's own ([ui.md](ui.md), section 10), unedited. `just site` takes the desktop ones again at 2× (2880×1800)
-through the same suite and shows them at 1040 px; the phone is shown at 390 px of its 780. Both themes with `<picture>` and `prefers-color-scheme`. Every `<img>` has `width`, `height` and `alt`; all but the
-first have `loading="lazy"`. The third picture, `search--results--desktop`, is for the README.
+**Check.** `just site` builds it, serves it as Cloudflare does, and opens every page at both sizes, in both themes, with and without JavaScript. It fails on
+an error, a request to another host, something wider than the screen and a dead link, and puts the pictures in `target/shots/site/`. Look at them.
 
-**Check.** `just site` makes fresh pictures, starts the site with
-`npx --yes wrangler@4 dev --config site/wrangler.jsonc --port 8788`, photographs `/`, `/deploy` and `/nothing` in full length
-(desktop and phone, light and dark) into `target/shots/site/`, and runs the UX scan on them
-(`e2e/shots/site.spec.ts`, the same `scan.ts`). It also fails on a request to another host and on a dead link inside
-the page. Then the visual designer of testing.md section 8.3 reads the pictures, with the same bar and severities. No
-deploy with a blocker or major open.
-
-**Deploy**, from the repository root, signed in with `npx wrangler@4 login` to the account that holds `helico.app`:
-
-```sh
-npx --yes wrangler@4 deploy --config site/wrangler.jsonc
-curl -fsS -o /dev/null -w '%{http_code}\n' https://moot.helico.app/       # 200
-```
-
-The first deploy makes the DNS record and the certificate. Going back: `npx wrangler@4 rollback --config
-site/wrangler.jsonc`. CI never deploys the site, so no Cloudflare key is stored on GitHub.
+**Deploy** with `just site-deploy`, signed in with `npx wrangler@4 login` to the account that holds `helico.app`. The release script does it too. Going back:
+`npx wrangler@4 rollback --config site/wrangler.jsonc`. CI never deploys the site, so no Cloudflare key is stored on GitHub.
 
 ## 10. The README
 

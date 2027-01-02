@@ -105,6 +105,10 @@ M6-01 was dropped. Operators handle backup and recovery with their database and 
 
 ## M6-05 The product site and the README
 
+**The site is online** since 2 January 2027, before 1.0.0, by decision of the owner, who chose another design: a front page on the mark's blue, live
+examples and a page for each subject. [Release 9](../../docs/design/release.md#9-the-product-site) says how it is now, and wins over the choices below. What
+is left of this story is the README. M6-07 has its start in `/start`, `/cloudflare` and `/storage`; M6-08 is still to be built.
+
 **Goal.** A visitor knows in half a minute what moot is, what it is not, and how to run it. Every sentence is true.
 
 **Decision: command first (A).** Use this order on both the public site and the GitHub README, not in the invite flow. Start with “Team chat you run yourself.”, one sentence, then a copyable `docker run --rm -p 127.0.0.1:8484:8484 ghcr.io/helico-tech/moot serve --demo`. Open `http://localhost:8484`, pick a person, and press Ctrl+C to discard the demo. Show the real thread screenshot next. Keep permanent hosting separate.

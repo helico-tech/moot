@@ -1,4 +1,4 @@
-// The words of the site. Commands come from README.md, deploy/ and the 0.11.0 release.
+// The words of the site. Commands come from README.md, deploy/ and the newest release.
 import { readFileSync } from 'node:fs';
 import { highlight } from './highlight.js';
 import { scene } from './scenes.js';
@@ -6,8 +6,10 @@ import { monthly, free, table } from './costs.js';
 import { android, iphone, mac, windows } from './install.js';
 
 export const repo = 'https://github.com/helico-tech/moot';
-const blob = `${repo}/blob/main`, down = `${repo}/releases/download/v0.11.0/moot-0.11.0`;
-const cmd = (text, language = 'sh') => `<div class="cmd"><pre><code>${highlight(text, language)}</code></pre><button data-copy class="js">Copy</button></div>`;
+// On main this is the newest release: only the release script changes it.
+const version = readFileSync(new URL('../../Cargo.toml', import.meta.url), 'utf8').match(/^version = "(.+)"/m)[1];
+const blob = `${repo}/blob/main`, down = `${repo}/releases/download/v${version}/moot-${version}`;
+const cmd = (text, language = 'sh') => `<div class="cmd"><pre><code>${highlight(text.replaceAll('{version}', version), language)}</code></pre><button data-copy class="js">Copy</button></div>`;
 const code = (text, language) => `<div class="cmd plain"><pre><code>${highlight(text, language)}</code></pre></div>`;
 export const to = (page, text) => `<a href="/${page}">${text}</a>`;
 export const shot = (file, alt, w, h, first) => `<picture><source media="(prefers-color-scheme: dark)" srcset="/img/${file}-dark.png"><img class="shot ${file}" src="/img/${file}-light.png" alt="${alt}" width="${w}" height="${h}"${first ? ' fetchpriority="high"' : ' loading="lazy"'}></picture>`;
@@ -17,8 +19,8 @@ const unpack = os => `curl -fL ${down}-${os}.tar.gz | tar -xz`;
 
 const quick = [
   ['Docker', 'docker run --rm -p 127.0.0.1:8484:8484 ghcr.io/helico-tech/moot serve --demo', 'A made-up team to look around in. Then open localhost:8484. Ctrl+C stops it, and nothing is kept.'],
-  ['Mac', `${unpack('aarch64-macos')} &&\n  ./moot-0.11.0-aarch64-macos/moot serve --demo`, 'The same demo without Docker, on a Mac with Apple silicon. Then open localhost:8484.'],
-  ['Linux', `${unpack('x86_64-linux')} &&\n  ./moot-0.11.0-x86_64-linux/moot serve --demo`, 'The same demo without Docker. On ARM, use aarch64-linux. Then open localhost:8484.'],
+  ['Mac', `${unpack('aarch64-macos')} &&\n  ./moot-{version}-aarch64-macos/moot serve --demo`, 'The same demo without Docker, on a Mac with Apple silicon. Then open localhost:8484.'],
+  ['Linux', `${unpack('x86_64-linux')} &&\n  ./moot-{version}-x86_64-linux/moot serve --demo`, 'The same demo without Docker. On ARM, use aarch64-linux. Then open localhost:8484.'],
   ['Cloudflare', null, 'Your own moot, without a server. It takes about ten minutes, and needs Cloudflare’s $5 plan.'],
 ];
 export const quickstart = () => tabs('Ways to start', quick.map(([name, command, hint]) => [name, command ? `${cmd(command)}<p>${hint}</p>` : `<p>${hint}</p><p><a class="btn" href="/cloudflare">See the steps for Cloudflare</a></p>`]));
@@ -59,8 +61,8 @@ export const pages = {
       ['Just looking?', `<p>This starts a demo with a made-up team. Pick who you want to be.</p>${quickstart()}`],
       ['1. Start your own', `<p>This one keeps what you write. It’s empty until you set it up.</p>${tabs('How to start', [
         ['Docker', `${cmd('docker run -d --name moot -p 127.0.0.1:8484:8484 \\\n  -v moot-data:/data ghcr.io/helico-tech/moot')}<p>Give it a second, then ask for the setup link:</p>${cmd('docker exec moot moot setup-link')}`],
-        ['Mac', `${cmd(`${unpack('aarch64-macos')}\n./moot-0.11.0-aarch64-macos/moot serve`)}<p>In a second terminal, in the same folder:</p>${cmd('./moot-0.11.0-aarch64-macos/moot setup-link')}`],
-        ['Linux', `${cmd(`${unpack('x86_64-linux')}\n./moot-0.11.0-x86_64-linux/moot serve`)}<p>In a second terminal, in the same folder:</p>${cmd('./moot-0.11.0-x86_64-linux/moot setup-link')}`],
+        ['Mac', `${cmd(`${unpack('aarch64-macos')}\n./moot-{version}-aarch64-macos/moot serve`)}<p>In a second terminal, in the same folder:</p>${cmd('./moot-{version}-aarch64-macos/moot setup-link')}`],
+        ['Linux', `${cmd(`${unpack('x86_64-linux')}\n./moot-{version}-x86_64-linux/moot serve`)}<p>In a second terminal, in the same folder:</p>${cmd('./moot-{version}-x86_64-linux/moot setup-link')}`],
         ['A server', `<p>You need a Linux server with Docker, and a name that points to it. Copy <a href="${blob}/deploy/compose/docker-compose.yml">docker-compose.yml</a> to an empty folder there. In that folder:</p>${cmd('echo MOOT_HOST=chat.example.com > .env\ndocker compose up --wait --wait-timeout 60 &&\n  docker compose exec moot moot setup-link')}<p>Caddy comes with it, and gets the HTTPS certificate.</p>`],
         ['Cloudflare', `<p>No server and no terminal. ${to('cloudflare', 'Follow the steps for Cloudflare')}.</p>`],
       ])}`],
@@ -180,8 +182,8 @@ export const pages = {
     sections: [
       [null, scene('cli')],
       ['Get it', `<p>It’s one program, called <code>moot</code>. The same one runs the server, so you may have it already. This puts it where your terminal finds it:</p>${tabs('Your computer', [
-        ['Mac', cmd(`${unpack('aarch64-macos')}\nsudo mkdir -p /usr/local/bin\nsudo install moot-0.11.0-aarch64-macos/moot /usr/local/bin\nmoot --version`)],
-        ['Linux', `${cmd(`${unpack('x86_64-linux')}\nsudo install moot-0.11.0-x86_64-linux/moot /usr/local/bin\nmoot --version`)}<p>On ARM, use <code>aarch64-linux</code>.</p>`],
+        ['Mac', cmd(`${unpack('aarch64-macos')}\nsudo mkdir -p /usr/local/bin\nsudo install moot-{version}-aarch64-macos/moot /usr/local/bin\nmoot --version`)],
+        ['Linux', `${cmd(`${unpack('x86_64-linux')}\nsudo install moot-{version}-x86_64-linux/moot /usr/local/bin\nmoot --version`)}<p>On ARM, use <code>aarch64-linux</code>.</p>`],
       ])}<p>The Mac version is for Apple silicon. There is none for Windows.</p>`],
       ['Run the server', `<p>This starts moot on this computer. Open <code>localhost:8484</code>. It runs until you press Ctrl+C.</p>${cmd('moot serve')}<p>A new moot is empty, so it prints a link to set it up. Open that to make your account. Is the link gone, or does moot run in the background? Then ask for a new one:</p>${cmd('moot setup-link')}<p>For a team you need HTTPS in front of it, and moot has to know the address that people open. Put that in <code>~/.config/moot/config.toml</code>, and every command here finds it:</p>${cmd('url = "https://chat.example.com"', 'toml')}${facts([
         ['moot serve', 'Runs moot, with the web app in it. Add <code class="nb">--demo</code> for a made-up team that is gone when you stop it.'],
