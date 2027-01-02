@@ -1,10 +1,10 @@
 // Default Worker and real bindings only, even for setup. No seeded credentials or database access.
 import assert from 'node:assert/strict';
+import { Miniflare } from './check-outbound.mjs';
 import { authenticator } from './check-authenticator.mjs';
 import { createECDH, createHmac, randomBytes } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { setTimeout as wait } from 'node:timers/promises';
-import { Miniflare } from 'miniflare';
 import { wire } from './check-mcp-wire.mjs';
 
 const site = 'https://moot.example';

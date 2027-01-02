@@ -758,7 +758,7 @@ test.describe(() => {
   test.use({ serve: { env: { MOOT_TEST_NOW: String(NOW) } } });
 
   test("E1-14 @clock a very old tab", async ({ server }) => {
-    const mia = await server.setup(), ben = await server.join("ben", "Ben Okafor"), page = await ben.open("/"), context = page.context();
+    const mia = await server.setup(), ben = await server.join("ben", "Ben Okafor"), page = await ben.open("/", { live: true }), context = page.context();
     ben.expectErrors(REFUSED, /ERR_INTERNET_DISCONNECTED/);
     await page.clock.setFixedTime(NOW);
     await expect(box(page)).toBeVisible(); // what comes before the page is there is unread, and it opens at that
@@ -787,8 +787,8 @@ test.describe(() => {
   test("@clock who was taken out of the channel on the page meanwhile goes home, and is told", async ({ server }) => {
     const mia = await server.setup(), ben = await server.join("ben", "Ben Okafor"), { id } = await mia.api("channel.create", { name: "money", kind: "private" });
     await mia.api("channel.add_member", { channel: id, user: "ben" });
-    const page = await ben.open(`/c/${id}`), told: string[] = [];
-    ben.expectErrors(REFUSED, /ERR_INTERNET_DISCONNECTED/);
+    const page = await ben.open(`/c/${id}`, { live: true }), told: string[] = [];
+    ben.expectErrors(REFUSED, /ERR_INTERNET_DISCONNECTED/, /404 .*message\.list/); // it can ask for the messages before it hears that the channel is not theirs
     await page.clock.setFixedTime(NOW);
     await expect(page.getByRole("main", { name: "#money" })).toBeVisible();
     await page.waitForLoadState("networkidle");
@@ -806,7 +806,7 @@ test.describe(() => {
   });
 
   test("@clock what a page has missed is not read before it is there", async ({ server }) => {
-    const mia = await server.setup(), ben = await server.join("ben", "Ben Okafor"), page = await ben.open("/"), context = page.context();
+    const mia = await server.setup(), ben = await server.join("ben", "Ben Okafor"), page = await ben.open("/", { live: true }), context = page.context();
     ben.expectErrors(REFUSED, /ERR_INTERNET_DISCONNECTED/, /500/);
     await page.clock.setFixedTime(NOW);
     const unread = async () => (await ben.api("channel.show", { channel: 1 })).me!.unread_count;
@@ -837,7 +837,7 @@ test.describe(() => {
   });
 
   test("@clock who reads old messages keeps their place when the stream starts over", async ({ server }) => {
-    const mia = await server.setup(), ben = await server.join("ben", "Ben Okafor"), page = await ben.open("/"), context = page.context();
+    const mia = await server.setup(), ben = await server.join("ben", "Ben Okafor"), page = await ben.open("/", { live: true }), context = page.context();
     ben.expectErrors(REFUSED, /ERR_INTERNET_DISCONNECTED/);
     await page.clock.setFixedTime(NOW);
     await expect(box(page)).toBeVisible(); // what comes before the page is there is unread, and it opens at that

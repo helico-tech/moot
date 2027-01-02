@@ -135,10 +135,12 @@ export class Person implements Who {
   }
 
   /** A page of their own, signed in. A second one is another tab of the same browser; a phone is another device. */
-  async open(path = "/", { size = "desktop" }: { size?: Size } = {}): Promise<Page> {
+  async open(path = "/", { size = "desktop", live = false }: { size?: Size; /** Wait for its first event too: a page is there before its stream is. */ live?: boolean } = {}): Promise<Page> {
     if (!this.#devices.has(size)) this.#devices.set(size, this.#device(size));
     const page = await (await this.#devices.get(size)!).newPage();
+    const event = live && page.waitForEvent("websocket").then((stream) => stream.waitForEvent("framereceived"));
     await page.goto(path);
+    await event;
     return page;
   }
 
