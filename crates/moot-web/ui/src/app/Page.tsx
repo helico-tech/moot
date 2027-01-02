@@ -1,6 +1,7 @@
 import { type ReactNode, use, useEffect, useRef } from "react";
 import { useLocation, useNavigate } from "react-router";
 import { IconButton } from "@/components/ui/icon-button";
+import { endsHere } from "@/lib/press";
 import { leaving } from "@/lib/unsaved";
 import { cn } from "@/lib/utils";
 import { ConnectionBar } from "./ConnectionBar";
@@ -53,7 +54,7 @@ export function Page({ title, back, action, header, loading, fill = false, class
       {(back || header || pathname !== "/") && (
         <header data-slot="page-header" className={cn("flex h-13 shrink-0 items-center gap-1 border-b max-sm:px-(--gutter)", header ? "px-(--gutter)" : "px-8", !back && !header && "sm:hidden")}>
           {/* The arrow stands on the gutter; the 44 px that take the press begin at the edge of the screen. The title starts where the workspace's name does at home. */}
-          <IconButton icon="chevron-left" label={label} count={there} onClick={leave} className={cn("-mr-1 -ml-3 justify-start max-sm:pl-[5px] sm:hidden", there > 0 && "mr-0")} />
+          <IconButton icon="chevron-left" label={label} count={there} onClick={leave} onPointerUp={(event) => { if (endsHere(event)) leave(); }} className={cn("-mr-1 -ml-3 justify-start max-sm:pl-[5px] sm:hidden", there > 0 && "mr-0")} />
           {/* A group: a button with the same name can be in the sidebar and on the page. */}
           {header ?? (back && action ? <div role="group" aria-label={title} className="flex min-w-0 flex-1 items-center justify-between gap-4"><h1 className="truncate text-title">{title}</h1>{action}</div> : back ? <h1 className="truncate text-title">{title}</h1> : <p title={name} className="truncate text-title">{name}</p>)}
         </header>

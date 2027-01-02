@@ -667,6 +667,28 @@ test.describe("with the demo team", () => {
     await expect(main).toHaveAccessibleName("#general");
   });
 
+  test("a press on the arrow back that began before the page was there counts, once @webkit", async ({ page }) => {
+    await page.setViewportSize(PHONE);
+    await page.goto("/nothing");
+    await page.goto("/settings/people");
+    const arrow = page.getByRole("button", { name: /^Back to/ });
+    await expect(page.getByRole("heading", { name: "People" })).toBeVisible();
+    const gate = Promise.withResolvers<void>();
+    await page.route("**/api/v1/client.boot", async (route) => { await gate.promise; await route.continue(); });
+    await page.goto("/settings");
+    await expect(arrow).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Settings" })).toHaveCount(0); // the frame
+    const { x, y, width, height } = (await arrow.boundingBox())!;
+    await page.mouse.move(x + width / 2, y + height / 2);
+    await page.mouse.down();
+    gate.resolve();
+    await expect(page.getByRole("heading", { name: "Settings" })).toBeVisible();
+    await page.mouse.up();
+    await expect(page.getByRole("main", { name: "Harbour Bikes" }).getByRole("link", { name: "general" })).toBeVisible();
+    await page.goBack(); // it gave way once, and not to the page before as well
+    await expect(page.getByRole("heading", { name: "People" })).toBeVisible();
+  });
+
   test("a phone shows one pane at a time, and its back works @webkit", async ({ page, server }) => {
     const list = page.getByRole("main", { name: "Harbour Bikes" }), general = list.getByRole("link", { name: "general" }), channel = home(page);
     const back = (name: string) => page.getByRole("button", { name }).click();
@@ -695,7 +717,7 @@ test.describe("with the demo team", () => {
 
     await page.goto("/nothing");
     await page.goto("/settings"); // nothing of ours comes before it
-    await expect(page.getByRole("heading", { name: "Settings" })).toBeVisible(); // a press while it loads can get lost: work/issues/press-while-loading.md
+    await expect(page.getByRole("heading", { name: "Settings" })).toBeVisible();
     await back("Back to chat");
     await expect(general).toBeVisible();
     await page.goBack();

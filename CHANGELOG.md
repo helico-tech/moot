@@ -5,6 +5,7 @@ What changed for people who use or host moot. Newest first.
 ## Unreleased
 
 - **moot on Cloudflare:** the page that makes a setup or rescue key [opens with one click](https://helico-tech.github.io/moot/key). You no longer have to download it first.
+- Fixed: on a phone, a press on the arrow back while a page was still loading could do nothing.
 
 ## 0.11.0 (2027-01-02)
 

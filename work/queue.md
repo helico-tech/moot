@@ -96,4 +96,3 @@ A finding outside a story becomes a file in `issues/` and a line here, in the pl
 | after 0.11.0 | [The full health check on Cloudflare answered 503 twice, without a reason](issues/health-503-once.md) |
 | after 0.11.0 | [With more than ten open workspaces the full health check on Cloudflare always fails](issues/health-many-workspaces.md) |
 | after 0.11.0 | [`npm audit` warns about Wrangler in the Worker package](issues/wrangler-ws-audit.md) |
-| after 0.11.0 | [A press on the arrow back can get lost while a page loads](issues/press-while-loading.md) |
