@@ -176,13 +176,19 @@ export const pages = {
     ],
   },
   cli: {
-    nav: 'CLI', title: 'Command line', topic: 'Everything in moot, from your terminal and your scripts.',
+    nav: 'CLI', title: 'Command line', topic: 'Run moot, and do everything in it, from your terminal and your scripts.',
     sections: [
       [null, scene('cli')],
       ['Get it', `<p>It’s one program, called <code>moot</code>. The same one runs the server, so you may have it already. This puts it where your terminal finds it:</p>${tabs('Your computer', [
-        ['Mac', cmd(`${unpack('aarch64-macos')}\nsudo install -d /usr/local/bin\nsudo install moot-0.11.0-aarch64-macos/moot /usr/local/bin\nmoot --version`)],
+        ['Mac', cmd(`${unpack('aarch64-macos')}\nsudo mkdir -p /usr/local/bin\nsudo install moot-0.11.0-aarch64-macos/moot /usr/local/bin\nmoot --version`)],
         ['Linux', `${cmd(`${unpack('x86_64-linux')}\nsudo install moot-0.11.0-x86_64-linux/moot /usr/local/bin\nmoot --version`)}<p>On ARM, use <code>aarch64-linux</code>.</p>`],
       ])}<p>The Mac version is for Apple silicon. There is none for Windows.</p>`],
+      ['Run the server', `<p>This starts moot on this computer. Open <code>localhost:8484</code>. It runs until you press Ctrl+C.</p>${cmd('moot serve')}<p>A new moot is empty, so it prints a link to set it up. Open that to make your account. Is the link gone, or does moot run in the background? Then ask for a new one:</p>${cmd('moot setup-link')}<p>For a team you need HTTPS in front of it, and moot has to know the address that people open. Put that in <code>~/.config/moot/config.toml</code>, and every command here finds it:</p>${cmd('url = "https://chat.example.com"', 'toml')}${facts([
+        ['moot serve', 'Runs moot, with the web app in it. Add <code class="nb">--demo</code> for a made-up team that is gone when you stop it.'],
+        ['moot setup-link', 'Makes the link for the first account. It works until somebody has used it, and a new link replaces the one before.'],
+        ['moot sign-in-link', 'Lets somebody in who lost their passkey. Add their handle. The link works once, for an hour.'],
+        ['moot config', 'Shows the settings that count, and where each one comes from. It starts nothing.'],
+      ])}<p>Run the two links on the machine where moot runs, with the same settings. Did you start it with <code>--config</code> or <code>--data</code>? Then add that to them too. With Docker, put <code>docker exec moot</code> in front:</p>${cmd('docker exec moot moot setup-link\ndocker exec moot moot sign-in-link sanne')}<p>To keep it running on a server, use ${to('start', 'Docker')} or <a href="${blob}/deploy/systemd/moot.service">our file for systemd</a>. On Cloudflare there is no server to start, and ${to('cloudflare', 'the setup key')} takes the place of the setup link.</p>`],
       ['Sign in', `<p>Make a token under Settings, Access tokens. Choose there what it may do: read, write or manage. Then sign in to your workspace and paste it:</p>${cmd('moot login https://chat.example.com/stroopwafel\nmoot whoami')}<p>moot keeps the token in <code>~/.config/moot/logins.json</code>, which only you can read. <code>moot logout</code> ends it, here and on the server.</p>`],
       ['Every day', `${cmd('moot channels\nmoot read general --limit 20\nmoot send general "Good morning."\nmoot send @daan "Do you have a minute?"\nmoot send platform "The plan for Friday." --files plan.pdf\nmoot search "error rate" --from 7d\nmoot download 16 plan.pdf')}<p>To answer in a thread, add <code>--thread</code> with the number of the message. You see those numbers when you read.</p>`],
       ['More than one workspace', `<p>Sign in to each of them. Commands go to the one where you signed in last. For another one, say which:</p>${cmd('moot send general "See you on Sunday." \\\n  --server https://chat.example.com/rowing')}`],
