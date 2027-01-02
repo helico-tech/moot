@@ -1,5 +1,5 @@
 import { Toast as Base } from "@base-ui/react/toast";
-import { type FocusEvent, type ReactNode, useCallback, useState } from "react";
+import { type FocusEvent, type ReactNode, useLayoutEffect, useRef, useState } from "react";
 import { cn } from "@/lib/utils";
 import { Button } from "./button";
 import { Icon } from "./icon";
@@ -41,6 +41,13 @@ function enter({ target, currentTarget: area, relatedTarget }: FocusEvent<HTMLEl
   to?.focus({ preventScroll: true });
 }
 
+/** What is open leaves them free. */
+function makeRoom({ offsetHeight }: HTMLElement) {
+  const { style } = document.documentElement;
+  if (offsetHeight) style.setProperty("--toasts", `calc(${offsetHeight + 16}px + env(safe-area-inset-top))`);
+  else style.removeProperty("--toasts");
+}
+
 /**
  * Where they show: the newest on top, three at most. `className` gives the place, 8 px under the header, in the middle of the
  * main area. While a dialog is open they are at the top of the window, and what is open makes room for them (`--toasts` in index.css).
@@ -49,15 +56,17 @@ export function Toasts({ className }: { className?: string }) {
   const { toasts, close } = Base.useToastManager<Data>();
   // Tab comes past the buttons only for who is there already.
   const [inside, setInside] = useState(false), tabIndex = inside ? 0 : -1;
-  const measured = useCallback((el: HTMLDivElement) => {
-    const { style } = document.documentElement, none = () => style.removeProperty("--toasts");
-    const look = new ResizeObserver(() => { if (el.offsetHeight) style.setProperty("--toasts", `calc(${el.offsetHeight + 16}px + env(safe-area-inset-top))`); else none(); });
+  const area = useRef<HTMLDivElement>(null);
+  // Before the browser draws them: a dialog that only gets lower once the observer tells it does that while sizes are told, and the browser calls that a loop.
+  useLayoutEffect(() => makeRoom(area.current!), [toasts]);
+  useLayoutEffect(() => {
+    const el = area.current!, look = new ResizeObserver(() => makeRoom(el)); // the window gets narrower, and the words go on in a second line
     look.observe(el);
-    return () => { look.disconnect(); none(); };
+    return () => { look.disconnect(); document.documentElement.style.removeProperty("--toasts"); };
   }, []);
   return (
     <Base.Viewport
-      ref={measured}
+      ref={area}
       data-slot="toasts"
       onFocus={(event) => { setInside(true); enter(event); }}
       onBlur={({ currentTarget, relatedTarget }) => { if (!currentTarget.contains(relatedTarget)) setInside(false); }}

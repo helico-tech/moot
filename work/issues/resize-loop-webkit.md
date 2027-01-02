@@ -21,3 +21,8 @@ check stays in place.
 **Once more on 2 January 2027**, in "leaving happens at once, and Undo brings one back" on the Worker (run 53274685587). 150 repeats of that test and 288 rounds of leaving and
 coming back in the Linux container did not bring it again, and nothing on the page was wrong. Since then the report says which sizes were told just before, and what changed
 during that (`e2e/trail.ts`). Start there when it comes back.
+
+**One cause found the same day.** The recorder told it at once, in Chromium too, where Playwright had never reported it: a toast was measured in a ResizeObserver, and
+there it made the room that an open dialog leaves free. The dialog, which is observed as well, got lower during that. `toast.tsx` now makes the room before the browser draws
+the toast, and the observer only follows later changes. All 508 cases in Chromium and the 121 in WebKit pass with the recorder on. In the test that failed on GitHub no dialog was
+open, so that one can have another cause. The recorder stays.

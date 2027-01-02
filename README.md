@@ -44,6 +44,8 @@ What works in version 0.10.1:
 
 ## Run it for your team
 
+No server? [Put moot in your own Cloudflare account](deploy/cloudflare/README.md) with one button, from version 0.11.0.
+
 Have a Linux server, a domain and Docker? [Use Docker Compose with Caddy](#docker-compose-with-caddy) to set up HTTPS.
 For a cluster, see [Kubernetes](#kubernetes). To use your own HTTPS proxy, follow the steps below.
 

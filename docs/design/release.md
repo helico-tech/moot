@@ -641,7 +641,7 @@ it is and nothing is lost.
 
 ### Cloudflare distribution
 
-Planned for [M5.9](../../work/epics/M5.9-cloudflare.md) and each release after it. This distributes the application,
+From 0.11.0. This distributes the application,
 not the product site in section 9. Use the same version, tag and release workflow as the binary. No separate release cycle.
 
 - **Before tagging:** require the [Cloudflare checks](testing.md#cloudflare-checks), independent security review and

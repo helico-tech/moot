@@ -8,7 +8,7 @@ that nobody tried is not on the deploy page.
 
 ## 1. What moot needs from a host
 
-These requirements are for the native binary. The planned Worker has [different requirements](#5-cloudflare).
+These requirements are for the native binary. The Worker has [different requirements](#5-cloudflare).
 
 | | Why |
 |---|---|
@@ -28,7 +28,7 @@ Deploy. They have no disk that stays, or only a network share, or start a second
 | For whom | Place | From | Tried by |
 |---|---|---|---|
 | wants to look | `docker run … serve --demo` | 0.1.0 | README |
-| has no server and wants none | Cloudflare: one button | 0.11.0 planned | [M5.9](../../work/epics/M5.9-cloudflare.md); not yet supported |
+| has no server and wants none | Cloudflare: one button | 0.11.0 | [the guide](../../deploy/cloudflare/README.md) |
 | has a Linux server with a name | [Docker Compose with Caddy](../../README.md#docker-compose-with-caddy) | 0.9.0 | [M5.5-09](../../work/epics/M5.5-storage.md#m55-09-docker-compose-with-caddy) in CI with a local certificate; public HTTPS trial planned for [M6-03](../../work/epics/M6-release.md#m6-03-compose-with-caddy-and-the-pages-for-a-host) |
 | has a server and no Docker | the program to download, with systemd | 0.5.0 | M3-06 |
 | has a machine at home or in an office | the same, or Docker, with Tailscale or a Cloudflare Tunnel in front | 1.0.0 | M6-03 |
@@ -117,7 +117,7 @@ Prometheus. This opens `0.0.0.0:9464` in the pod and port 9464 on the Service, n
 
 ## 5. Cloudflare
 
-**Planned for [M5.9](../../work/epics/M5.9-cloudflare.md), not yet an installation guide.** [ADR 0015](../adr/0015-native-cloudflare.md)
+How to install it is in [the guide](../../deploy/cloudflare/README.md); this is how it works. [ADR 0015](../adr/0015-native-cloudflare.md)
 keeps one application. A Worker runs the Rust handlers compiled to WebAssembly and serves the same web app. This is not a
 Cloudflare Tunnel to a machine running `moot serve`.
 

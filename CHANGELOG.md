@@ -4,6 +4,14 @@ What changed for people who use or host moot. Newest first.
 
 ## Unreleased
 
+- **moot on Cloudflare.** Without a server, in your own Cloudflare account, with one button: the same web app, command line, MCP and API. Updates go through a change request in your
+  own repository. It needs the Workers Paid plan. There is no backup that you can download yet, and you cannot move a server that you have to Cloudflare or back.
+  [How to install it, what it costs, and how to get back in](deploy/cloudflare/README.md).
+- Your own message shows in the same moment that you press Enter.
+- The setup page and the page for a sign-in link say step by step what to do, also for who has lost their passkey.
+- Fixed: older messages no longer come in while you turn pages with the keys, and Esc ends a turn that is still going. The focus no longer gets lost when a list gets its first row
+  or a row of the settings goes.
+- Fixed: an open dialog makes room for a notification in the same moment that it appears.
 - `Commands: moot file upload`, `Settings: max_upload`: each user, including a bot, can have up to 1 GB of unsent files per workspace. Migration: split files larger than 1 GB even if you set a higher limit. Send or delete unsent files to make room. Sent files and avatars stay.
 
 ## 0.10.1 (2026-12-29)
