@@ -521,7 +521,10 @@ E1-20 was about plain HTTP on a network. M2.5 takes it away: E7-10 says what hap
 |---|---|---|
 | E6-01 W a day | Mia on a desktop, Ben on a phone, Cara with keys only: 40 steps across every feature | all three end with the same messages, counts and unread marks as a fresh `client.boot` |
 | E6-03 upgrade | start the last released binary, chat, stop; start this one on the folder | all there; a tab that was open all along reconnects, can still send, and opens the emoji picker and Settings |
-| E6-04 twenty people | 20 contexts in one channel, each sends 5 | all 100 on every page, once each |
+| E6-04 twenty people | four browsers, one on a phone, and sixteen programs with live streams in one channel; each sends five | all 100 in the same order, once each, on every page and every program stream |
+
+E6-04 leaves most of the clients as programs so a small runner spends its time on moot, not on drawing twenty browsers.
+The local [Worker stream checks](../../scripts/check-streams.mjs) also send the same burst without browsers and check every stream.
 
 **E7: `e2e/workspaces.spec.ts`, `passkeys.spec.ts`, `allow.spec.ts`, `places.spec.ts`**
 

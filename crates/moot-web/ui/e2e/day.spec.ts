@@ -4,6 +4,7 @@ import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { fileURLToPath } from "node:url";
 import type { Page } from "@playwright/test";
+import type { Event } from "../src/api/events";
 import { box, message, send, texts } from "./chat";
 import { expect, test } from "./fixtures";
 import { bytes } from "./given";
@@ -238,29 +239,82 @@ test("E6-03 chat through an upgrade, then go back", async ({ browser }) => {
   });
 });
 
+// Node's WebSocket accepts request headers; the browser's type only describes protocols.
+const ProgramSocket = WebSocket as unknown as new (url: string, options: { headers: Record<string, string> }) => WebSocket;
+const finished = "All laps in";
+
+function listen(socket: WebSocket) {
+  const seen: string[] = [];
+  let end = false, fault = "";
+  const ready = new Promise<void>((resolve, reject) => {
+    const fail = (why: string) => { fault = why; reject(new Error(why)); };
+    socket.addEventListener("close", ({ code }) => fail(`Stream closed (${code})`));
+    socket.addEventListener("error", () => fail("Stream error"));
+    socket.addEventListener("message", ({ data }) => {
+      const event = JSON.parse(String(data)) as Event;
+      if (event.type === "ping") resolve();
+      if (event.type === "reset") fail("Stream reset");
+      if (event.type === "message.created") seen.push(event.data.message.text);
+      if (event.type === "channel.updated" && event.data.channel.topic === finished) end = true;
+    });
+  });
+  return { ready, seen, end: () => end, fault: () => fault };
+}
+
 test("E6-04 twenty people see every message once", async ({ server }) => {
   const mia = await server.setup();
   const people = [mia, ...await Promise.all(Array.from({ length: 19 }, (_, i) => server.join(`rider-${i + 1}`, `Rider ${i + 1}`)))];
-  const pages = await Promise.all(people.map((one) => one.open("/c/1", { live: true })));
-  // Give the virtual list room for all 100 short messages without leaving the live page.
-  await Promise.all(pages.map((page) => page.setViewportSize({ width: 900, height: 6400 })));
-  const line = (who: number, turn: number) => `Rider ${who + 1}: lap ${turn + 1}`;
-  // All twenty write at once. Enter shows a pending message; wait for its answer, not for the keystroke.
-  const sent = await Promise.all(pages.map(async (page, who) => {
-    const lines: string[] = [];
-    for (let turn = 0; turn < 5; turn++) {
-      const text = line(who, turn);
-      await box(page).fill(text);
-      const [answer] = await Promise.all([
-        page.waitForResponse((response) => response.url().endsWith("/message.send") && response.request().postDataJSON().text === text),
-        box(page).press("Enter"),
-      ]);
-      expect(answer.status(), text).toBe(200);
-      lines.push(text);
+  const sockets: WebSocket[] = [];
+  try {
+    const [pages, programs] = await Promise.all([
+      Promise.all(people.slice(0, 4).map(async (one, i) => {
+        const page = await one.open("/c/1", { size: i === 1 ? "phone" : "desktop", live: true });
+        // Fit all 100 messages in the virtual list, while keeping the phone's narrow layout.
+        await page.setViewportSize({ width: i === 1 ? 390 : 900, height: 6400 });
+        return page;
+      })),
+      Promise.all(people.slice(4).map(async (one) => {
+        const { secret } = await one.api("token.create", { name: "Lap counter", may: "write" });
+        const headers = { authorization: `Bearer ${secret}`, "content-type": "application/json" };
+        const socket = new ProgramSocket(server.at("/api/v1/events?since=0").replace(/^http/, "ws"), { headers });
+        sockets.push(socket);
+        const stream = listen(socket);
+        await stream.ready;
+        const say = (text: string) => fetch(server.at("/api/v1/message.send"), { method: "POST", headers, body: JSON.stringify({ channel: 1, text }) });
+        return { stream, say };
+      })),
+    ]);
+    const wanted: string[] = [];
+    for (let lap = 1; lap <= 5; lap++) {
+      const lines = people.map((_, who) => `Rider ${who + 1}: lap ${lap}`);
+      wanted.push(...lines);
+      await Promise.all(pages.map((page, i) => box(page).fill(lines[i]!)));
+      // All twenty send at once. Enter shows a pending message; wait for its answer, not for the keystroke.
+      await Promise.all(lines.map(async (text, who) => {
+        const page = pages[who];
+        if (page) {
+          const [answer] = await Promise.all([
+            page.waitForResponse((response) => response.url().endsWith("/message.send") && response.request().postDataJSON().text === text),
+            who === 1 ? page.getByRole("button", { name: "Send", exact: true }).tap() : box(page).press("Enter"),
+          ]);
+          expect(answer.status(), text).toBe(200);
+        } else {
+          const answer = await programs[who - pages.length]!.say(text);
+          expect(answer.status, text).toBe(200);
+          await answer.json();
+        }
+      }));
     }
-    return lines;
-  }));
-  const order = (await mia.api("message.list", { channel: 1, limit: 200 })).items.map(({ text }) => text);
-  expect(order.toSorted()).toEqual(sent.flat().sort());
-  await Promise.all(pages.map((page) => expect(texts(page)).toHaveText(order)));
+    const order = (await mia.api("message.list", { channel: 1, limit: 200 })).items.map(({ text }) => text);
+    expect(order.toSorted()).toEqual(wanted.sort());
+    // This final event tells every program it has seen the whole burst, including any extra message.
+    await mia.api("channel.update", { channel: 1, topic: finished });
+    await Promise.all([
+      ...pages.map((page) => expect(texts(page)).toHaveText(order)),
+      ...programs.map(async ({ stream }) => {
+        await expect.poll(() => stream.fault() || stream.end()).toBe(true);
+        expect(stream.seen).toEqual(order);
+      }),
+    ]);
+  } finally { for (const socket of sockets) socket.close(); }
 });
