@@ -850,6 +850,7 @@ mod tests {
     /// The disk cannot be filled in a test. The sentence is that of a full database.
     #[test]
     fn a_full_disk_says_so() {
+        let _turn = crate::log::disk::TURN.blocking_lock();
         let failed = |kind: io::ErrorKind| store::Error::from(io::Error::from(kind)).answer();
         let e = failed(io::ErrorKind::StorageFull);
         assert_eq!((e.code, e.message.contains("disk is full")), (ErrorCode::Unavailable, true));

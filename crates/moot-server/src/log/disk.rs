@@ -13,6 +13,10 @@ static FULL: Mutex<Option<Instant>> = Mutex::new(None);
 static FAILURES: AtomicU64 = AtomicU64::new(0);
 static RECOVERED: AtomicU64 = AtomicU64::new(0);
 
+/// One signal for the whole process, and tests share a process. Who fills a disk or looks at the signal takes this first.
+#[cfg(test)]
+pub(crate) static TURN: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
 /// Bytes available to this user at the last look. Zero in the demo.
 pub fn free() -> i64 {
     FREE.load(Relaxed)
@@ -38,6 +42,8 @@ fn low(size: u64, free: u64) -> bool {
 
 /// A quota or SQLite's own limit can be hit even with free space on the volume.
 pub(crate) fn full() {
+    #[cfg(test)]
+    assert!(TURN.try_lock().is_err(), "a test that fills a disk takes log::disk::TURN first");
     FAILURES.fetch_add(1, Relaxed);
     if due(&FULL, true, Instant::now()) {
         event::server::disk_full { what: "data", free: free() }.log();

@@ -49,6 +49,19 @@ test("a made-up script and a number that is not one stay in the browser", async 
   expect(body(0)).toEqual({ build: "/assets/index-example1.js", kind: "answer", page: "/c/:channel", error: "Error", version: "this" });
 });
 
+test("a browser that puts off telling a size is no failure", () => {
+  const ErrorEvent = class extends Event {
+    message: string;
+    error?: Error;
+    constructor(message: string, error?: Error) { super("error"); this.message = message; this.error = error; }
+  };
+  vi.stubGlobal("ErrorEvent", ErrorEvent);
+  window.dispatchEvent(new ErrorEvent("ResizeObserver loop completed with undelivered notifications."));
+  expect(sent).not.toHaveBeenCalled();
+  window.dispatchEvent(new ErrorEvent(marker, fail(7)));
+  expect(body(0)).toMatchObject({ kind: "uncaught", location: "/assets/index-example.js:1:7" });
+});
+
 test("one per place, five per page, even when sending fails", async () => {
   const { report } = await import("./report");
   sent.mockRejectedValue(new TypeError("Failed to fetch"));

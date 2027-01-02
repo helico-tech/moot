@@ -59,6 +59,7 @@ mod tests {
 
     #[tokio::test]
     async fn an_unwritable_database_is_in_both_reports_until_it_recovers() {
+        let _turn = crate::log::disk::TURN.lock().await;
         let home = tempfile::tempdir().unwrap();
         let server = crate::Server::open(home.path(), crate::Settings::default()).await.unwrap();
         // Start with a successful probe, clearing any previous process-wide full-disk signal.
@@ -76,6 +77,7 @@ mod tests {
 
     #[tokio::test]
     async fn checks_the_live_writer_and_recovers() {
+        let _turn = crate::log::disk::TURN.lock().await;
         let store = Store::in_memory(Kind::Server, Clock::default()).unwrap();
         let set = |sql| lock(&store.writer).conn.sqlite().execute_batch(sql).unwrap();
         set("PRAGMA query_only = ON");

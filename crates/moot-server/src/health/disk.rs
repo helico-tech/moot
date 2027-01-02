@@ -320,6 +320,7 @@ mod tests {
 
     #[tokio::test]
     async fn no_disk_in_memory_and_no_workspaces_before_setup() {
+        let _turn = disk::TURN.lock().await;
         let demo = Server::demo(Settings::default()).unwrap();
         demo.add(demo.app(1, "test", Store::in_memory(Kind::Workspace, Clock::default()).unwrap()));
         let seen = sample(&demo).await;

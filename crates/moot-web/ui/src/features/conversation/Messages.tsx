@@ -313,11 +313,12 @@ function Shown({ ref, channel, boot, top, covered = false, thread, onThread, onL
   const onlyThis = thread === undefined || (!!place && place.unread_count === 0 && place.unread_thread_ids.length > 0 && place.unread_thread_ids.every((one) => one === thread));
   useEffect(() => { if (sees && onlyThis && !isLeft()) markAll(); }, [sees, onlyThis, last, place?.last_read_id]);
   // What comes in while nobody is there has the line above it when they are back.
+  // Before the browser draws it: later the list would draw the line while it measures the message, which then grows once more in that frame.
   const mark = Math.max(place?.last_read_id ?? 0, readTo.current);
-  useEffect(() => { if (thread === undefined && !present && place && firstNew(page, mark, me)) setLine(mark); }, [thread, present, !place, page, mark, me]);
+  useLayoutEffect(() => { if (thread === undefined && !present && place && firstNew(page, mark, me)) setLine(mark); }, [thread, present, !place, page, mark, me]);
   const first = line === undefined ? undefined : firstNew(page, line, me)?.id;
   // All that was new has been deleted: what comes next is not below a line.
-  useEffect(() => { if (line !== undefined && !again && nothingNew(page, line, me)) setLine(undefined); }, [line, again, page, me]);
+  useLayoutEffect(() => { if (line !== undefined && !again && nothingNew(page, line, me)) setLine(undefined); }, [line, again, page, me]);
 
   useImperativeHandle(ref, () => ({
     readAll: () => {

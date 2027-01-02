@@ -68,7 +68,9 @@ export async function reconnect(config, resourcePersistencePath) {
     context.on('response', response => {
       if (response.request().method() !== 'POST') return;
       const path = new URL(response.url()).pathname;
-      if (response.status() !== 200 || path === '/api/v1/client.report') failures.push(`${path}: ${response.status()}`);
+      // What the page says went wrong has only words of ours, and tells who reads this where to look.
+      const said = path === '/api/v1/client.report' ? ` ${response.request().postData()}` : '';
+      if (response.status() !== 200 || said) failures.push(`${path}: ${response.status()}${said}`);
     });
     // Only static assets come from Playwright. No operation succeeds without the public Worker.
     await context.route('**/*', route => {

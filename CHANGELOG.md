@@ -12,6 +12,7 @@ What changed for people who use or host moot. Newest first.
 - Fixed: older messages no longer come in while you turn pages with the keys, and Esc ends a turn that is still going. The focus no longer gets lost when a list gets its first row
   or a row of the settings goes.
 - Fixed: an open dialog makes room for a notification in the same moment that it appears.
+- Fixed: the list of problems on the server no longer says that the web app broke when a browser only took one more frame to tell a size.
 - `Commands: moot file upload`, `Settings: max_upload`: each user, including a bot, can have up to 1 GB of unsent files per workspace. Migration: split files larger than 1 GB even if you set a higher limit. Send or delete unsent files to make room. Sent files and avatars stay.
 
 ## 0.10.1 (2026-12-29)

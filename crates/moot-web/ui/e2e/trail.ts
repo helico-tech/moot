@@ -27,7 +27,7 @@ export const follow = (pages: BrowserContext | Page) => pages.addInitScript(() =
     override observe(el: Element, options?: ResizeObserverOptions) { seen.add(el); if (inside) sizes.push(`new: ${name(el)}`); super.observe(el, options); }
     override unobserve(el: Element) { seen.delete(el); super.unobserve(el); }
   };
-  window.addEventListener("error", ({ message }) => { if (message.startsWith("ResizeObserver")) console.error(`sizes before that: ${sizes.join(" | ")}`); });
+  window.addEventListener("error", ({ message }) => { if (message.startsWith("ResizeObserver")) note(`${message} Sizes before that: ${sizes.join(", ")}`); });
 });
 
 export const soon = <T>(work: Promise<T>) => Promise.race([work, new Promise<undefined>((done) => setTimeout(done, 3000))]).catch(() => undefined);

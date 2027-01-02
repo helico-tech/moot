@@ -26,3 +26,11 @@ during that (`e2e/trail.ts`). Start there when it comes back.
 there it made the room that an open dialog leaves free. The dialog, which is observed as well, got lower during that. `toast.tsx` now makes the room before the browser draws
 the toast, and the observer only follows later changes. All 508 cases in Chromium and the 121 in WebKit pass with the recorder on. In the test that failed on GitHub no dialog was
 open, so that one can have another cause. The recorder stays.
+
+**And a second cause, also on 2 January 2027** (run 53290915179). What comes in while one is away gets the line "New" above it. React set that line in an effect after
+drawing, so now and then the list drew it while it measured the new message: the row went from 26 to 84 px inside the observer. Repeating that test gave it in 2 of 60 runs in
+Chromium. `Messages.tsx` now sets the line before the browser draws, and 400 more runs did not give it.
+
+The browser's sentence is an error event on the window, so the page also sent it to the server as a failure of the app. That is the likely cause of the extra `client.report`
+in the reconnect check of the same run, which did not say what the report was; now it does. The page no longer reports this sentence, because nothing is broken: the sizes come a
+frame later. In Chromium the recorder writes it in the trail of a test that fails, and does not fail a test by itself. In WebKit Playwright still fails the test.

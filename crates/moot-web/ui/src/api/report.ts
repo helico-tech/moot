@@ -56,6 +56,8 @@ export function watchFailures(pattern: () => Report["page"], entry: string) {
   onUnreadable((why, request) => report("answer", why, request));
   window.addEventListener("error", (event) => {
     const target = event.target;
+    // Not a failure: the browser only says that it tells the rest of the sizes in the next frame.
+    if (event instanceof ErrorEvent && event.message.startsWith("ResizeObserver loop")) return;
     if (event instanceof ErrorEvent) report("uncaught", event.error);
     else if (target instanceof HTMLScriptElement || (target instanceof HTMLLinkElement && target.rel === "stylesheet")) report("asset", undefined);
   }, true);
