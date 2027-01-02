@@ -218,6 +218,7 @@ fi
 previous="$(git describe --tags --abbrev=0 --match 'v*' "$tag^" 2> /dev/null || true)"
 if [ -f site/wrangler.jsonc ] && { [ -z "$previous" ] || ! git diff --quiet "$previous" "$tag" -- site; }; then
   step "deploying the site"
+  node site/build.mjs
   npx --yes wrangler@4 deploy --config site/wrangler.jsonc
   curl -fsS --retry 5 --retry-all-errors -o /dev/null https://moot.helico.app/
 fi
