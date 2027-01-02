@@ -695,6 +695,7 @@ test.describe("with the demo team", () => {
 
     await page.goto("/nothing");
     await page.goto("/settings"); // nothing of ours comes before it
+    await expect(page.getByRole("heading", { name: "Settings" })).toBeVisible(); // a press while it loads can get lost: work/issues/press-while-loading.md
     await back("Back to chat");
     await expect(general).toBeVisible();
     await page.goBack();
