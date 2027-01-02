@@ -74,9 +74,7 @@ async fn the_metrics_page_after_four_requests() {
             .collect()
     };
     // The client is gone at once, and the server hears that a moment later.
-    let closed = async {
-        while !scrape().await.contains("\nmoot_connections 0\n") {}
-    };
+    let closed = async { while !scrape().await.contains("\nmoot_connections 0\n") {} };
     tokio::time::timeout(Duration::from_secs(10), closed).await.expect("the connections stay open");
     for _ in 0..2 {
         let page = scrape().await;
