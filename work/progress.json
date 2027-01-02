@@ -1,6 +1,6 @@
 {
   "project": "moot",
-  "updated": "2027-01-02T20:50:25.424Z",
+  "updated": "2027-01-02T21:11:27.173Z",
   "phase": "build",
   "now": "",
   "milestones": [
@@ -1025,8 +1025,8 @@
       "gates": {
         "ci": "pending",
         "e2e": "pending",
-        "design": "pending",
-        "security": "pending"
+        "design": "pass",
+        "security": "pass"
       },
       "stories": [
         {
@@ -1120,6 +1120,14 @@
     }
   ],
   "log": [
+    {
+      "at": "2027-01-02T21:11:27.173Z",
+      "text": "M5.10 design pass"
+    },
+    {
+      "at": "2027-01-02T21:11:27.141Z",
+      "text": "M5.10 security pass"
+    },
     {
       "at": "2027-01-02T20:50:25.423Z",
       "text": "M6-03 doing: what needs no host is on main; the trial on a real host is left"
@@ -1231,14 +1239,6 @@
     {
       "at": "2027-01-02T10:32:11.599Z",
       "text": "M5.9-12 done: Three workloads measured, costs in the guide: nothing, $0.75 and $15.65 a month above Workers Paid, more when moot never sleeps. How long the platform keeps a dead connection is not measured."
-    },
-    {
-      "at": "2027-01-02T10:32:11.544Z",
-      "text": "M5.9-11 done: The owner installed it with the button and updated it through a change request on 2 January 2027. Rollback, recovery, a move to another address and teardown checked. Guide rewritten."
-    },
-    {
-      "at": "2027-01-02T10:32:11.457Z",
-      "text": "M5.9-10 done: On lane/M5.9-all. Run 53282095296 on b8110201: every native, Worker, Safari and picture job passed."
     }
   ]
 }
