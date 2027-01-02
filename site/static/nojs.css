@@ -1,0 +1,4 @@
+/* Without JavaScript everything is on the page, and the buttons that need it are not. */
+[hidden] { display: block !important; }
+.js { display: none !important; }
+.nojs { display: block; margin-top: 18px; }

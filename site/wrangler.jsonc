@@ -1,0 +1,10 @@
+{
+  // The product site on Cloudflare Workers: no code, only the files that site/build.mjs makes.
+  "name": "moot-site",
+  "compatibility_date": "2026-12-01",
+  "assets": { "directory": "./dist", "not_found_handling": "404-page" },
+  // Cloudflare makes the DNS record and the certificate for this name.
+  "routes": [{ "pattern": "moot.helico.app", "custom_domain": true }],
+  "workers_dev": false,
+  "preview_urls": false
+}

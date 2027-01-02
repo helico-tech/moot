@@ -16,7 +16,8 @@ just webkit   # the Safari tests in a Linux container, under a minute; needs Doc
 just shots    # every screen, light and dark, desktop and phone, into target/shots/, with the UX scan
 just gen      # rewrites docs/openapi.json, docs/api-examples.json, the block in settings.md and ui/src/api/schema.gen.ts
 just speed    # the speed budgets, on a release binary; on a Mac the browser part needs Docker
-just site     # from M6. The product site: fresh pictures, then photograph and scan it
+just site     # the product site: build it, open every page, and look for errors and dead links
+just site-deploy   # puts it on moot.helico.app
 just stats    # how the development loop does: CI time, tokens per story
 just program  # the program to download, for this kind of machine, into target/programs/
 just release <version>   # section 6 of docs/design/release.md
@@ -35,7 +36,7 @@ no service to start.
 | `crates/moot-server` | `store` (the only SQL), `ops` (one file per noun), `events`, `auth`, `files`, `push`, `http`, `mcp`, `settings` |
 | `crates/moot-web` | the web app compiled into the binary; `ui/` is the React app |
 | `crates/moot` | the binary: `serve`, `config`, `setup-link`, `sign-in-link`, the CLI made from the table, `login`, `logout`, `whoami`, `watch` |
-| `site/` | the product site for moot.helico.app (static files, Cloudflare; from M6) |
+| `site/` | the product site for moot.helico.app ([how it is made](docs/design/release.md#9-the-product-site)) |
 | `deploy/` | Dockerfile; `moot.service` for systemd, Docker Compose with Caddy and the Kubernetes chart (from M5.5) |
 | `skills/moot/` | the skill that teaches Claude Code to use moot (from M5) |
 | `docs/` | [vision](docs/vision.md), [architecture](docs/architecture.md), [design](docs/design/), [ADRs](docs/adr/), [references](docs/references/) (checked notes on the libraries: read before using one) |

@@ -228,12 +228,10 @@ if ! anyone_can_pull charts/moot manifest; then
 fi
 
 # ---- 13. Deploy the site
-previous="$(git describe --tags --abbrev=0 --match 'v*' "$tag^" 2> /dev/null || true)"
-if [ -f site/wrangler.jsonc ] && { [ -z "$previous" ] || ! git diff --quiet "$previous" "$tag" -- site; }; then
-  step "deploying the site"
-  npx --yes wrangler@4 deploy --config site/wrangler.jsonc
-  curl -fsS --retry 5 --retry-all-errors -o /dev/null https://moot.helico.app/
-fi
+step "deploying the site"
+node site/build.mjs
+npx --yes wrangler@4 deploy --config site/wrangler.jsonc
+curl -fsS --retry 5 --retry-all-errors -o /dev/null https://moot.helico.app/
 
 # ---- 14. Record only what the released button actually installed.
 step "checking the published Worker"

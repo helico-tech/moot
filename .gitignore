@@ -20,3 +20,4 @@
 /deploy/compose/aws-key
 /deploy/compose/azure-key
 /deploy/compose/azure-sas-token
+/site/dist

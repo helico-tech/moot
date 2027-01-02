@@ -41,7 +41,6 @@ The epics decide what lands when. The design pages say what it is, and name the 
 | M5.7-04 | Only if promoting hosted AWS or Azure support: authorize disposable targets for verification. Routine tests use containers. |
 | M6-03 | Lend a public name and a machine for the compose test |
 | M6-07 and M6-06 | Authorize disposable Cloudflare installs to verify the deploy page and the released package |
-| M6-06 | Sign in to Cloudflare for the first deploy of the site |
 
 ## Issues
 
