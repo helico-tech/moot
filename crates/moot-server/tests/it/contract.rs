@@ -176,14 +176,24 @@ async fn old_databases_open() {
             fs::copy(this.join(name), new.join(name)).unwrap();
         }
     }
-    let old = fs::read_dir(&data).unwrap().map(|entry| entry.unwrap().path());
-    for (data, this) in old.filter(|path| path.is_dir()).map(|data| (data, false)).chain([(this, true)]) {
+    let old = fs::read_dir(&data).unwrap().map(|entry| entry.unwrap().path()).filter(|path| path.is_dir());
+    for version in ["0.4.0", "0.5.0", "0.6.0", "0.7.0", "0.8.0", "0.9.0", "0.10.0", "0.10.1", "0.11.0"] {
+        assert!(data.join(format!("v{version}")).is_dir(), "missing the folder from {version}");
+    }
+    for (data, this) in old.map(|data| (data, false)).chain([(this, true)]) {
         println!("{}", data.display()); // shown when it fails
         // The events of before 0.7.0 are not there any more: `upgrades.rs`. From then on they stay.
         let kept = this || !["v0.4.0", "v0.5.0", "v0.6.0"].iter().any(|old| data.ends_with(old));
         let s = TestServer::with(on(Some(data))).await;
         let token = s.user(1).await;
         let boot = token.call("client.boot", json!({})).await;
+        assert_eq!(boot["workspace"]["name"], "Test");
+        let people: BTreeSet<_> =
+            boot["users"].as_array().unwrap().iter().map(|user| user["handle"].as_str().unwrap()).collect();
+        assert_eq!(people, BTreeSet::from(["ada", "bot", "olga"]));
+        let messages = token.call("message.list", json!({"channel": "general"})).await;
+        assert_eq!(messages["count"], 1);
+        assert_eq!(messages["items"][0]["text"], "Hello");
         // The first account is that of the first owner.
         let mut owner = token.clone();
         owner.account = 1;
@@ -634,10 +644,10 @@ fn every_operation_has_tests() {
 /// Both ways: the document has each row, and nothing else.
 #[test]
 fn every_operation_is_in_the_spine() {
-    let (mut ours, mut listed) = (BTreeSet::new(), BTreeSet::new());
+    let (mut ours, mut listed) = (Vec::new(), Vec::new());
     for op in OPS {
         let words = [format!("{:?}", op.kind), format!("{:?}", op.right)].map(|word| word.to_lowercase());
-        ours.insert((op.scope == Scope::Server, op.id.to_string(), words));
+        ours.push((op.scope == Scope::Server, op.id.to_string(), words));
     }
     for (heading, server) in
         [("Of the server, at `/api/v1/`", true), ("Of a workspace, at `/<workspace>/api/v1/`", false)]
@@ -645,13 +655,16 @@ fn every_operation_is_in_the_spine() {
         let rows = spine(heading).into_iter();
         listed.extend(rows.map(|row| (server, code(&row[0]).next().unwrap().into(), [row[1].clone(), row[4].clone()])));
     }
+    ours.sort();
+    listed.sort();
     assert_eq!(listed, ours, "docs/architecture.md and the table: the place, the id, the kind and the right");
-    let steps: Vec<_> = STEPS.iter().map(|step| (step.id.to_string(), step.of.to_string())).collect();
+    let mut steps: Vec<_> = STEPS.iter().map(|step| (step.id.to_string(), step.of.to_string())).collect();
     let rows = spine("Steps").into_iter();
     let mut listed: Vec<_> =
         rows.map(|row| (code(&row[0]).next().unwrap().into(), code(&row[3]).next().unwrap().into())).collect();
+    steps.sort();
     listed.sort();
-    assert_eq!(listed, steps.into_iter().collect::<BTreeSet<_>>().into_iter().collect::<Vec<_>>());
+    assert_eq!(listed, steps);
 }
 
 /// The list is closed: contract.md, section 1, "Steps". What a person could want by itself is an operation.
