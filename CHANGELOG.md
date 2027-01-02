@@ -4,6 +4,8 @@ What changed for people who use or host moot. Newest first.
 
 ## Unreleased
 
+## 0.11.0 (2027-01-02)
+
 - **moot on Cloudflare.** Without a server, in your own Cloudflare account, with one button: the same web app, command line, MCP and API. Updates go through a change request in your
   own repository. It needs the Workers Paid plan. There is no backup that you can download yet, and you cannot move a server that you have to Cloudflare or back.
   [How to install it, what it costs, and how to get back in](deploy/cloudflare/README.md).

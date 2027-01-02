@@ -333,7 +333,7 @@
     "usage": "moot file upload [OPTIONS] <name>",
     "example": "moot file upload plan.pdf",
     "arguments": "- `<name>` (position 1; required; the stored name is cut to 200 characters): What to call the file. Here: its path on this computer.\n- `--content <base64>` (optional): The file itself in base64, at most 180 KB of it. Not needed here: moot sends the file.\n- `--type <type>` (optional): Its type, such as image/png. The file itself decides first. moot takes it from the ending of the name.\n- `--width <n>` (optional; at least 1): The size of a picture in pixels, so that it gets its place before it is there [at most 65535].\n- `--height <n>` (optional; at least 1): The size of a picture in pixels, so that it gets its place before it is there [at most 65535].\n- `--json` (optional; default: `false`): Answer with one line of JSON, for programs.\n- `--help`, `-h` (optional): Print help.\n- `--server <url>` (optional; inherited; HTTP or HTTPS; before or after the command): Ask this workspace or server, not that of your last login.",
-    "rules": "One that is in no message goes after 24 hours. A small file can be in the call itself. Else the answer has an address: POST the bytes of the file there, once, within 10 minutes. moot sends the file there itself. Use a workspace address and its token. With `--content`, the name is not a path. Give `--width` and `--height` together for picture dimensions."
+    "rules": "You can have up to 1 GB of unsent files per workspace. Each copy counts. Avatars do not count. To make room, send or delete unsent files or wait for them to expire after 24 hours. A small file can be in the call itself. Else the answer has an address: POST the bytes of the file there, once, within 10 minutes. moot sends the file there itself. Use a workspace address and its token. With `--content`, the name is not a path. Give `--width` and `--height` together for picture dimensions."
   },
   "Commands: moot help": {
     "name": "moot help",
@@ -892,7 +892,7 @@
     "purpose": "Choose the tag of the ghcr.io/helico-tech/moot image.",
     "values": "An image tag, not a full image name. Use up to 128 ASCII letters, digits, underscores, dots or hyphens. Do not start with a dot or hyphen.",
     "default": "latest",
-    "example": "MOOT_VERSION=0.10.1",
+    "example": "MOOT_VERSION=0.11.0",
     "rules": "Pin a release in .env. Pull and recreate after changes. Keep credentials out of .env and the Compose file. For a login provider, enable the config.toml mount and both secrets sections. Set oidc_client_secret_file to /run/secrets/oidc-secret and make it readable by user 10001."
   },
   "Deployment: Docker image": {
@@ -1020,7 +1020,7 @@
     "purpose": "Choose the container image.",
     "values": "A full image reference without whitespace, or an empty string.",
     "default": "\"\"",
-    "example": "--set image=ghcr.io/helico-tech/moot:0.10.1",
+    "example": "--set image=ghcr.io/helico-tech/moot:0.11.0",
     "rules": "Empty selects ghcr.io/helico-tech/moot tagged with the chart app version. Use an image that runs as user 10001 and serves on port 8484."
   },
   "Deployment: Helm ingress.className": {
@@ -1799,7 +1799,7 @@
     "values": "Whole bytes from 1 to 18446744073709551615, or a whole number with decimal KB, MB or GB within that range.",
     "default": "50MB",
     "example": "max_upload = \"100MB\"",
-    "rules": "Units ignore case and may follow a space. Allow enough local space for uploads in progress, even with remote storage. Empty flags and file values are errors. Blank variables count as unset. Restart serve to apply changes."
+    "rules": "Units ignore case and may follow a space. Values above 1 GB still allow at most 1 GB per file. Each user can have up to 1 GB of unsent files per workspace. Allow enough local space for uploads in progress, even with remote storage. Empty flags and file values are errors. Blank variables count as unset. Restart serve to apply changes."
   },
   "Settings: metrics": {
     "name": "metrics",

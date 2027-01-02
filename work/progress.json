@@ -1,8 +1,8 @@
 {
   "project": "moot",
-  "updated": "2027-01-02T10:32:11.943Z",
+  "updated": "2027-01-02T15:00:02.519Z",
   "phase": "build",
-  "now": "M5.9: paused on 1 January 2027 after integrating fault handling, the sign-out fix and the benchmark. Publication of 0.11.0 is approved once its gates pass.",
+  "now": "Releasing 0.11.0: pushing the commit",
   "milestones": [
     {
       "id": "M0",
@@ -906,8 +906,8 @@
       "status": "doing",
       "release": null,
       "gates": {
-        "ci": "pending",
-        "e2e": "pending",
+        "ci": "pass",
+        "e2e": "pass",
         "design": "pass",
         "security": "pass"
       },
@@ -1081,6 +1081,30 @@
   ],
   "log": [
     {
+      "at": "2027-01-02T14:55:56.744Z",
+      "text": "M5.9 e2e pass"
+    },
+    {
+      "at": "2027-01-02T14:41:59.711Z",
+      "text": "M5.9 ci pass"
+    },
+    {
+      "at": "2027-01-02T14:32:49.507Z",
+      "text": "M5.9 ci fail"
+    },
+    {
+      "at": "2027-01-02T14:16:10.364Z",
+      "text": "M5.9 ci pass"
+    },
+    {
+      "at": "2027-01-02T12:57:48.279Z",
+      "text": "M5.9 e2e fail"
+    },
+    {
+      "at": "2027-01-02T12:44:42.080Z",
+      "text": "M5.9 ci pass"
+    },
+    {
       "at": "2027-01-02T10:32:11.940Z",
       "text": "M5.9-14 doing"
     },
@@ -1175,30 +1199,6 @@
     {
       "at": "2026-12-30T12:19:39.698Z",
       "text": "M5.9-05 done: Reviewed 1bee394f integrated at 42447137 on lane/M5.9-all. Default OIDC with local intercepted Fetch, current admin warnings, desktop and phone setup and recovery, credentials, approvals and eviction passed. 80 focused Worker groups plus three default provider, four default diagnostics and three native CLI link checks. Verify public routing in 11 and 13."
-    },
-    {
-      "at": "2026-12-30T11:49:26.248Z",
-      "text": "M5.9-08 doing: ADR 0022: owner accepts Cloudflare public HTTPS identity and documented isolation instead of native IP controls. Enabling Web Push and outgoing webhooks on bf05f36b in separate lanes. Local intercepted Fetch only."
-    },
-    {
-      "at": "2026-12-30T11:49:26.222Z",
-      "text": "M5.9-05 doing: ADR 0022: owner accepts Cloudflare authentication of public HTTPS destinations including internal routes. Enabling the configured provider on bf05f36b with intercepted local tests."
-    },
-    {
-      "at": "2026-12-30T11:31:09.886Z",
-      "text": "M5.9-09 done: Reviewed and integrated at bf05f36b on lane/M5.9-all. 312 Worker, 12 standalone groups and eight R2 checks passed. Verified default diagnostic handlers, credential use, final receipts, logging, eviction and privacy. Native CI, 434 PostgreSQL and eight browser proof checks passed on 1d3cd2a5 before the final Worker-only receipt clock fix. Hosted metadata remains for 13."
-    },
-    {
-      "at": "2026-12-30T10:36:50.009Z",
-      "text": "M5.9-08 doing: Integrated MCP and incoming hooks through 4c973c16 and the push deadline fixture f1c6fb0f. 18 focused groups passed. Intercepted Fetch timed out in about ten seconds, accepted 3.5-second replies, refused redirects and stopped on closure. No production senders yet."
-    },
-    {
-      "at": "2026-12-30T10:36:49.977Z",
-      "text": "M5.9-09 doing: Integrated the isolated request log regression in 0bc1d5a5 on lane/M5.9-all. Default-concurrency just ci passed: 738 integration and 495 web tests. Combining the diagnostic handlers with MCP, file and approval observations in lane/M5.9-09."
-    },
-    {
-      "at": "2026-12-30T10:12:18.668Z",
-      "text": "M5.9-08 doing: Integrated 1d4fd751 at 4c973c16. Both Wasm builds matched 530 native MCP probes each. Default incoming hooks, approval, files, rate-limited token use and 85 focused checks passed. Testing the push deadline locally. Both production senders remain off."
     }
   ]
 }

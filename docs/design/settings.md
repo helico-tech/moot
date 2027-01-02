@@ -17,7 +17,7 @@ and the block below. Choose only the entries you need: the storage and credentia
 
 <!-- just gen: the settings -->
 ```toml
-# moot 0.10.1 — example config.toml
+# moot 0.11.0 — example config.toml
 # Check with: moot config --config config.example.toml
 # Flags and environment variables override this file.
 
