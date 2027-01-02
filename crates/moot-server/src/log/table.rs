@@ -143,6 +143,8 @@ events! {
         not_cleaned: Warn per what { what: &'static str, workspace: Option<i64>, cause: Cause }
         /// Something that runs all the time ended, and was started again.
         restarted: Error per what { what: &'static str, workspace: Option<i64> }
+        /// The full health check could not verify a database write.
+        health_failed: Warn { step: &'static str }
         /// The disk is nearly full.
         disk_low: Warn per what { what: &'static str, free: i64 }
         /// The disk is full. Nothing new can be written.

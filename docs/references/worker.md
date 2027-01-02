@@ -337,7 +337,7 @@ Keep only digests for grouping. They are still identifying data. Never print the
 
 ## Health checks
 
-`GET` and `HEAD` on `/healthz` need no storage. For `/healthz/full`, Server keeps the last result, even a failure, in memory for up to one minute. Eviction loses it. Only a request starts a check. No alarm polls for health.
+`GET` and `HEAD` on `/healthz` need no storage. For `/healthz/full`, Server keeps the last result, even a failure, in memory for up to one minute. Eviction loses it. Only a request starts a check. No alarm polls for health. A new failure logs `server.health_failed` with the step and the generated request number. Cached failures do not repeat it. The entry logs a missing Server reply at most once a minute per isolate. For an alert, check for two failures more than a minute apart.
 
 Under the Server gate, write the current version back to the matching `moot_schema` row on Server. Above ten open or reserved workspaces, stop there so one public request cannot wake them all. Otherwise use the same bounded directory as `server.check`, skipping closed workspaces. In each open Workspace require one affected row and a matching workspace identity and generation. An incomplete directory, a failed write or a check that takes longer than two seconds in total gives `503 not well`. This checks SQL writes, not free space or R2. The [local check](../../scripts/check-worker-health.mjs) uses SQLite triggers to count committed updates and to refuse writes. It does not simulate a hosted quota.
 

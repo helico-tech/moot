@@ -93,6 +93,16 @@ impl Request {
         }
     }
 
+    pub fn health_failed(&self, step: &str) -> Option<String> {
+        let step = ["server_call", "server_probe", "server_write", "workspace_probe", "directory", "clock", "deadline"]
+            .into_iter()
+            .find(|word| *word == step)?;
+        let record = Record::from(event::server::health_failed { step });
+        record.json(Clock.now(), self.levels, |fields| {
+            line::put(fields, true, "request", &self.number.into());
+        })
+    }
+
     /// Waiting for a client's JSON body is not time spent handling the operation.
     pub fn apart(&mut self, ms: i64) {
         self.began.0 = self.began.0.saturating_add(ms.max(0));

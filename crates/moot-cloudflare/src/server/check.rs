@@ -52,31 +52,37 @@ impl Warning {
 
 #[wasm_bindgen]
 impl Database {
-    /// A public probe gets one bit, never the directory or any part of the admin report.
+    /// The entry gets success or a fixed step for its log, never the directory or admin report.
     pub fn probe_health(&self, binding: Function) -> Promise {
         let server = Server::new(self, binding);
         future_to_promise(async move {
             let server = server.ok_or(JsValue::UNDEFINED)?;
-            Ok(server.probe_health().await.is_ok().into())
+            Ok(match server.probe_health().await {
+                Ok(()) => JsValue::TRUE,
+                Err(step) => step.into(),
+            })
         })
     }
 }
 
 impl Server {
-    async fn probe_health(&self) -> Result<()> {
-        self.db.write(|tx, _| store::probe_write(tx), |_| {})?;
-        let keys = self.db.read(|tx| {
-            // shortcut: check only Server above ten open workspaces, until there is a bounded background check
-            if store::open_workspaces(tx)? > 10 { Ok(None) } else { lifecycle::check_keys(tx).map(Some) }
-        })?;
+    async fn probe_health(&self) -> std::result::Result<(), &'static str> {
+        self.db.write(|tx, _| store::probe_write(tx), |_| {}).map_err(|_| "server_write")?;
+        let keys = self
+            .db
+            .read(|tx| {
+                // shortcut: check only Server above ten open workspaces, until there is a bounded background check
+                if store::open_workspaces(tx)? > 10 { Ok(None) } else { lifecycle::check_keys(tx).map(Some) }
+            })
+            .map_err(|_| "directory")?;
         let Some(keys) = keys else { return Ok(()) };
         for (key, _) in keys.iter().filter(|(_, closed)| !closed) {
-            if self.call::<Key>(key, Command::Health).await? != *key {
-                return Err(unavailable());
+            if self.call::<Key>(key, Command::Health).await.map_err(|_| "workspace_probe")? != *key {
+                return Err("workspace_probe");
             }
         }
-        if self.db.read(lifecycle::check_keys)? != keys {
-            return Err(unavailable());
+        if self.db.read(lifecycle::check_keys).map_err(|_| "directory")? != keys {
+            return Err("directory");
         }
         Ok(())
     }

@@ -114,6 +114,10 @@ impl RequestLog {
         self.request.apart(ms as i64);
     }
 
+    pub fn health_failed(&self, step: &str) -> Option<String> {
+        self.request.health_failed(step)
+    }
+
     pub fn finish(self, status: u16, code: Option<String>, field: Option<String>) -> Option<String> {
         self.request.finish(status, code.as_deref(), field.as_deref(), None).0
     }

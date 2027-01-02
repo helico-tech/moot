@@ -47,6 +47,7 @@ async function install(mf) {
 }
 
 const ids = new Set(['00000000']);
+const failedAt = new Map();
 const live = '/healthz', full = '/healthz/full';
 async function probe(mf, path, status, method = 'GET') {
   const response = await mf.dispatchFetch(site + path + '?workspace=other', { method, headers: {
@@ -63,12 +64,14 @@ async function probe(mf, path, status, method = 'GET') {
   assert.match(id, /^[0-9abcdefghjkmnpqrstvwxyz]{8}$/);
   assert.ok(!ids.has(id));
   ids.add(id);
+  return id;
 }
 
 const unbound = start('unbound');
 try {
   await probe(unbound, live, 200);
-  await probe(unbound, full, 503);
+  failedAt.set(await probe(unbound, full, 503), 'server_call');
+  await probe(unbound, full, 503); // A binding outage cannot flood the log.
 } finally { await unbound.dispose(); }
 
 const app = start();
@@ -110,7 +113,7 @@ try {
   await server('near');
   await probe(mf, full, 200);
   await server('back'); // Still only 40 seconds past the sample. Do not reuse the earlier success.
-  await probe(mf, full, 503);
+  failedAt.set(await probe(mf, full, 503), 'server_write');
   await server('allow');
   await probe(mf, full, 503, 'HEAD');
   await probe(mf, live, 200);
@@ -120,7 +123,7 @@ try {
   await writes(2, 2, 2);
   await two('refuse');
   await server('advance');
-  await probe(mf, full, 503, 'HEAD');
+  failedAt.set(await probe(mf, full, 503, 'HEAD'), 'workspace_probe');
   await two('allow');
   await probe(mf, full, 503);
   await writes(3, 3, 2);
@@ -130,26 +133,26 @@ try {
   console.log('PASS: committed schema writes, cached success and both SQL failures, recovery, no alarm, fence, action or event changes');
   await server('advance');
   await server('reverse');
-  await probe(mf, full, 503);
+  failedAt.set(await probe(mf, full, 503), 'clock');
   await writes(5, 5, 4);
   await probe(mf, full, 200);
   await writes(6, 6, 5);
   await one('wrong-kind');
   await server('advance');
-  await probe(mf, full, 503);
+  failedAt.set(await probe(mf, full, 503), 'workspace_probe');
   await one('restore');
   await writes(7, 6, 5);
   console.log('PASS: clock rollback invalidates a cached result and a running probe; zero-row write refused');
   await two('replace');
   await server('advance');
-  await probe(mf, full, 503);
+  failedAt.set(await probe(mf, full, 503), 'workspace_probe');
   await server('closed');
   await server('advance');
   await probe(mf, full, 200);
   await writes(9, 8, 5);
   await server('opening');
   await server('advance');
-  await probe(mf, full, 503);
+  failedAt.set(await probe(mf, full, 503), 'directory');
   console.log('PASS: mismatched generation and incomplete directory fail closed; retained closed workspace skipped');
 } finally { await mf.dispose(); }
 
@@ -168,7 +171,7 @@ try {
   assert.equal((await server('state')).n, 1);
   await server('refuse');
   await server('advance');
-  await probe(many, full, 503);
+  failedAt.set(await probe(many, full, 503), 'server_write');
   console.log('PASS: with more than ten open workspaces, public health only checks the Server write');
 } finally { await many.dispose(); }
 
@@ -181,11 +184,23 @@ try {
   const all = action => Promise.all([server, ...['1', '2', '3'].map(id => control(rooms, id))].map(run => run(action)));
   await all('watch');
   await server('pause');
-  await probe(paused, full, 503);
+  const timedOut = await probe(paused, full, 503);
+  // Either watchdog can win. The entry may stop waiting before hearing from Server.
+  failedAt.set(timedOut, 'deadline|server_call');
   await call('server.info', {}); // The gate is available for unrelated work.
   await wait(1200); // Let even the delayed second reply arrive. It cannot start a third write.
   await probe(paused, full, 503);
   assert.deepEqual((await all('state')).map(state => state.n), [1, 1, 1, 0]);
   console.log('PASS: a paused clock cannot renew the Server watchdog; cached timeout and unrelated Server work');
 } finally { await paused.dispose(); }
-assert.ok(!logs.some(line => line.includes('private storage fault') || [...ids].some(id => line.includes(`request: '${id}'`))));
+for (const id of ids) {
+  const lines = logs.filter(line => line.includes(`request: '${id}'`));
+  const step = failedAt.get(id);
+  assert.equal(lines.length, step ? 1 : 0, `health log for ${id}`);
+  if (step) {
+    assert.match(lines[0], /event: 'server\.health_failed'/);
+    assert.match(lines[0], new RegExp(`step: '(${step})'`));
+  }
+}
+assert.ok(!logs.some(line => /private storage fault|not-a-real-cookie|mtp_not-a-real-token/.test(line)));
+console.log('PASS: failed fresh samples log only a fixed step and a server-issued request number');

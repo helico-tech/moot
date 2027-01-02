@@ -381,8 +381,7 @@ async function respond(request, env, url, match, ctx, mcp, hook) {
     } else if (url.protocol !== 'https:' || url.origin !== log.site) {
       response = answer(number, 404);
     } else if (['/healthz', '/healthz/full'].includes(url.pathname) && ['GET', 'HEAD'].includes(request.method)) {
-      log.free(); // A monitoring poll is not a page request or a diagnostic observation.
-      return health(env, number, url.pathname === '/healthz/full', request.method === 'HEAD');
+      return health(env, log, number, url.pathname === '/healthz/full', request.method === 'HEAD');
     } else if (url.pathname === '/api/v1/openapi.json' && ['GET', 'HEAD'].includes(request.method)) {
       response = new Response(request.method === 'HEAD' ? null : openapi(), { headers: {
         'content-type': 'application/json', 'cache-control': 'no-store', 'x-request-id': number, ...pageHeaders,
@@ -586,13 +585,28 @@ function nextOrder(kv) {
   return next;
 }
 
-async function health(env, number, full, head) {
+let lastHealthCallWarning;
+
+async function health(env, log, number, full, head) {
   let ok = !full;
   if (full) {
     const deadline = Date.now() + handoffBudget;
-    try { ok = await handoffReply(deadline, () => env.SERVER.getByName('server').health(deadline)) === true; }
-    catch { /* No verified sample. */ }
+    let result;
+    try { result = await handoffReply(deadline, () => env.SERVER.getByName('server').health(deadline)); }
+    catch {
+      // There is no Server sample to coalesce these failures. Bound the entry warning too.
+      const now = Date.now();
+      if (lastHealthCallWarning === undefined || now < lastHealthCallWarning || now - lastHealthCallWarning >= minute) {
+        lastHealthCallWarning = now;
+        result = 'server_call';
+      }
+    }
+    if (typeof result === 'string') {
+      try { publish(log.health_failed(result)); } catch { /* Keep the health answer. */ }
+    }
+    ok = result === true;
   }
+  log.free(); // A monitoring poll is not a page request or a diagnostic observation.
   return new Response(head ? null : ok ? 'ok' : 'not well', { status: ok ? 200 : 503, headers: {
     ...pageHeaders, 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'no-store', 'x-request-id': number,
   } });
@@ -781,7 +795,7 @@ export class Server extends DurableObject {
       }
       this.#health = undefined;
       const left = deadline - at;
-      if (!Number.isSafeInteger(left) || left <= 0 || left > handoffBudget) return false;
+      if (!Number.isSafeInteger(left) || left <= 0 || left > handoffBudget) return 'deadline';
 
       // One watchdog for this whole turn, even if the clock stops. Race only the raw
       // RPC: Rust must finish under the gate, including on a timeout or clock reversal.
@@ -795,18 +809,18 @@ export class Server extends DurableObject {
         last = now;
         return !expired && !reversed && now < deadline;
       };
-      let ok = false;
+      let result = 'server_probe';
       try {
-        const writable = await this.db.probe_health(async (id, message) => {
+        result = await this.db.probe_health(async (id, message) => {
           if (!inTime()) return;
           const result = await Promise.race([this.handoff(id, message, deadline), timeout]);
           if (inTime()) return result?.reply;
         });
-        ok = inTime() && writable === true;
       } catch { /* Cache a failed sample too, including a lost reply. */ }
       finally { clearTimeout(timer); }
-      if (!reversed) this.#health = { at, last, ok };
-      return ok;
+      if (!inTime()) result = reversed ? 'clock' : 'deadline';
+      if (!reversed) this.#health = { at, last, ok: result === true };
+      return result;
     });
   }
 
