@@ -2,6 +2,7 @@ import type { Browser, BrowserContext, Page } from "@playwright/test";
 import { type Input, type Op, type Output, pathOf } from "../src/api/client";
 import type { Passkey } from "./passkey";
 import type { Server } from "./server";
+import { follow, trailOf } from "./trail";
 import { Watch } from "./watch";
 
 export const SIZES = {
@@ -106,7 +107,7 @@ export class Person implements Who {
   /** What goes wrong in their browsers. */
   readonly watch = new Watch();
   #server: Server;
-  #browser: Browser;
+  #browser?: Browser;
   #cookie?: string;
   #devices = new Map<Size, Promise<BrowserContext>>();
   /** Calls an operation as this person, without a browser. */
@@ -115,7 +116,7 @@ export class Person implements Who {
   /** The same in another workspace: `mia.in("/other")("message.send", …)`. */
   in(workspace: string) { return callerOf(this.#server, this, this.#cookie, workspace); }
 
-  constructor(browser: Browser, server: Server, who: Who, cookie?: string) {
+  constructor(browser: Browser | undefined, server: Server, who: Who, cookie?: string) {
     this.handle = who.handle;
     this.passkey = who.passkey;
     this.#server = server;
@@ -142,15 +143,22 @@ export class Person implements Who {
   }
 
   async #device(size: Size) {
-    const context = atHome(await this.#browser.newContext({ ...SIZES[size], baseURL: this.#server.url }), this.#server);
+    const context = atHome(await this.#browser!.newContext({ ...SIZES[size], baseURL: this.#server.url }), this.#server);
     this.watch.listen(context);
     await likeSafari(context);
+    await follow(context);
     await signIn(context, this.#server, this);
     return context;
   }
 
   /** Allows the faults that match in their browsers, in a test of failure. */
   expectErrors(...patterns: RegExp[]) { this.watch.allow(...patterns); }
+
+  /** Of each page that is open, for who reads why a test failed. */
+  async trails() {
+    const pages = (await Promise.all(this.#devices.values())).flatMap((context) => context.pages());
+    return Promise.all(pages.map(trailOf));
+  }
 
   async close() {
     for (const context of this.#devices.values()) await (await context).close();

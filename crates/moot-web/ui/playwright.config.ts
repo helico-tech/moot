@@ -15,6 +15,7 @@ const onMac = process.platform === "darwin";
 
 export default defineConfig({
   testDir: "e2e",
+  globalSetup: worker ? "./e2e/worker-setup.ts" : undefined,
   outputDir: worker ? "../../../target/browser-results" : "test-results",
   preserveOutput: worker ? "never" : "always",
   fullyParallel: true,

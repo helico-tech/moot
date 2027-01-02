@@ -1,5 +1,28 @@
-import { readFileSync } from "node:fs";
-import type { TestServer } from "./fixtures";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import path from "node:path";
+import type { TestServer } from "./host";
+import { Passkey } from "./passkey";
+import type { Serve } from "./server";
+
+/** The days of the tests that have the team: today, and the one that the searches are on. */
+export const DAYS = [undefined, "1773325800000"];
+const folder = (teams: string, day = "today") => path.join(teams, day);
+
+/** For a test on the Worker that wants the team: the folder to copy, and everybody's passkey. `worker-setup.ts` has made them. */
+export function teamOf({ kind, env }: Serve) {
+  const teams = process.env.MOOT_E2E_TEAMS;
+  if (!teams || kind !== "team") return;
+  const day = folder(teams, env?.MOOT_TEST_NOW), keys = JSON.parse(readFileSync(path.join(day, "keys.json"), "utf8")) as [string, ReturnType<Passkey["copy"]>][];
+  return { data: path.join(day, "data"), keys: new Map(keys.map(([handle, key]) => [handle, Passkey.from(key)])) };
+}
+
+/** Where a team for this day goes, and what it is handed with. */
+export function saveTeam(teams: string, day: string | undefined, keys: Map<string, Passkey>) {
+  const to = folder(teams, day);
+  mkdirSync(to, { mode: 0o700 });
+  writeFileSync(path.join(to, "keys.json"), JSON.stringify([...keys].map(([handle, key]) => [handle, key.copy()])), { mode: 0o600 });
+  return path.join(to, "data");
+}
 
 // Only the binary has --demo. Make the people, permissions and conversations the specs use
 // (moot-server/src/demo.rs) through the public Worker, including a passkey for each person.

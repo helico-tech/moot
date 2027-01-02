@@ -1,18 +1,10 @@
 import { test as base, expect } from "@playwright/test";
-import { type Op, type Output, pathOf } from "../src/api/client";
 import { CALLED, takeCalls } from "./called";
-import { Passkey } from "./passkey";
-import { atHome, cookieOf, likeSafari, Person } from "./person";
-import { Server, type Serve } from "./server";
+import { hosted, type TestServer } from "./host";
+import { atHome, likeSafari } from "./person";
+import type { Serve } from "./server";
+import { follow, soon, trailOf } from "./trail";
 import { Watch } from "./watch";
-import { harbourBikes } from "./worker-team";
-
-export type TestServer = Server & {
-  /** Makes the workspace "Test", at `/test`, and gives its owner, Mia, in `#general`. */
-  setup: () => Promise<Person>;
-  /** Somebody new in `#general`, whom Mia has invited: `join("ben", "Ben Okafor")`. After `setup`. Or in the `#general` of another workspace, `/other`. */
-  join: (handle: string, name: string, workspace?: string) => Promise<Person>;
-};
 
 type Fixtures = {
   /** Which server the test gets: `test.use({ serve: { env: { MOOT_TEST_NOW: "1773325800000" } } })`. */
@@ -43,21 +35,10 @@ export const test = base.extend<Fixtures, object>({
     // Chromium can stop a loop that never ends only when the debugger was on before. Two pictures hung once each, on GitHub.
     const cdp = info.project.name === "shots" ? await page.context().newCDPSession(page) : undefined;
     await cdp?.send("Debugger.enable");
-    // The last keys with a name, and where the focus went. Never a letter: it could be of a key that somebody types.
-    await page.addInitScript(() => {
-      const trail: string[] = [], note = (what: string) => { trail.push(`${Math.round(performance.now())} ${what}`); if (trail.length > 12) trail.shift(); };
-      const on = ({ target }: Event) => target instanceof HTMLElement ? target.dataset.slot ?? target.tagName : "page";
-      Object.assign(window, { trail });
-      window.addEventListener("keydown", (event) => { if (event.key.length > 1) note(`${event.key} on ${on(event)}, toasts: ${document.querySelectorAll("[data-slot=toast]").length}`); }, true);
-      window.addEventListener("focusin", (event) => note(`focus to ${on(event)}`), true);
-    });
+    await follow(page);
     await use(page);
     if (info.status === info.expectedStatus) return;
-    const soon = <T>(work: Promise<T>) => Promise.race([work, new Promise<undefined>((done) => setTimeout(done, 3000))]).catch(() => undefined);
-    let found = await soon(page.evaluate(() => {
-      const { tagName, dataset, role } = document.activeElement as HTMLElement;
-      return `window ${document.hasFocus() ? "has" : "without"} focus, on ${[tagName, role, dataset.slot].filter(Boolean).join(" ")}; toasts: ${document.querySelectorAll("[data-slot=toast]").length}; before that: ${(window as Window & { trail?: string[] }).trail?.join(" | ")}`;
-    }));
+    let found = await trailOf(page);
     if (!found && cdp) {
       const paused = new Promise<string>((done) => cdp.once("Debugger.paused", ({ callFrames }) => done(callFrames.map(({ functionName, url, location: { lineNumber, columnNumber } }) => `${functionName || "(no name)"} ${url.split("/").at(-1)}:${lineNumber + 1}:${(columnNumber ?? 0) + 1}`).join(" < "))));
       void cdp.send("Debugger.pause").catch(() => {});
@@ -77,41 +58,17 @@ export const test = base.extend<Fixtures, object>({
   }, { auto: true }],
 
   server: async ({ serve, browser }, use, info) => {
-    const server = await Server.start(serve), people: Person[] = [];
-    /** Makes an account with a setup or invite token and a passkey, and keeps the session that comes with it. */
-    const enter = async (noun: "setup" | "invite", token: string, you: { handle: string; name: string }, more: object = {}, workspace = server.workspace) => {
-      const post = async (op: Op, input: object) => {
-        const answer = await fetch(server.url + pathOf(op, workspace), { method: "POST", headers: { "content-type": "application/json", origin: server.url }, body: JSON.stringify(input) });
-        if (!answer.ok) throw new Error(`${op}: ${await answer.text()}`);
-        return answer;
-      };
-      const start = await post(`${noun}.start`, { token, ...you, ...more });
-      const { key: passkey, input } = Passkey.make((await start.json()) as Output<"passkey.start">, server.url);
-      const person = new Person(browser, server, { handle: you.handle, passkey }, cookieOf(await post(`${noun}.finish`, input)));
-      if (serve.kind === "team") server.teamKeys.set(you.handle, passkey);
-      people.push(person);
-      return person;
-    };
-    const setup = async () => enter("setup", await server.setupToken(), { handle: "mia", name: "Mia Larsen" },
-      { workspace_name: serve.kind === "team" ? "Harbour Bikes" : "Test", workspace_address: server.workspace.slice(1) });
-    const join = async (handle: string, name: string, workspace = server.workspace) => {
-      const [mia] = people;
-      if (!mia) throw new Error("join: nobody has set it up");
-      const { url } = await mia.in(workspace)("invite.create", { max_uses: 1 });
-      return enter("invite", new URL(url).hash.slice(1), { handle, name }, {}, workspace);
-    };
-    if (server.worker) server.link = async (account) => (await people[0]!.api("account.sign_in_link", { account })).url;
+    const host = await hosted(serve, browser), { people } = host;
     let well = false;
     try {
-      const host = Object.assign(server, { setup, join });
-      if (server.worker && serve.kind === "team") await harbourBikes(host, serve.env?.MOOT_TEST_NOW);
       await use(host);
       for (const { handle, watch } of people) expect(watch.take(), `what went wrong in the browser of ${handle}`).toEqual([]);
       well = info.status === info.expectedStatus;
     } finally {
-      if (!server.worker && !well) await info.attach("server.log", { body: server.log(), contentType: "text/plain" });
+      if (!host.worker && !well) await info.attach("server.log", { body: host.log(), contentType: "text/plain" });
+      if (!well) for (const person of people) for (const found of await person.trails()) info.annotations.push({ type: "focus", description: `${person.handle}: ${found ?? "the page hangs"}` });
       for (const person of people) await person.close();
-      await server.remove();
+      await host.remove();
     }
   },
 
@@ -138,5 +95,6 @@ export const test = base.extend<Fixtures, object>({
 /** The Worker checks boot and the account after a reset tells the page its session ended. */
 export const SIGNED_OUT_ON_RESET = / 401\b.*\/api\/v1\/(client\.boot|account\.show)\)$/;
 
+export type { TestServer } from "./host";
 export { passkeys } from "./passkey";
 export { expect };

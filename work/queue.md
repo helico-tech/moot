@@ -102,3 +102,4 @@ A finding outside a story becomes a file in `issues/` and a line here, in the pl
 | M5.5-06 | [A folder that everybody can write in lets others replace the settings, and moot does not say so](issues/folder-of-the-settings.md) |
 | when it fails again | [F6 twice did not go to a new toast, in WebKit on GitHub](issues/f6-toast-once.md) |
 | when it fails again | [Chromium once did not keep a page for Back](issues/back-page-not-kept-once.md) |
+| after 0.11.0 | [The full health check on Cloudflare answered 503 twice, without a reason](issues/health-503-once.md) |

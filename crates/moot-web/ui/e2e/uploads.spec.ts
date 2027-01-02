@@ -109,7 +109,7 @@ test.describe("with a limit of 1 MB", () => {
 
 test("E3-03 the connection breaks half way: the file says so, and goes the second time", async ({ server }) => {
   const mia = await server.setup(), page = await mia.open("/c/1");
-  mia.expectErrors(/ERR_CONNECTION_/, /ERR_EMPTY_RESPONSE/, /WebSocket/);
+  mia.expectErrors(/ERR_CONNECTION_/, /ERR_EMPTY_RESPONSE/, /ERR_INCOMPLETE_CHUNKED/, /WebSocket/);
   const line = await page.context().newCDPSession(page);
   await line.send("Network.enable");
   const speed = (uploadThroughput: number) => line.send("Network.emulateNetworkConditions", { offline: false, latency: 0, downloadThroughput: -1, uploadThroughput });

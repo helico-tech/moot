@@ -1,4 +1,4 @@
-import { createHash, generateKeyPairSync, randomBytes, sign } from "node:crypto";
+import { createHash, createPrivateKey, createPublicKey, generateKeyPairSync, type KeyObject, randomBytes, sign } from "node:crypto";
 import type { Page } from "@playwright/test";
 import type { Output } from "../src/api/client";
 
@@ -9,23 +9,33 @@ type Options = { challenge: string; rp?: { id: string }; rpId?: string; user?: {
 
 const sha256 = (data: string | Buffer) => createHash("sha256").update(data).digest();
 const base64 = (data: Buffer) => data.toString("base64url");
+// The same in every process of a run: the team of the Worker is made in another one than the tests.
+const began = Number(process.env.MOOT_E2E_BEGAN ??= String(Date.now()));
 /** How often a key was used has to go up, in Chromium's authenticator too, which goes on from here. */
-const uses = () => { const count = Buffer.alloc(4); count.writeUInt32BE(Math.ceil(performance.now())); return count; };
+const uses = () => { const count = Buffer.alloc(4); count.writeUInt32BE(Date.now() - began + 1); return count; };
 
 export class Passkey {
-  readonly #id = randomBytes(16);
-  readonly #key = generateKeyPairSync("ec", { namedCurve: "P-256" });
+  readonly #id: Buffer;
+  readonly #key: KeyObject;
   readonly #user: Buffer;
   readonly #host: string;
 
-  private constructor({ rp, user }: Options) {
-    this.#host = rp!.id;
-    this.#user = Buffer.from(user!.id, "base64url");
+  private constructor(host: string, user: Buffer, id: Buffer = randomBytes(16), key = generateKeyPairSync("ec", { namedCurve: "P-256" }).privateKey) {
+    this.#host = host;
+    this.#user = user;
+    this.#id = id;
+    this.#key = key;
+  }
+
+  /** The same one again, from its `copy`. */
+  static from({ credentialId, rpId, userHandle, privateKey }: ReturnType<Passkey["copy"]>) {
+    const bytes = (text: string) => Buffer.from(text, "base64");
+    return new Passkey(rpId, bytes(userHandle), bytes(credentialId), createPrivateKey({ key: bytes(privateKey), format: "der", type: "pkcs8" }));
   }
 
   /** Answers `….start` with a new one, in a browser that has `origin` open: what `….finish` takes. */
   static make({ attempt, options }: Start, origin: string) {
-    const asked = options.publicKey as Options, key = new Passkey(asked), { x, y } = key.#key.publicKey.export({ format: "jwk" });
+    const asked = options.publicKey as Options, key = new Passkey(asked.rp!.id, Buffer.from(asked.user!.id, "base64url")), { x, y } = createPublicKey(key.#key).export({ format: "jwk" });
     // CBOR: a P-256 key for ES256, and around it the answer without an attestation.
     const point = Buffer.concat([Buffer.from("a5010203262001215820", "hex"), Buffer.from(x!, "base64url"), Buffer.from("225820", "hex"), Buffer.from(y!, "base64url")]);
     const data = Buffer.concat([sha256(key.#host), Buffer.from([0x5d]), uses(), Buffer.alloc(16), Buffer.from([0, key.#id.length]), key.#id, point]);
@@ -37,7 +47,7 @@ export class Passkey {
   /** Answers `auth.start`. */
   show({ attempt, options }: Start, origin: string) {
     const says = this.#says("webauthn.get", options.publicKey as Options, origin), data = Buffer.concat([sha256(this.#host), Buffer.from([0x1d]), uses()]);
-    const signature = sign("sha256", Buffer.concat([data, sha256(says)]), this.#key.privateKey);
+    const signature = sign("sha256", Buffer.concat([data, sha256(says)]), this.#key);
     return { attempt, credential: this.#answer({ clientDataJSON: base64(says), authenticatorData: base64(data), signature: base64(signature), userHandle: base64(this.#user) }) };
   }
 
@@ -45,7 +55,7 @@ export class Passkey {
   copy() {
     return {
       credentialId: this.#id.toString("base64"), isResidentCredential: true, rpId: this.#host, userHandle: this.#user.toString("base64"), signCount: uses().readUInt32BE(),
-      privateKey: this.#key.privateKey.export({ format: "der", type: "pkcs8" }).toString("base64"), backupEligibility: true, backupState: true,
+      privateKey: this.#key.export({ format: "der", type: "pkcs8" }).toString("base64"), backupEligibility: true, backupState: true,
     };
   }
 

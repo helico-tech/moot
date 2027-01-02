@@ -511,8 +511,15 @@ test.describe("with the demo team", () => {
       await expect(revoke).toHaveCount(left - 1);
     }
     await main.getByRole("button", { name: "New invite" }).click();
+    // The list comes late: somebody is done before it has the new one, and the button is still there.
+    let come!: () => void;
+    const late = new Promise<void>((go) => { come = go; });
+    await page.route("**/invite.list", async (route) => { await late; await route.continue(); });
     await page.getByRole("button", { name: "Create link" }).click();
     await page.getByRole("button", { name: "Done" }).click();
+    await expect(main.getByRole("button", { name: "New invite" })).toBeFocused();
+    come();
+    await expect(revoke).toHaveCount(1);
     await expect(main).toBeFocused();
   });
 

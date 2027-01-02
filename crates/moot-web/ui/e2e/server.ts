@@ -1,5 +1,5 @@
 import { execFile, spawn, type ChildProcess } from "node:child_process";
-import { mkdir, mkdtemp, rm } from "node:fs/promises";
+import { cp, mkdir, mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { createInterface } from "node:readline";
@@ -15,7 +15,7 @@ const WITHOUT_UI = path.join(root, "target/debug/moot-no-ui");
  * Where each server has its folder. On GitHub that is in memory: the disk there is busy for a while with what the build wrote, and
  * moot waits for each flush, also for the last one when it stops. One server took over 12 seconds for that.
  */
-const TEMP = process.env.CI && process.platform === "linux" ? "/dev/shm" : tmpdir();
+export const TEMP = process.env.CI && process.platform === "linux" ? "/dev/shm" : tmpdir();
 
 type Env = Record<string, string>;
 
@@ -82,9 +82,10 @@ export class Server {
     this.#env = { ...(Object.fromEntries(own) as Env), HOME: home, XDG_CONFIG_HOME: home, MOOT_TEST_LIMITS: "off", ...env };
   }
 
-  static async start(serve: Serve = {}) {
+  /** `data`: begins with a copy of this folder. */
+  static async start(serve: Serve = {}, data?: string) {
     const server = new Server(await mkdtemp(path.join(TEMP, "moot-")), serve);
-    await mkdir(server.dir, { mode: 0o700 });
+    await (data ? cp(data, server.dir, { recursive: true }) : mkdir(server.dir, { mode: 0o700 }));
     try {
       if (process.env.MOOT_E2E_WORKER) {
         const { BrowserWorker } = await runtime();

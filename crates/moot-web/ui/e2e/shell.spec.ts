@@ -448,7 +448,7 @@ test("a page that is left while a part of it is on its way does not say that the
     await late.promise;
     await route.continue().catch(() => {}); // nobody waits for it any more
   });
-  await page.goto("/kit/lists");
+  await page.goto("/kit/lists", { waitUntil: "commit" }); // the page can wait with its `load` for the part that is held back
   await asked.promise;
   await page.goto("/c/1");
   await expect(box(page)).toBeVisible();
@@ -461,7 +461,7 @@ test("leaving while a part of the app is on its way is no failure, and who stays
   const hold = async () => {
     const asked = Promise.withResolvers<Route>();
     await page.route(part, (route) => asked.resolve(route), { times: 1 });
-    await page.goto("/settings");
+    await page.goto("/settings", { waitUntil: "commit" }); // as above
     return asked.promise;
   };
   await hold();
