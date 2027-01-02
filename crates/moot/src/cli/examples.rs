@@ -1,4 +1,4 @@
-//! Types every example of the table at the demo, as Mia, and keeps what came of it in `docs/api-examples.json`: work/api-docs.md, section 2.
+//! Types every example of the table at the demo, as Sanne, and keeps what came of it in `docs/api-examples.json`: work/api-docs.md, section 2.
 //! So what the help shows is what happens.
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -18,10 +18,10 @@ const FILE: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../docs/api-examples
 /// 2026-03-12 14:30 UTC, as for the screenshots.
 const NOW: i64 = 1_773_325_800_000;
 const URL: &str = "https://chat.example.com";
-const SHOP: &str = "harbour-bikes";
+const TEAM: &str = "stroopwafel";
 const ISSUER: &str = "https://id.example.com";
 /// What `-` reads: `git log -1`.
-const STDIN: &str = "commit 5f2c1e9\nAuthor: Mia Larsen\n\n    The rack page says 15 kilos\n";
+const STDIN: &str = "commit 5f2c1e9\nAuthor: Sanne de Vries\n\n    Say what the export costs on the price page\n";
 /// In an example this stands for a secret that works.
 const MADE_UP: &str = "not-a-real-invite";
 
@@ -30,13 +30,13 @@ const NOT_SHOWN: &str = "workspace.restore";
 /// Of these only a browser can do the last part, so the example shows the answer with the link.
 const IN_A_BROWSER: [&str; 3] = ["passkey.create", "provider.connect", "push.subscribe"];
 
-/// A made-up team of its own, and Mia: in a browser, and with a token for the workspace and one for the server.
+/// A made-up team of its own, and Sanne: in a browser, and with a token for the workspace and one for the server.
 struct Demo {
     server: Server,
     at: String,
     browser: reqwest::Client,
     cookie: String,
-    shop: Client,
+    team: Client,
     accounts: Client,
     /// The secret of an invite that works.
     invite: String,
@@ -52,7 +52,7 @@ impl Drop for Demo {
 
 impl Demo {
     async fn new(noun: &str) -> Self {
-        let provider = Provider::new(ISSUER, "moot", "not-a-real-secret", "Harbour ID").unwrap();
+        let provider = Provider::new(ISSUER, "moot", "not-a-real-secret", "Stroopwafel ID").unwrap();
         let settings = Settings {
             clock: Clock::stopped_at(Time(NOW)),
             url: Some(URL.into()),
@@ -68,7 +68,7 @@ impl Demo {
 
         let client = |url: String, token| Client::new(url.into(), token).unwrap();
         let mut demo = Self {
-            shop: client(format!("{at}/{SHOP}"), None),
+            team: client(format!("{at}/{TEAM}"), None),
             accounts: client(at.clone(), None),
             browser: reqwest::Client::new(),
             cookie: String::new(),
@@ -78,24 +78,24 @@ impl Demo {
             at,
             serves,
         };
-        let signed_in = demo.ask("/api/v1/auth.demo", json!({"handle": "mia"})).await;
+        let signed_in = demo.ask("/api/v1/auth.demo", json!({"handle": "sanne"})).await;
         let cookie = signed_in.headers()[SET_COOKIE].to_str().unwrap();
         demo.cookie = cookie.split(';').next().unwrap().to_string();
         let manage = json!({"name": "examples", "may": "manage"});
         let token = async |path| demo.answer(path, manage.clone()).await["secret"].as_str().map(str::to_string);
         // Leave the workspaces quiet for server.check: even making a token would put a real time in its report.
-        let shop = if noun == "server" { None } else { token("/harbour-bikes/api/v1/token.create").await };
+        let team = if noun == "server" { None } else { token("/stroopwafel/api/v1/token.create").await };
         let accounts = token("/api/v1/account.create_token").await;
-        (demo.shop.token, demo.accounts.token) = (shop, accounts);
+        (demo.team.token, demo.accounts.token) = (team, accounts);
         // Only there somebody looks at the list of them.
         if noun == "invite" {
-            let made = demo.answer("/harbour-bikes/api/v1/invite.create", json!({})).await;
+            let made = demo.answer("/stroopwafel/api/v1/invite.create", json!({})).await;
             demo.invite = made["url"].as_str().unwrap().split_once('#').unwrap().1.to_string();
         }
         demo
     }
 
-    /// Mia, in the browser.
+    /// Sanne, in the browser.
     async fn ask(&self, path: &str, input: Value) -> reqwest::Response {
         let request = self.browser.post(format!("{}{path}", self.at)).json(&input);
         let request = request.header(HOST, "chat.example.com").header(ORIGIN, URL).header(COOKIE, &self.cookie);
@@ -119,7 +119,7 @@ impl Demo {
 
     /// A program, with the token of the workspace or of the server. The answer as it came, and not as the command line says it.
     async fn call(&self, op: &Op, input: &Value) -> Result<Value, Value> {
-        let client = if op.scope == Scope::Server { &self.accounts } else { &self.shop };
+        let client = if op.scope == Scope::Server { &self.accounts } else { &self.team };
         let request = self.browser.post(format!("{}/api/v1/{}", client.address.real(), op.id)).json(input);
         let answer = request.bearer_auth(client.token.as_ref().unwrap()).send().await.unwrap();
         let is_done = answer.status() == 200;
@@ -172,10 +172,10 @@ impl Demo {
         let files = input.get_mut("file_ids").and_then(Value::as_array_mut);
         for file in files.into_iter().flatten().filter(|file| file.is_string()) {
             let path = self.folder.path().join(file.as_str().unwrap());
-            fs::write(&path, include_bytes!("../../../moot-server/demo/rack.pdf")).unwrap();
+            fs::write(&path, include_bytes!("../../../moot-server/demo/invoices.pdf")).unwrap();
             *file = path.to_str().unwrap().into();
         }
-        if let Err(e) = files::send_paths(&self.shop, op, &mut input).await {
+        if let Err(e) = files::send_paths(&self.team, op, &mut input).await {
             panic!("{line}: {}", e.message());
         }
         let mut record = Map::new();
@@ -314,8 +314,9 @@ async fn all_of_them() -> (String, Vec<String>) {
         }
         for op in rows {
             if op.id == "provider.disconnect" {
-                let mia = Identity { issuer: demo.server.provider.as_ref().unwrap().issuer(), subject: "mia".into() };
-                demo.server.accounts.write(move |tx, _| store::connect_to_provider(tx, 1, &mia)).await.unwrap();
+                let sanne =
+                    Identity { issuer: demo.server.provider.as_ref().unwrap().issuer(), subject: "sanne".into() };
+                demo.server.accounts.write(move |tx, _| store::connect_to_provider(tx, 1, &sanne)).await.unwrap();
             }
             let mut examples = Vec::new();
             for line in op.examples() {
@@ -334,7 +335,7 @@ async fn all_of_them() -> (String, Vec<String>) {
                 if input["since"].is_number()
                     && (record["output"]["reset"] == true || record["output"]["items"] == json!([]))
                 {
-                    let newest = demo.newest().await[SHOP];
+                    let newest = demo.newest().await[TEAM];
                     wrong.push(format!("{}: `{line}` has no events: the newest is {newest}", op.id));
                 }
                 if op.id == "message.search" && record["output"]["items"] == json!([]) {
@@ -396,12 +397,12 @@ fn misses(op: &Op, examples: &[Map<String, Value>]) -> Vec<String> {
 /// The numbers that move when the demo gets another message.
 async fn hint(demo: &Demo) -> Option<String> {
     let newest = async |channel: &str, is_hers: bool| {
-        let page = demo.shop.call("message.list", &json!({"channel": channel})).await.ok()?;
+        let page = demo.team.call("message.list", &json!({"channel": channel})).await.ok()?;
         let mut all = page["items"].as_array()?.iter().rev();
         all.find(|one| !is_hers || one["user_id"] == 1).map(|one| one["id"].clone())
     };
-    let (other, mine) = (newest("photography", false).await?, newest("summer-fair-2025", true).await?);
-    Some(format!("message: one in #photography is {other}, and one of Mia in #summer-fair-2025 is {mine}"))
+    let (other, mine) = (newest("design", false).await?, newest("hackathon-2025", true).await?);
+    Some(format!("message: one in #design is {other}, and one of Sanne in #hackathon-2025 is {mine}"))
 }
 
 /// `UPDATE_EXAMPLES=1` writes the file, as `just gen` does.

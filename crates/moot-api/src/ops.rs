@@ -40,8 +40,8 @@ macro_rules! operations {
                 workspace.list(): Query, ServerAdmin, manage, same, Nothing => List<ServerWorkspace>;
                 /// Create a workspace, with you as its owner
                 /// Only server admins can. To write in it from a terminal, create an access token there first: that of the server opens no workspace.
-                /// $ moot workspace create "Paint Shop" paint-shop
-                /// ! conflict: moot workspace create "Harbour Bikes" harbour-bikes
+                /// $ moot workspace create "Beta Testers" beta-testers
+                /// ! conflict: moot workspace create "Stroopwafel Software" stroopwafel
                 workspace.create(name, address): Edit, ServerAdmin, manage, refused, CreateWorkspace => ServerWorkspace, noted;
                 /// Delete a workspace, with everything in it
                 /// Only server admins can. It closes for everyone at once, and its people see that you did it. For 14 days it can be restored, and after that nobody can bring it back.
@@ -55,14 +55,14 @@ macro_rules! operations {
                 /// ! conflict
                 workspace.restore(address): Edit, ServerAdmin, manage, same, RestoreWorkspace => ServerWorkspace, noted;
                 /// Show which workspace an invite link is for
-                /// $ moot invite show "https://chat.example.com/harbour-bikes/invite#not-a-real-invite"
-                /// ! not_found: moot invite show https://chat.example.com/harbour-bikes/invite#nobody-made-this
+                /// $ moot invite show "https://chat.example.com/stroopwafel/invite#not-a-real-invite"
+                /// ! not_found: moot invite show https://chat.example.com/stroopwafel/invite#nobody-made-this
                 /// ! gone
                 invite.show(url): Query, Anyone, read, same, InviteLink => InviteShown;
                 /// Join a workspace with an invite link
                 /// You join with the account that you have. Without one, open the link in the browser and make it there.
-                /// $ moot invite join "https://chat.example.com/harbour-bikes/invite#not-a-real-invite"
-                /// ! not_found: moot invite join https://chat.example.com/harbour-bikes/invite#nobody-made-this
+                /// $ moot invite join "https://chat.example.com/stroopwafel/invite#not-a-real-invite"
+                /// ! not_found: moot invite join https://chat.example.com/stroopwafel/invite#nobody-made-this
                 /// ! gone
                 /// ! forbidden
                 invite.join(url): Edit, Account, manage, same, InviteLink => MyWorkspace;
@@ -76,20 +76,20 @@ macro_rules! operations {
                 account.show(): Query, Account, read, same, Nothing => AccountShown;
                 /// Change your handle, in all your workspaces
                 /// For 30 days nobody else can take the old one, and you can take it back.
-                /// $ moot account update --handle mia-larsen
-                /// ! conflict: moot account update --handle tom
+                /// $ moot account update --handle sanne-de-vries
+                /// ! conflict: moot account update --handle daan
                 account.update(): Edit, Account, write, same, UpdateAccount => Account;
                 /// Create a link that signs one browser in, once
                 /// It works for an hour, or for 10 minutes when a program asked for it. The one before stops working. A server admin can create one for anybody.
-                /// $ moot account sign-in-link tom
+                /// $ moot account sign-in-link daan
                 /// ! not_found: moot account sign-in-link nobody
                 /// ! forbidden
                 account.sign_in_link(account): Edit, Account, passkey, another, MakeSignInLink => SignInLink, noted_for_others;
                 /// Make somebody a server admin, or take that away
                 /// Only server admins can. One creates and deletes workspaces, and creates sign-in links, with which one can sign in as anybody. The last one stays one. Their tokens that may manage can only write from then on. Taking it away also ends every open sign-in link of the server.
-                /// $ moot account set-admin tom yes
+                /// $ moot account set-admin daan yes
                 /// ! not_found: moot account set-admin nobody yes
-                /// ! conflict: moot account set-admin mia no
+                /// ! conflict: moot account set-admin sanne no
                 account.set_admin(account, server_admin): Edit, ServerAdmin, passkey, same, SetServerAdmin => Account, noted;
                 /// List your access tokens of the server
                 /// It says when each was last used, and never shows the token itself.
@@ -172,7 +172,7 @@ macro_rules! operations {
             workspace {
                 /// List what admins did in this workspace
                 /// Only admins can. The last year, newest first. Give a user to see only what they did.
-                /// $ moot workspace list-actions --user tom
+                /// $ moot workspace list-actions --user daan
                 /// ! not_found: moot workspace list-actions --user nobody
                 workspace.list_actions(): Query, Admin, manage, same, ListActions => List<Action>;
                 /// List the messages of a channel, or of one thread
@@ -182,10 +182,10 @@ macro_rules! operations {
                 /// ! not_found: moot message list nowhere
                 message.list(channel): Query, Member, read, same, ListMessages => MessagePage;
                 /// Find messages by their words
-                /// It looks in every channel that you can read, and gives the newest first. A message has to have all the words. A word also finds longer ones that start with it: bik finds bikes.
-                /// $ moot message search front rack --channel general
-                /// $ moot message search tandem --author tom --from 7d
-                /// ! not_found: moot message search rack --channel nowhere
+                /// It looks in every channel that you can read, and gives the newest first. A message has to have all the words. A word also finds longer ones that start with it: invo finds invoices.
+                /// $ moot message search pdf export --channel general
+                /// $ moot message search export --author daan --from 7d
+                /// ! not_found: moot message search export --channel nowhere
                 message.search(query): Query, Member, read, same, SearchMessages => List<Message>;
                 /// Show one message
                 /// $ moot message show 562
@@ -193,17 +193,17 @@ macro_rules! operations {
                 message.show(message_id): Query, Member, read, same, OneMessage => Message;
                 /// Send a message to a channel or a person
                 /// You have to be in the channel. To answer a message, name it with thread. Give each message a nonce of its own, and the same one again when you try again: then nothing is sent twice.
-                /// $ moot message send website "The new rack is in."
-                /// $ moot message send website "It fits." --thread 562
-                /// $ moot message send website "The drawing." --files plan.pdf
-                /// $ git log -1 | moot message send @tom -
+                /// $ moot message send website "Version 2.4 is live."
+                /// $ moot message send website "The price page tells it too." --thread 562
+                /// $ moot message send website "The plan for May." --files plan.pdf
+                /// $ git log -1 | moot message send @daan -
                 /// ! not_found: moot message send nowhere "Hello"
-                /// ! forbidden: moot message send photography "Hello"
-                /// ! conflict: moot message send summer-fair-2025 "Hello"
+                /// ! forbidden: moot message send design "Hello"
+                /// ! conflict: moot message send hackathon-2025 "Hello"
                 message.send(channel, text): Edit, Member, write, another, SendMessage => Message;
                 /// Change the text of a message that you wrote
                 /// It then says that it was edited, and the old text is not kept. Nobody hears of it again.
-                /// $ moot message edit 562 "The new rack is in, and it fits."
+                /// $ moot message edit 562 "Version 2.4 is live, with the new export."
                 /// ! not_found: moot message edit 99999 "Hello"
                 /// ! forbidden: moot message edit 396 "Hello"
                 /// ! conflict: moot message edit 19 "Hello"
@@ -244,17 +244,17 @@ macro_rules! operations {
                 /// You have to be in it. What you leave out stays as it is.
                 /// $ moot channel update plans --name roadmap
                 /// ! not_found: moot channel update nowhere --name somewhere
-                /// ! forbidden: moot channel update photography --topic "Bikes only"
+                /// ! forbidden: moot channel update design --topic "Icons only"
                 /// ! conflict: moot channel update ideas --name website
                 channel.update(channel): Edit, Member, write, same, UpdateChannel => Channel;
                 /// Join a public channel
-                /// $ moot channel join photography
+                /// $ moot channel join design
                 /// ! not_found: moot channel join nowhere
-                /// ! conflict: moot channel join summer-fair-2025
+                /// ! conflict: moot channel join hackathon-2025
                 channel.join(channel): Edit, Member, write, same, OneChannel => Channel;
                 /// Leave a channel
                 /// You cannot come back to a private one by yourself, so that one asks for sure. When you are the last one in it, nobody can ever read it again.
-                /// $ moot channel leave photography
+                /// $ moot channel leave design
                 /// $ moot channel leave money
                 /// ! not_found: moot channel leave nowhere
                 /// ! conflict: moot channel leave general
@@ -268,8 +268,8 @@ macro_rules! operations {
                 /// $ moot channel add-member website aiko
                 /// $ moot channel add-member contracts priya
                 /// ! not_found: moot channel add-member nowhere aiko
-                /// ! forbidden: moot channel add-member photography tom
-                /// ! conflict: moot channel add-member summer-fair-2025 aiko
+                /// ! forbidden: moot channel add-member design daan
+                /// ! conflict: moot channel add-member hackathon-2025 aiko
                 channel.add_member(channel, user): Destructive, Member, write, same, OneMember => Member;
                 /// Take somebody out of a channel
                 /// Only who created the channel and admins can.
@@ -282,13 +282,13 @@ macro_rules! operations {
                 /// Up to the newest message, or up to the one that you name. It never goes back.
                 /// $ moot channel mark-read website
                 /// ! not_found: moot channel mark-read nowhere
-                /// ! forbidden: moot channel mark-read photography
+                /// ! forbidden: moot channel mark-read design
                 channel.mark_read(channel): Edit, Member, write, same, MarkRead => Membership;
                 /// Choose what you hear of a channel
                 /// all: every message. mentions: only what is for you. none: nothing. default: the level that you have for all channels.
                 /// $ moot channel set-notify website mentions
                 /// ! not_found: moot channel set-notify nowhere none
-                /// ! forbidden: moot channel set-notify photography none
+                /// ! forbidden: moot channel set-notify design none
                 channel.set_notify(channel, notify): Edit, Member, write, same, SetNotify => Membership;
                 /// Archive a channel
                 /// Nobody can write in it any more. Everyone who could read it still can. Only who created it and admins can do this.
@@ -304,10 +304,10 @@ macro_rules! operations {
                 channel.unarchive(channel): Edit, Admin, manage, same, OneChannel => Channel, noted;
                 /// Open a direct message with one or more people
                 /// The same people always share the same one. It is created when it is new.
-                /// $ moot dm open tom priya
-                /// $ moot dm open mia
+                /// $ moot dm open daan priya
+                /// $ moot dm open sanne
                 /// ! not_found: moot dm open nobody
-                /// ! conflict: moot dm open noor tom
+                /// ! conflict: moot dm open noor daan
                 dm.open(users): Edit, Member, write, same, OpenDm => Channel;
                 /// Show the name, type, size and address of a file
                 /// To get the file itself, download it.
@@ -338,36 +338,36 @@ macro_rules! operations {
                 /// $ moot user list
                 user.list(): Query, Member, read, same, ListUsers => List<User>;
                 /// Show one person or bot
-                /// $ moot user show tom
+                /// $ moot user show daan
                 /// ! not_found: moot user show nobody
                 user.show(user): Query, Member, read, same, OneUser => User;
                 /// Create a bot: a user for a program
                 /// Only admins can. It is in no channel yet, and it needs a token to sign in.
-                /// $ moot user create-bot stock-bot "Stock bot"
-                /// $ moot token create server --user stock-bot
-                /// ! conflict: moot user create-bot tom "Tom’s bot"
+                /// $ moot user create-bot report-bot "Report bot"
+                /// $ moot token create server --user report-bot
+                /// ! conflict: moot user create-bot daan "Daan’s bot"
                 user.create_bot(handle, name): Edit, Admin, manage, refused, CreateBot => User, noted;
                 /// Change your name, status, picture or notifications
                 /// What you leave out stays as it is. An admin can also change a bot.
-                /// $ moot user update --status "At the workshop"
-                /// $ moot user update --user stock-bot --name "Stock"
+                /// $ moot user update --status "In the office"
+                /// $ moot user update --user report-bot --name "Reports"
                 /// ! not_found: moot user update --user nobody --name "Nobody"
-                /// ! forbidden: moot user update --user tom --name "Tom"
-                /// ! conflict: moot user update --user workshop-bot --handle tom
+                /// ! forbidden: moot user update --user daan --name "Daan"
+                /// ! conflict: moot user update --user deploys-bot --handle daan
                 user.update(): Edit, Member, write, same, UpdateUser => Me, noted_for_others;
                 /// Change somebody’s role
                 /// An owner, an admin or a member. Only admins can, and only an owner can make another owner. The last owner stays one. Their tokens that may manage can only write from then on. Whoever becomes a member also loses the tokens that they made for bots, for good, and their webhooks stop.
                 /// $ moot user set-role priya admin
                 /// ! not_found: moot user set-role nobody admin
                 /// ! forbidden
-                /// ! conflict: moot user set-role mia member
+                /// ! conflict: moot user set-role sanne member
                 user.set_role(user, role): Edit, Admin, passkey, same, SetRole => User, noted;
                 /// Take somebody out of the workspace
                 /// Only admins can. What they wrote stays. Their tokens stop working, also those that they made for bots, and so do their webhooks and every open invite. A server admin stays one, and can still get in with a sign-in link: take that away first.
                 /// $ moot user deactivate priya
                 /// ! not_found: moot user deactivate nobody
                 /// ! forbidden
-                /// ! conflict: moot user deactivate mia
+                /// ! conflict: moot user deactivate sanne
                 user.deactivate(user): Destructive, Admin, manage, same, DeactivateUser => User, noted;
                 /// Let somebody back in who was taken out
                 /// Only admins can. They come back as a member, whatever they were before, and their old tokens do not come back.
@@ -392,21 +392,21 @@ macro_rules! operations {
                 invite.revoke(invite_id): Destructive, Member, manage, same, RevokeInvite => Done, noted;
                 /// Change the name of the workspace
                 /// Only admins of the workspace can. The address stays.
-                /// $ moot workspace update --name "Harbour Cycles"
+                /// $ moot workspace update --name "Stroopwafel Apps"
                 workspace.update(): Edit, Admin, manage, same, UpdateWorkspace => Workspace, noted;
                 /// List your access tokens
                 /// It says when each was last used, and never shows the token itself.
                 /// $ moot token list
                 /// ! not_found: moot token list --user nobody
-                /// ! forbidden: moot token list --user tom
+                /// ! forbidden: moot token list --user daan
                 token.list(): Query, Member, read, same, ListTokens => List<Token>;
                 /// Create an access token
                 /// A program that has it acts as you in this workspace, as far as you choose with may. A bot’s can read or write. It is shown only once. Yours ends when nobody uses it for 90 days.
                 /// $ moot token create laptop
                 /// $ moot token create clean-up --may manage --manage-days 1
-                /// $ moot token create stock-count --may read
+                /// $ moot token create daily-report --may read
                 /// ! not_found: moot token create laptop --user nobody
-                /// ! forbidden: moot token create laptop --user tom
+                /// ! forbidden: moot token create laptop --user daan
                 /// ! conflict
                 token.create(name): Edit, Member, passkey, another, CreateToken => NewToken, noted_for_others;
                 /// Revoke an access token
@@ -423,8 +423,8 @@ macro_rules! operations {
                 /// $ moot webhook create incoming --name Deploys --channel deploys
                 /// $ moot webhook create outgoing --url https://status.example.com/moot
                 /// ! not_found: moot webhook create incoming --name Deploys --channel nowhere
-                /// ! forbidden: moot webhook create incoming --name Deploys --channel photography
-                /// ! conflict: moot webhook create incoming --name Deploys --channel summer-fair-2025
+                /// ! forbidden: moot webhook create incoming --name Deploys --channel design
+                /// ! conflict: moot webhook create incoming --name Deploys --channel hackathon-2025
                 webhook.create(kind): Edit, Admin, passkey, another, CreateWebhook => NewWebhook, noted;
                 /// Delete a webhook
                 /// Only admins can. It stops at once. What it wrote stays.
@@ -444,8 +444,8 @@ macro_rules! operations {
                 /// A bot can use it while it works on an answer.
                 /// $ moot typing start website
                 /// ! not_found: moot typing start nowhere
-                /// ! forbidden: moot typing start photography
-                /// ! conflict: moot typing start summer-fair-2025
+                /// ! forbidden: moot typing start design
+                /// ! conflict: moot typing start hackathon-2025
                 typing.start(channel): Edit, Member, write, same, OneChat => Done;
                 /// Send notifications to a browser
                 /// They come for as long as you are signed in there.

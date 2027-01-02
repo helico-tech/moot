@@ -15,35 +15,35 @@ import { ThreadLine } from "@/features/thread/ThreadLine";
 import { ThreadSkeleton } from "@/features/thread/ThreadSkeleton";
 import type { File as Sent } from "@/lib/files";
 import { type Names, NamesContext } from "@/lib/mentions";
-import { bot, jonas, lucia, maximiliane, omar, pictured, priya, tom } from "./people";
+import { bot, bram, fleur, jeroen, omar, pictured, priya, daan } from "./people";
 
 const NINE = Date.UTC(2026, 2, 12, 9, 20), MINUTE = 60_000;
 
-const TEXT = `**Bold**, *italic*, ~~gone~~ and \`code\` in a line. A [link with a name](https://example.com/rack) and one without: https://example.com/rack
+const TEXT = `**Bold**, *italic*, ~~gone~~ and \`code\` in a line. A [link with a name](https://example.com/export) and one without: https://example.com/export
 
 > What somebody else said,
 > on two lines.
 
-- The rack
-- The straps
+- The invoices
+- The customers
   - and the short ones
 
-1. Load the van
-2. Drive
+1. Choose a year
+2. Export
 
-- [x] Helmets
-- [ ] Soup
+- [x] Tests
+- [ ] Release notes
 
 # A title is a bold line
 
 ---
 
-| Frame | Fits |
+| Plan | Export |
 |---|---|
-| 54 | yes |
-| 56 | no |`;
-const CODE = "```js\nfor (const bike of await stock({ shop: \"harbour\" })) page.append(row(bike, `${bike.count} in this shop, ${bike.ordered} on order, counted by Omar`));\n// Green means yes.\n```";
-const LONG = "The way to the fair: https://maps.example.com/route?from=harbour-bikes&to=trade-fair-hall-4&by=van&stops=bakery+petrol+the-bridge-that-is-always-closed+coffee+another-coffee+viewpoint+ferry+post-office+tunnel+toll+town-hall";
+| Team | yes |
+| Free | no |`;
+const CODE = "```js\nfor (const version of await versions({ app: \"invoices\" })) page.append(row(version, `${version.changes} changes, live since ${version.date}, by ${version.author}`));\n// Green means live.\n```";
+const LONG = "Our route to the trade fair: https://maps.example.com/route?from=stroopwafel&to=trade-fair-hall-4&by=train&leave=2026-05-08T06:12&change=utrecht+arnhem+cologne&seats=3&class=2&table=yes&quiet=yes&back=2026-05-09T17:45&hotel=near-hall-4";
 
 let ids = 0;
 const of = (text: string, minutes = 0, more: Partial<Unsent> = {}): Unsent => ({
@@ -51,13 +51,13 @@ const of = (text: string, minutes = 0, more: Partial<Unsent> = {}): Unsent => ({
   thread_id: null, reply_count: 0, last_reply_at: null, reply_user_ids: [], reactions: [], named_user_ids: [], for_user_ids: [], files: [], ...more,
 });
 
-const PEOPLE = new Map([pictured, tom, priya, jonas, lucia, omar, maximiliane, bot].map((user) => [user.id, user]));
+const PEOPLE = new Map([pictured, daan, priya, bram, fleur, omar, jeroen, bot].map((user) => [user.id, user]));
 const REACTING: Reacting = { me: pictured.id, people: PEOPLE, onReact: () => {} };
 const by = (emoji: string, ...user_ids: number[]) => ({ emoji, user_ids }), all = [...PEOPLE.keys()];
 const REACTIONS: Row[] = [
-  { message: of("First order for the rack.", 0, { reactions: [by("🎉", tom.id)] }), author: tom },
-  { message: of("One of them is yours, and one is long.", 0, { reactions: [by("🎉", ...all), by("👀", priya.id, jonas.id), by("все-за-это", tom.id)] }), author: priya },
-  { message: of("@mia as many as there can be.", 0, { named_user_ids: [1], reactions: [..."👍😂🎉👀✅🙏💐🚲🍀💪🦆👏👋😢🔥🌧🥐🍲🚀☕"].map((emoji, i) => by(emoji, ...all.slice(i % 4, (i % 4) + 1 + (i % 3)))) }), author: jonas, forYou: true },
+  { message: of("The first customer uses 2.4.", 0, { reactions: [by("🎉", daan.id)] }), author: daan },
+  { message: of("One of them is yours, and one is long.", 0, { reactions: [by("🎉", ...all), by("👀", priya.id, bram.id), by("все-за-это", daan.id)] }), author: priya },
+  { message: of("@sanne as many as there can be.", 0, { named_user_ids: [1], reactions: [..."👍😂🎉👀✅🙏💐🧇🍀💪🦆👏👋😢🔥🌧🥐🍲🚀☕"].map((emoji, i) => by(emoji, ...all.slice(i % 4, (i % 4) + 1 + (i % 3)))) }), author: bram, forYou: true },
 ];
 
 /** Drawn here, for the kit has no server. A `url` of nothing does not load, and no film or sound does. */
@@ -69,63 +69,63 @@ const NONE = "data:image/png;base64,AAAA";
 const SILENT = "/favicon.svg";
 const FILING: Filing = { me: pictured.id, admin: false, onOpen: () => {}, onDelete: () => {}, onPlays: () => {} };
 const FILES: Row[] = [
-  { message: of("One picture has its own shape.", 0, { files: [image("harbour.png", 1600, 900)] }), author: tom },
-  { message: of("", 1, { files: [image("tower.png", 600, 1800)] }), author: tom, joined: true },
+  { message: of("One picture has its own shape.", 0, { files: [image("dashboard.png", 1600, 900)] }), author: daan },
+  { message: of("", 1, { files: [image("tower.png", 600, 1800)] }), author: daan, joined: true },
   { message: of("A small one, a very wide one, and one of which nobody knows how large it is.", 0, { files: [image("icon.png", 24, 24)] }), author: priya },
   { message: of("", 1, { files: [image("panorama.png", 4000, 300)] }), author: priya, joined: true },
   { message: of("", 2, { files: [file("scan.png", "image/png", 48_000, null, null, hills(300, 500))] }), author: priya, joined: true },
-  { message: of("Several are squares. One of these is gone.", 0, { reactions: [by("👍", tom.id)], files: [image("one.png", 1600, 900), image("two.png", 900, 1600), image("three-with-a-name-that-is-long.png", 800, 800, NONE), image("four.png", 800, 600), image("five.png", 1200, 1200)] }), author: jonas },
-  { message: of("One that is gone, and a film and a sound that are too.", 0, { files: [image("harbour-at-night.png", 1600, 900, NONE), file("ride.mp4", "video/mp4", 18_400_000, null, null, SILENT), file("bell.mp3", "audio/mpeg", 240_000, null, null, SILENT)] }), author: maximiliane },
-  { message: of("All else is a card.", 0, { files: [file("frame-plan.pdf", "application/pdf", 1_240_000), file("the-workshop-as-it-was-in-spring-before-we-painted-it.svg", "image/svg+xml", 3_800), file("old-film.avi", "video/x-msvideo", 94_000_000), file("parts.zip", "application/zip", 12)] }), author: pictured },
+  { message: of("Several are squares. One of these is gone.", 0, { reactions: [by("👍", daan.id)], files: [image("one.png", 1600, 900), image("two.png", 900, 1600), image("three-with-a-name-that-is-long.png", 800, 800, NONE), image("four.png", 800, 600), image("five.png", 1200, 1200)] }), author: bram },
+  { message: of("One that is gone, and a film and a sound that are too.", 0, { files: [image("dashboard-in-the-dark-theme.png", 1600, 900, NONE), file("demo.mp4", "video/mp4", 18_400_000, null, null, SILENT), file("paid.mp3", "audio/mpeg", 240_000, null, null, SILENT)] }), author: jeroen },
+  { message: of("All else is a card.", 0, { files: [file("export-plan.pdf", "application/pdf", 1_240_000), file("the-dashboard-as-it-was-in-spring-before-we-changed-it.svg", "image/svg+xml", 3_800), file("old-film.avi", "video/x-msvideo", 94_000_000), file("invoices.zip", "application/zip", 12)] }), author: pictured },
 ];
 
 type Row = { message: Of; author: Face; joined?: boolean; lit?: boolean; forYou?: boolean; live?: boolean; sending?: boolean; editor?: ReactNode; children?: ReactNode };
 const Shown = ({ joined = false, lit = false, live = true, ...row }: Row) => <Message joined={joined} lit={lit} live={live} stop reacting={REACTING} filing={FILING} writes {...row} />;
 
-const failed = of("Is anybody at the shop?", 0, { failed: true });
+const failed = of("Is anybody at the office?", 0, { failed: true });
 const PLAIN: Row[] = [
-  { message: of("The new front rack is in."), author: tom },
-  { message: of("Have a look when you can.", 1), author: tom, joined: true },
-  { message: of("It says 15 kilos.", 3, { edited_at: NINE + 5 * MINUTE }), author: tom, joined: true },
-  { message: of("What went live: the opening hours, and a smaller picture on the front page."), author: bot },
+  { message: of("The new dashboard is on staging."), author: daan },
+  { message: of("Have a look when you can.", 1), author: daan, joined: true },
+  { message: of("It shows the late invoices first.", 3, { edited_at: NINE + 5 * MINUTE }), author: daan, joined: true },
+  { message: of("Deploy 196 is live: the phone hours are at the top of the contact page"), author: bot },
   { message: of("A picture in place of the letters."), author: pictured },
-  { message: of("A name that is long."), author: maximiliane },
-  { message: of("السائق الجديد يصل غدًا في الساعة التاسعة صباحًا."), author: omar },
-  { message: of("🎉 :bike:"), author: lucia },
-  { message: of("Somebody was sent to this one."), author: jonas, lit: true },
+  { message: of("A name that is long."), author: jeroen },
+  { message: of("سأنقل النسخ الاحتياطية إلى الخادم الجديد غدًا في الساعة التاسعة صباحًا."), author: omar },
+  { message: of("🎉 :waffle:"), author: fleur },
+  { message: of("Somebody was sent to this one."), author: bram, lit: true },
 ];
 const MARKS: Row[] = [
-  { message: of(TEXT), author: jonas },
-  { message: of(CODE), author: jonas },
-  { message: of(LONG), author: maximiliane },
-  { message: of("<img src=x onerror=alert(1)> is shown as text, as it should be."), author: jonas },
+  { message: of(TEXT), author: bram },
+  { message: of(CODE), author: bram },
+  { message: of(LONG), author: jeroen },
+  { message: of("<img src=x onerror=alert(1)> is shown as text, as it should be."), author: bram },
 ];
 
 /** Of the team, and of `#general`. */
 const NAMES: Names = {
   me: 1,
-  people: new Map([["mia", pictured], ["tom", tom], ["workshop-bot", bot]].map(([handle, user]) => [handle as string, { ...(user as Face), deactivated_at: null }])),
+  people: new Map([["sanne", pictured], ["daan", daan], ["deploys-bot", bot]].map(([handle, user]) => [handle as string, { ...(user as Face), deactivated_at: null }])),
   channels: new Map([["general", 1]]),
   everyone: true,
 };
 const FOR_YOU: Row[] = [
-  { message: of("@mia can you check the numbers? @tom has the list, and @nobody is only text."), author: tom },
-  { message: of("`@mia` in code is nobody. This one follows, and is for everybody in #general: @channel", 1), author: tom, joined: true },
-  { message: of("And this one is for @tom and @workshop-bot alone."), author: jonas },
+  { message: of("@sanne can you check the numbers? @daan has the list, and @nobody is only text."), author: daan },
+  { message: of("`@sanne` in code is nobody. This one follows, and is for everybody in #general: @channel", 1), author: daan, joined: true },
+  { message: of("And this one is for @daan and @deploys-bot alone."), author: bram },
 ].map((row, i) => ({ ...row, message: { ...row.message, mentions: i < 2 ? [1, 2] : [2, 12] }, forYou: i < 2 }));
 
 const THREADS: [Of, Face[], boolean][] = [
-  [of("One answer.", 0, { reply_count: 1, last_reply_at: NINE + 5 * MINUTE }), [tom], false],
-  [of("Many, and some are new to you.", 0, { reply_count: 128, last_reply_at: NINE + 50 * MINUTE }), [omar, lucia, bot], true],
-  [of("The last one was on another day.", 0, { reply_count: 4, last_reply_at: NINE - 10 * 24 * 60 * MINUTE }), [jonas, pictured], false],
-  [of("", 0, { deleted_at: NINE + MINUTE, reply_count: 2, last_reply_at: NINE + 5 * MINUTE }), [maximiliane, tom], false],
+  [of("One answer.", 0, { reply_count: 1, last_reply_at: NINE + 5 * MINUTE }), [daan], false],
+  [of("Many, and some are new to you.", 0, { reply_count: 128, last_reply_at: NINE + 50 * MINUTE }), [omar, fleur, bot], true],
+  [of("The last one was on another day.", 0, { reply_count: 4, last_reply_at: NINE - 10 * 24 * 60 * MINUTE }), [bram, pictured], false],
+  [of("", 0, { deleted_at: NINE + MINUTE, reply_count: 2, last_reply_at: NINE + 5 * MINUTE }), [jeroen, daan], false],
 ];
 
 /** Files on their way, there, and not. */
 const UPLOADS = ([
-  ["frame-plan.pdf", 1_240_000, "application/pdf", { part: 0.4 }],
-  ["the-workshop-as-it-was-in-spring-before-we-painted-it.jpeg", 3_800_000, "image/jpeg", { part: 1 }],
-  ["ride.mp4", 48_000_000, "video/mp4", { part: 0, failed: true }],
+  ["export-plan.pdf", 1_240_000, "application/pdf", { part: 0.4 }],
+  ["the-dashboard-as-it-was-in-spring-before-we-changed-it.jpeg", 3_800_000, "image/jpeg", { part: 1 }],
+  ["demo.mp4", 48_000_000, "video/mp4", { part: 0, failed: true }],
 ] as const).map(([name, size, type, state], i): Upload => ({ key: i, source: { name, size, type } as File, ...state, ...(state.part === 1 && { file: { id: i, user_id: 1, message_id: null, name, size, type, width: null, height: null, url: "", created_at: NINE } }) }));
 
 /** One that one can type in. It has no server. */
@@ -157,7 +157,7 @@ export default function Messages() {
         <DayLine day="Yesterday" />
         {PLAIN.map((row) => <Shown key={row.message.id} {...row} />)}
         <DayLine unread />
-        <Shown message={of("Nobody has read this one yet.")} author={tom} />
+        <Shown message={of("Nobody has read this one yet.")} author={daan} />
         <DayLine day="Today" unread />
         <Shown message={of("Nor this one, and it is also the first of its day.")} author={priya} />
       </Part>
@@ -177,16 +177,16 @@ export default function Messages() {
       <Part title="Your own">
         <Shown message={of("On its way for a while.")} author={pictured} live={false} sending />
         <Shown message={failed} author={pictured} live={false}><NotSent message={failed} again={undefined} /></Shown>
-        <Shown message={of("The rack is in.")} author={pictured} editor={<Edit text="The rack is in." />} />
+        <Shown message={of("The export is live.")} author={pictured} editor={<Edit text="The export is live." />} />
       </Part>
       <Part title="Composer">
         <div className="flex flex-col gap-4">
           <Write name="general" text="" />
-          <Write name="website" text={"The van leaves at eight.\nWho comes along?"} />
+          <Write name="website" text={"The training starts at eight.\nWho comes along?"} />
           <Write name="ideas" text="Nearly as long as it can be." limit={60} />
           <Write name="random" text="This is longer than it can be." limit={18} />
-          <Write name="workshop" text="The plan, and how it looks." uploads={UPLOADS} />
-          <Write name="photography" text="Goes when they are in." uploads={UPLOADS.slice(0, 1)} busy />
+          <Write name="platform" text="The plan, and how it looks." uploads={UPLOADS} />
+          <Write name="design" text="Goes when they are in." uploads={UPLOADS.slice(0, 1)} busy />
         </div>
       </Part>
       <Part title="Loading"><ConversationSkeleton /></Part>

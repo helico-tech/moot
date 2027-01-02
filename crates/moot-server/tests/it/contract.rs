@@ -394,7 +394,7 @@ async fn the_document_says_how_to_begin() {
     let s = TestServer::start().await;
     let bea = s.member("bea").await;
     let token = bea.with_token().await;
-    let line = line.replace("https://chat.example.com/harbour-bikes", &format!("http://{}/test", s.addr));
+    let line = line.replace("https://chat.example.com/stroopwafel", &format!("http://{}/test", s.addr));
     let line = line.replace("$MOOT_TOKEN", token.token());
     let line = line.replacen("curl ", "curl -sS --noproxy '*' ", 1);
     let run = tokio::task::spawn_blocking(|| Command::new("sh").arg("-c").arg(line).output()).await.unwrap().unwrap();
@@ -490,7 +490,7 @@ async fn the_demo_is_only_the_demo() {
     ] {
         let s = TestServer::with(options).await;
         for client in [s.nobody(), s.nobody().with("host", "chat.example.com"), s.nobody().with("host", "10.0.0.1")] {
-            for handle in ["olga", "mia"] {
+            for handle in ["olga", "sanne"] {
                 let e = client.fails("auth.demo", json!({"handle": handle})).await;
                 let text = format!("This moot ({VERSION}) has no auth.demo. It may be older than your program.");
                 assert_eq!((e.status, e.code.as_str(), e.message.as_str()), (404, "no_operation", text.as_str()));
@@ -502,7 +502,7 @@ async fn the_demo_is_only_the_demo() {
         }
     }
     let s = TestServer::with(Options { demo: true, ..Default::default() }).await;
-    s.nobody().sign_in("auth.demo", json!({"handle": "mia"})).await;
+    s.nobody().sign_in("auth.demo", json!({"handle": "sanne"})).await;
 }
 
 #[test]
@@ -713,14 +713,14 @@ async fn every_question_has_names() {
         for example in op.examples().filter(|_| has) {
             println!("{example}"); // shown when it fails
             let s = TestServer::start().await;
-            let (olga, tom) = (s.owner(), s.member("tom").await);
+            let (olga, daan) = (s.owner(), s.member("daan").await);
             let typed = example.split(' ').skip(3);
             let mut input: serde_json::Map<String, Value> =
                 op.positional.iter().map(|name| name.to_string()).zip(typed.map(Value::from)).collect();
             let mut names = Vec::new();
             // Only a private one asks when somebody leaves it or comes in.
             let public = match op.id {
-                "channel.leave" => example.ends_with("photography"),
+                "channel.leave" => example.ends_with("design"),
                 "channel.add_member" => example.contains("website"),
                 _ => true,
             };
@@ -741,21 +741,21 @@ async fn every_question_has_names() {
                 }
             }
             // The number in the example stands for a thing of this server.
-            let hello = json!({"channel": "general", "text": "The new rack is in."});
+            let hello = json!({"channel": "general", "text": "Version 2.4 is live."});
             let id = match op.positional {
                 ["message_id"] => {
-                    names.extend(["@tom", "#general", "“The new rack is in.”"].map(String::from));
-                    Some(tom.call("message.send", hello).await["id"].clone())
+                    names.extend(["@daan", "#general", "“Version 2.4 is live.”"].map(String::from));
+                    Some(daan.call("message.send", hello).await["id"].clone())
                 }
                 ["file_id"] => {
-                    names.extend(["“plan.pdf”", "@tom", "#general"].map(String::from));
-                    let id = tom.upload("plan.pdf", "application/pdf", b"%PDF-1.7").await;
-                    tom.call("message.send", json!({"channel": "general", "file_ids": [id]})).await;
+                    names.extend(["“plan.pdf”", "@daan", "#general"].map(String::from));
+                    let id = daan.upload("plan.pdf", "application/pdf", b"%PDF-1.7").await;
+                    daan.call("message.send", json!({"channel": "general", "file_ids": [id]})).await;
                     Some(json!(id))
                 }
                 ["invite_id"] => {
-                    names.push("@tom".into());
-                    Some(tom.call("invite.create", json!({})).await["invite"]["id"].clone())
+                    names.push("@daan".into());
+                    Some(daan.call("invite.create", json!({})).await["invite"]["id"].clone())
                 }
                 ["token_id"] => {
                     names.extend(["“laptop”", "@olga"].map(String::from));

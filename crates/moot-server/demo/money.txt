@@ -1,23 +1,23 @@
-59d 23:40 mia This one is for the three of us. What we earn, what we owe, and what we would like to buy.
-59d 23:31 tom So mostly the last one.
-59d 22:50 lucia The books of last year are done. We made a little more than we spent. I checked it twice.
-59d 22:46 mia Twice! Thank you, Lucía.
-31d 04:10 lucia Two customers have not paid since November. I have written to both, in a friendly way.
-31d 03:58 tom And if they don’t answer?
-31d 03:55 lucia Then in a less friendly way.
-17d 02:20 lucia One has paid. The other one has moved to Portugal.
-6d 05:12 tom The second van: €14,500, three years old, one owner. We can pay for it in two parts, half now and half in September.
-6d 05:02 mia What does it cost us each month, with insurance?
-6d 04:36 lucia This is what I get:
+59d 23:40 sanne This channel is only for the three of us. It’s about what we earn, what we owe and what we want to buy.
+59d 23:31 daan Good, then we have all of that in one place.
+59d 22:50 fleur The books of last year are done. We made a profit of 4%. The year before, we made a small loss.
+59d 22:46 sanne That’s better than I expected. Thank you, Fleur!
+31d 04:10 fleur Two customers have not paid since November. I’ve sent both of them a friendly reminder.
+31d 03:58 daan What do we do if they don’t answer?
+31d 03:55 fleur Then I’ll call them. That usually helps.
+17d 02:20 fleur Both have paid now. One of them had simply forgotten it.
+6d 05:12 daan We have an offer for our hosting: €14,500 for three years. We can pay half of it now and half in September.
+6d 05:02 sanne What does that cost us each month, with everything?
+6d 04:36 fleur This is what I get:
 
 | | Each month |
 |---|---|
-| Van, over three years | €403 |
-| Insurance | €86 |
-| Fuel | €120 |
+| Hosting, over three years | €403 |
+| Support by phone | €86 |
+| Backups | €120 |
 
-6d 04:35 lucia We pay about €450 for the rented one now, without fuel.
-6d 04:21 mia Then it’s nearly the same, and it’s ours. I like it.
-0d 05:44 tom They keep the van for us until Friday. Do we say yes?
-0d 05:30 lucia Yes from me.
-0d 05:12 mia Yes. Please keep it between us until the papers are signed. I’ll tell everyone on Monday.
+6d 04:35 fleur That’s €609 together. We pay about €750 for the same now.
+6d 04:21 sanne Then we save €140 each month. I like it.
+0d 05:44 daan The offer ends on Friday. Do we say yes?
+0d 05:30 fleur Yes from me.
+0d 05:12 sanne Yes. Please keep it between us until the contract is signed. I’ll tell everyone on Monday.

@@ -64,7 +64,7 @@ export class Server {
   #worker?: BrowserWorker;
   readonly teamKeys = new Map<string, Passkey>();
   #bindings: Env;
-  /** Where its workspace is, once there is one: `/test`, or `/harbour-bikes` of the demo team. */
+  /** Where its workspace is, once there is one: `/test`, or `/stroopwafel` of the demo team. */
   readonly workspace: string;
   #child?: ChildProcess;
   #ended?: Promise<string>;
@@ -78,7 +78,7 @@ export class Server {
     this.dir = path.join(home, "data");
     this.#binary = binary ?? (kind === "no-ui" ? WITHOUT_UI : BINARY);
     this.#demo = kind === "team";
-    this.workspace = this.#demo ? "/harbour-bikes" : "/test";
+    this.workspace = this.#demo ? "/stroopwafel" : "/test";
     // Nothing of the person at this machine: not the settings of their server, not their sign-in.
     const own = Object.entries(process.env).filter(([name]) => !name.startsWith("MOOT_"));
     this.#env = { ...(Object.fromEntries(own) as Env), HOME: home, XDG_CONFIG_HOME: home, MOOT_TEST_LIMITS: "off", ...env };

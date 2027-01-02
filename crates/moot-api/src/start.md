@@ -3,8 +3,8 @@ the command line, in MCP and here, over HTTP. This document is of one version. E
 
 ## How to begin
 
-1. **The address.** Each workspace has one: `https://chat.example.com/harbour-bikes`. Its operations are below that, such as
-   `/harbour-bikes/api/v1/message.send`. Those of the server itself have no workspace in front: `/api/v1/account.show`.
+1. **The address.** Each workspace has one: `https://chat.example.com/stroopwafel`. Its operations are below that, such as
+   `/stroopwafel/api/v1/message.send`. Those of the server itself have no workspace in front: `/api/v1/account.show`.
 2. **A token.** Make one in the web app, under Settings, Access tokens. It begins with `moot_`, acts as you, and opens that one workspace.
    You choose whether it may read, write or manage. For a program that is somebody of its own, an admin makes a bot under Settings, Bots.
    A token of the server begins with `moot_server_`. You make it at `/account/tokens`, and it opens no workspace.
@@ -12,7 +12,7 @@ the command line, in MCP and here, over HTTP. This document is of one version. E
 
 ```sh
 read -rs MOOT_TOKEN
-curl https://chat.example.com/harbour-bikes/api/v1/message.send -H "Authorization: Bearer $MOOT_TOKEN" -H "Content-Type: application/json" -d '{"channel": "general", "text": "Hello"}'
+curl https://chat.example.com/stroopwafel/api/v1/message.send -H "Authorization: Bearer $MOOT_TOKEN" -H "Content-Type: application/json" -d '{"channel": "general", "text": "Hello"}'
 ```
 
 Every operation is a `POST` with a JSON object, `{}` when there is nothing to say. It answers with a JSON object, and 200. A field that

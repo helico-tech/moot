@@ -76,7 +76,7 @@ function request(path, input) {
     "--connect-to", `localhost:443:127.0.0.1:${port}`, "--cookie", "cookies", "--cookie-jar", "cookies",
     "-H", `Origin: ${origin}`, ...(input ? ["--json", "@-"] : []), origin + path], JSON.stringify(input));
 }
-const call = (op, input) => JSON.parse(request(`/bikes/api/v1/${op}`, input));
+const call = (op, input) => JSON.parse(request(`/stroopwafel/api/v1/${op}`, input));
 const info = () => JSON.parse(request("/api/v1/server.info", {}));
 const exec = (...args) => compose("exec", "-T", "moot", "moot", ...args);
 
@@ -105,13 +105,13 @@ function setup() {
   const link = exec("setup-link").trim();
   assert.ok(link.startsWith(`${origin}/setup#`) && new URL(link).hash.length > 1, "Expected a local setup link");
   const startSetup = JSON.parse(request("/api/v1/setup.start", {
-    token: new URL(link).hash.slice(1), workspace_name: "Bikes", workspace_address: "bikes", name: "Mia", handle: "mia",
+    token: new URL(link).hash.slice(1), workspace_name: "Stroopwafel", workspace_address: "stroopwafel", name: "Sanne", handle: "sanne",
   }));
   request("/api/v1/setup.finish", Passkey.make(startSetup, origin).input);
 }
 
 function signIn() {
-  const link = exec("sign-in-link", "mia").trim();
+  const link = exec("sign-in-link", "sanne").trim();
   assert.ok(link.startsWith(`${origin}/link#`), "Expected a local sign-in link");
   rmSync(join(cwd, "cookies"));
   request("/api/v1/auth.use_link", { token: new URL(link).hash.slice(1) });
@@ -127,7 +127,7 @@ try {
   setup();
   const bytes = "The front wheel needs a new tyre.\n";
   const { file } = call("file.upload", { name: "notes.txt", content: Buffer.from(bytes).toString("base64") });
-  const text = "Workshop notes";
+  const text = "Notes of the meeting";
   const sent = call("message.send", { channel: "general", text, file_ids: [file.id] });
   compose("down");
 
@@ -137,10 +137,10 @@ try {
   start(configure(local + `oidc_issuer = "https://id.example.com"
 oidc_client_id = "moot"
 oidc_client_secret_file = "/run/secrets/oidc-secret"
-oidc_name = "Workshop ID"
+oidc_name = "Stroopwafel ID"
 `, ["oidc-secret"]));
   assert.equal(request("/healthz"), "ok");
-  assert.equal(info().provider, "Workshop ID");
+  assert.equal(info().provider, "Stroopwafel ID");
   const message = call("message.show", { message_id: sent.id });
   assert.equal(message.text, text);
   assert.equal(message.files[0].id, file.id);

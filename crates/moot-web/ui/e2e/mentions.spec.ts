@@ -10,10 +10,10 @@ const chips = (page: Page) => page.locator("[data-slot=mention]");
 const icon = (page: Page) => page.locator("link[rel=icon]");
 
 test("E2-03 mention", async ({ server }) => {
-  const mia = await server.setup(), ben = await server.join("ben", "Ben Okafor"), cara = await server.join("cara", "Cara Lind");
-  await mia.api("channel.create", { name: "random" });
+  const sanne = await server.setup(), ben = await server.join("ben", "Ben Okafor"), cara = await server.join("cara", "Cara Lind");
+  await sanne.api("channel.create", { name: "random" });
   for (const one of [ben, cara]) await one.api("channel.join", { channel: "random" });
-  const hers = await mia.open("/c/1"), his = await ben.open("/c/random"), other = await cara.open("/c/random");
+  const hers = await sanne.open("/c/1"), his = await ben.open("/c/random"), other = await cara.open("/c/random");
 
   await box(hers).pressSequentially("look @be");
   await expect(offers(hers)).toHaveText(/Ben Okafor/);
@@ -31,11 +31,11 @@ test("E2-03 mention", async ({ server }) => {
   await expect(other).toHaveTitle("#random · Test");
 
   // In code it is nobody, and an edit can take a name away.
-  await mia.api("message.send", { channel: 1, text: "```\n@ben\n```" });
-  const last = await mia.api("message.send", { channel: 1, text: "@channel soup" });
+  await sanne.api("message.send", { channel: 1, text: "```\n@ben\n```" });
+  const last = await sanne.api("message.send", { channel: 1, text: "@channel soup" });
   await expect(row(his, "general, 2 new for you")).toBeVisible();
   await expect(row(other, "general, 1 new for you")).toBeVisible();
-  await mia.api("message.edit", { message_id: last.id, text: "soup" });
+  await sanne.api("message.edit", { message_id: last.id, text: "soup" });
   await expect(row(his, "general, 1 new for you")).toBeVisible();
   await expect(row(other, "general, unread")).toBeVisible();
 
@@ -50,12 +50,12 @@ test("E2-03 mention", async ({ server }) => {
 });
 
 test("people of the channel are offered first, and nobody else gets a chip @webkit", async ({ server }) => {
-  const mia = await server.setup();
+  const sanne = await server.setup();
   for (const [handle, name] of [["ben", "Ben Okafor"], ["cara", "Cara Lind"], ["zoe", "Zoë Bennet"]] as const) await server.join(handle, name);
-  await mia.api("channel.create", { name: "plans" });
-  const page = await mia.open("/c/plans"), field = box(page, "plans");
+  await sanne.api("channel.create", { name: "plans" });
+  const page = await sanne.open("/c/plans"), field = box(page, "plans");
   await field.pressSequentially("@");
-  // Not Mia herself.
+  // Not Sanne herself.
   await expect(offers(page)).toHaveText([/Ben Okafor.*not in this channel/, /Cara Lind.*not in this channel/, /Zoë Bennet.*not in this channel/, /@channel.*Everyone in #plans/]);
 
   await field.press("ArrowUp");
@@ -83,9 +83,9 @@ test("people of the channel are offered first, and nobody else gets a chip @webk
 });
 
 test("the button writes the sign, and Tab picks", async ({ server }) => {
-  const mia = await server.setup();
+  const sanne = await server.setup();
   await server.join("ben", "Ben Okafor");
-  const page = await mia.open("/c/1"), field = box(page);
+  const page = await sanne.open("/c/1"), field = box(page);
   await field.pressSequentially("so,");
   await page.getByRole("button", { name: "Mention someone" }).click();
   await expect(field).toHaveValue("so, @");
@@ -98,7 +98,7 @@ test("the button writes the sign, and Tab picks", async ({ server }) => {
   // While a message is changed too. That Esc is not for the edit.
   await field.press("Enter");
   await expect(chips(page)).toHaveText("@ben");
-  await expect.poll(async () => (await mia.api("message.list", { channel: 1 })).items.length).toBe(1);
+  await expect.poll(async () => (await sanne.api("message.list", { channel: 1 })).items.length).toBe(1);
   await page.waitForLoadState("networkidle"); // one that is still on its way cannot be changed
   await field.press("ArrowUp");
   const edit = page.getByRole("textbox", { name: "Edit message" });
@@ -117,9 +117,9 @@ test("the button writes the sign, and Tab picks", async ({ server }) => {
 });
 
 test("the keys that work everywhere work while names are offered", async ({ server }) => {
-  const mia = await server.setup();
-  await mia.api("channel.create", { name: "plans" });
-  const page = await mia.open("/c/1"), palette = page.getByRole("dialog", { name: "Jump to or search" });
+  const sanne = await server.setup();
+  await sanne.api("channel.create", { name: "plans" });
+  const page = await sanne.open("/c/1"), palette = page.getByRole("dialog", { name: "Jump to or search" });
   await box(page).pressSequentially("ask @");
   await expect(offers(page)).toHaveText(/Everyone in #general/);
   await page.keyboard.press("ControlOrMeta+k");
@@ -137,10 +137,10 @@ test("the keys that work everywhere work while names are offered", async ({ serv
 });
 
 test("a channel that one may see is offered and is a link @webkit", async ({ server }) => {
-  const mia = await server.setup(), ben = await server.join("ben", "Ben Okafor");
-  await mia.api("channel.create", { name: "website" });
-  await mia.api("channel.create", { name: "wages", kind: "private" });
-  const his = await ben.open("/c/1"), hers = await mia.open("/c/1");
+  const sanne = await server.setup(), ben = await server.join("ben", "Ben Okafor");
+  await sanne.api("channel.create", { name: "website" });
+  await sanne.api("channel.create", { name: "wages", kind: "private" });
+  const his = await ben.open("/c/1"), hers = await sanne.open("/c/1");
   await box(his).pressSequentially("see #w");
   await expect(offers(his)).toHaveText("website"); // he is not in it, and must not learn of the other one
   await box(his).press("Enter");
@@ -155,9 +155,9 @@ test("a channel that one may see is offered and is a link @webkit", async ({ ser
 });
 
 test("on a phone the list is as wide as the screen, and a press picks", async ({ server }) => {
-  const mia = await server.setup();
+  const sanne = await server.setup();
   await server.join("ben", "Ben Okafor");
-  const page = await mia.open("/c/1", { size: "phone" });
+  const page = await sanne.open("/c/1", { size: "phone" });
   await expect(page.getByRole("button", { name: "Mention someone" })).toHaveCount(0);
   await box(page).tap();
   await box(page).pressSequentially("@b");
@@ -168,11 +168,11 @@ test("on a phone the list is as wide as the screen, and a press picks", async ({
 });
 
 test("E2-07 notify levels @webkit", async ({ server }) => {
-  const mia = await server.setup(), ben = await server.join("ben", "Ben Okafor");
-  await mia.api("channel.create", { name: "random" });
+  const sanne = await server.setup(), ben = await server.join("ben", "Ben Okafor");
+  await sanne.api("channel.create", { name: "random" });
   await ben.api("channel.join", { channel: "random" });
   const his = await ben.open("/c/1"), second = await ben.open("/c/random");
-  const say = (text: string) => mia.api("message.send", { channel: 1, text });
+  const say = (text: string) => sanne.api("message.send", { channel: 1, text });
   const bell = (page: Page) => page.getByRole("main").getByRole("button", { name: "Notifications" });
   const level = (page: Page, name: string) => page.getByRole("menuitemradio", { name, exact: true });
   const choose = async (page: Page, name: string) => { await bell(page).click(); await level(page, name).click(); };

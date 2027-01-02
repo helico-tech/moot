@@ -27,8 +27,8 @@ enum As {
 struct Site {
     server: Server,
     http: reqwest::Client,
-    /// The passkey of Mia, who owns all there is.
-    mia: passkey::Passkey,
+    /// The passkey of Sanne, who owns all there is.
+    sanne: passkey::Passkey,
     browser: As,
     /// A second person, so that one of them always stays.
     ben: String,
@@ -104,10 +104,10 @@ impl Site {
         let link = server.setup_link.clone().unwrap().split_once('#').unwrap().1.to_string();
         let start = json!({
             "token": link, "workspace_name": format!("{MARK} Bikes"), "workspace_address": address(),
-            "handle": format!("{MARK}-mia"), "name": format!("Mia {MARK}"),
+            "handle": format!("{MARK}-sanne"), "name": format!("Sanne {MARK}"),
         });
         let nobody = As::Browser(String::new());
-        // Only to have something to ask with before Mia is there.
+        // Only to have something to ask with before Sanne is there.
         let (none, _) = passkey::Passkey::make(
             &json!({"options": {"publicKey": {
             "user": {"id": ""}, "rp": {"id": ""}, "challenge": ""}}}),
@@ -116,7 +116,7 @@ impl Site {
         let mut site = Self {
             server,
             http,
-            mia: none,
+            sanne: none,
             browser: nobody.clone(),
             ben: String::new(),
             marks: 0.into(),
@@ -127,7 +127,7 @@ impl Site {
         wrong["token"] = json!(site.mark());
         let (status, _, answer) = site.ask(&nobody, "setup.start", &wrong).await;
         assert!(status >= 400, "{answer}");
-        (site.mia, site.browser) = site.come_in("setup", start).await;
+        (site.sanne, site.browser) = site.come_in("setup", start).await;
         let invite = site.good("invite.create", json!({})).await["url"].take();
         let token = invite.as_str().unwrap().split_once('#').unwrap().1.to_string();
         site.ben = format!("{MARK}-ben");
@@ -182,7 +182,7 @@ impl Site {
         self.send(by, Method::POST, &path, input.to_string()).await
     }
 
-    /// Mia does it in her browser, and it works.
+    /// Sanne does it in her browser, and it works.
     async fn good(&mut self, id: &str, input: Value) -> Value {
         let by = self.browser.clone();
         let (status, _, answer) = self.ask(&by, id, &input).await;
@@ -202,11 +202,11 @@ impl Site {
         (key, As::Browser(cookies(&headers)))
     }
 
-    /// Mia signs in with her passkey: a session of its own, which has all of its limits left.
+    /// Sanne signs in with her passkey: a session of its own, which has all of its limits left.
     async fn sign_in(&mut self) -> As {
         let nobody = As::Browser(String::new());
         let (_, _, start) = self.ask(&nobody, "auth.start", &json!({})).await;
-        let credential = self.mia.show(&start, &self.server.url());
+        let credential = self.sanne.show(&start, &self.server.url());
         let input = json!({"attempt": start["attempt"], "credential": credential});
         let (status, headers, answer) = self.ask(&nobody, "auth.finish", &input).await;
         assert_eq!(status, 200, "{answer}");
@@ -325,7 +325,7 @@ async fn over_the_table(site: &mut Site) -> Vec<&'static str> {
             let by = site.browser.clone();
             site.ask(&by, id, &input).await;
             if id == "account.update" {
-                site.good(id, json!({"handle": format!("{MARK}-mia")})).await;
+                site.good(id, json!({"handle": format!("{MARK}-sanne")})).await;
             }
         }
         let by = site.browser.clone();
@@ -470,11 +470,11 @@ async fn other_ways(site: &mut Site, data: &Path, provider: &Small) {
     ] {
         site.good(id, input).await;
     }
-    let to_mia = json!({"text": format!("@{MARK}-mia {}", site.mark())}).to_string();
-    assert_eq!(site.send(&nobody, post.clone(), &format!("/{at}{hook}"), to_mia).await.0, 200);
+    let to_sanne = json!({"text": format!("@{MARK}-sanne {}", site.mark())}).to_string();
+    assert_eq!(site.send(&nobody, post.clone(), &format!("/{at}{hook}"), to_sanne).await.0, 200);
     site.has_lines(&["hook.failed", "push.failed", "stream.closed"]).await;
 
-    // The login provider: Mia connects it and signs in with it, a stranger tries to, and then what comes back is wrong.
+    // The login provider: Sanne connects it and signs in with it, a stranger tries to, and then what comes back is wrong.
     let (person, stranger) = (site.mark(), site.mark());
     for (id, by, who) in [
         ("provider.start", &by, Some(&person)),
@@ -579,7 +579,7 @@ async fn other_ways(site: &mut Site, data: &Path, provider: &Small) {
     let sql = "UPDATE passkeys SET data = '{\"cred\": \"zulumark\"}'";
     accounts.write(move |tx, _| Ok(tx.execute_batch(sql)?)).await.unwrap();
     let (_, _, start) = site.ask(&nobody, "auth.start", &json!({})).await;
-    let input = json!({"attempt": start["attempt"], "credential": site.mia.show(&start, &site.server.url())});
+    let input = json!({"attempt": start["attempt"], "credential": site.sanne.show(&start, &site.server.url())});
     assert_eq!(site.ask(&nobody, "auth.finish", &input).await.0, 500);
 }
 

@@ -15,7 +15,7 @@ Use a token of your own: that of a bot, not of a person. An admin makes both in 
 and paste the token there, so that it is not in your conversation. It takes the place of an earlier login at that address:
 
 ```sh
-moot login https://chat.example.com/harbour-bikes
+moot login https://chat.example.com/stroopwafel
 ```
 
 `moot client boot` then says who you are (`me`) and which channels you are in. Is `kind` there `human`? Then you write as that person: ask first.
@@ -45,16 +45,16 @@ user asked for exactly that.
 ## Read and write
 
 Add `--json` to any command: the answer is then one line. Without it you see names in place of ids. A channel is a name or an id, or
-a person: `@tom` is the direct message of the two of you.
+a person: `@daan` is the direct message of the two of you.
 
 ```sh
 moot channels                                     # all that you may see
 moot channel join general                         # a bot starts in no channel. Somebody adds it to a private one
 moot read general --limit 20 --json               # the newest messages, oldest first. Older ones: --before <id>
 moot read general --thread 4210 --json            # message 4210 and the replies to it
-moot search summer fair --json                    # the messages with these words, the newest first
+moot search trade fair --json                     # the messages with these words, the newest first
 moot send general "The build is done." --json
-moot send @tom "It is out." --json                # to one person
+moot send @daan "It is out." --json               # to one person
 moot send general - --thread 4210 < reply.txt     # more than one line, and whatever has text of others in it
 ```
 

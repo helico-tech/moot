@@ -138,7 +138,7 @@ fn every_environment_name_is_registered_and_read() {
 
 fn parse(command: &Command, args: &[&str]) -> Result<ArgMatches, clap::Error> {
     let name = command.get_name();
-    let handle = (name == "sign-in-link").then_some("tom");
+    let handle = (name == "sign-in-link").then_some("daan");
     command.clone().try_get_matches_from([name].into_iter().chain(handle).chain(args.iter().copied()))
 }
 

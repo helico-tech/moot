@@ -22,10 +22,10 @@ const clipboard = (page: Page) => page.evaluate(() => navigator.clipboard.readTe
 test("an operation that fails shows its number, a press copies it, and the log has it", async ({ server, browserName }) => {
   test.skip(!!server.worker, "This fault renames a column in the native workspace file.");
   test.skip(browserName !== "chromium", "only Chromium lets a test read the clipboard");
-  const mia = await server.setup();
-  mia.expectErrors(/500/);
-  await mia.api("message.send", { channel: 1, text: "before" });
-  const page = await mia.open("/kit/lists");
+  const sanne = await server.setup();
+  sanne.expectErrors(/500/);
+  await sanne.api("message.send", { channel: 1, text: "before" });
+  const page = await sanne.open("/kit/lists");
   await mayCopy(page);
   column(server, "text", "words");
 
@@ -70,7 +70,7 @@ test("an operation that fails shows its number, a press copies it, and the log h
 });
 
 test("a toast shows the number and stays longer for it @webkit", async ({ server }) => {
-  const mia = await server.setup(), page = await mia.open("/kit/dialogs"), toast = page.locator("[data-slot=toast]");
+  const sanne = await server.setup(), page = await sanne.open("/kit/dialogs"), toast = page.locator("[data-slot=toast]");
   await page.clock.install({ time: 0 });
   await page.goto("/kit/dialogs");
   await page.clock.pauseAt(60_000);
@@ -85,8 +85,8 @@ test("a toast shows the number and stays longer for it @webkit", async ({ server
 });
 
 test("a refusal, a full disk and no answer show no number @webkit", async ({ server }) => {
-  const mia = await server.setup(), page = await mia.open("/"), toast = page.locator("[data-slot=toast]");
-  mia.expectErrors(/40\d|50\d|Failed to load resource|access control|channel\.create/);
+  const sanne = await server.setup(), page = await sanne.open("/"), toast = page.locator("[data-slot=toast]");
+  sanne.expectErrors(/40\d|50\d|Failed to load resource|access control|channel\.create/);
   const says = (status: number, code: string, message: string) => (route: Route) => route.fulfill({ status, json: { error: { code, message, field: null, retry_after: null, request: "7k2m9xqd" } } });
   const full = "The server’s disk is full. Ask the person who runs it to make room.", CREATE = "**/api/v1/channel.create", dialog = page.getByRole("dialog");
   await box(page).press("ControlOrMeta+k");
@@ -111,7 +111,7 @@ test("a refusal, a full disk and no answer show no number @webkit", async ({ ser
 });
 
 test("where the browser does not copy, the number is selected and one is told what to do @webkit", async ({ server }) => {
-  const mia = await server.setup(), page = await mia.open("/");
+  const sanne = await server.setup(), page = await sanne.open("/");
   await page.addInitScript(() => { navigator.clipboard.writeText = () => Promise.reject(new DOMException("No.", "NotAllowedError")); });
   await page.goto("/kit/dialogs");
   await page.getByRole("button", { name: "Say a number" }).click();
@@ -123,8 +123,8 @@ test("where the browser does not copy, the number is selected and one is told wh
 const FAILS = { status: 500, json: { error: { code: "internal", message: "That didn’t work. Try again.", field: null, retry_after: null, request: "7k2m9xqd" } } };
 
 test("the number of a message has a line of its own, and nothing moves when it is pressed @webkit", async ({ server }) => {
-  const mia = await server.setup(), page = await mia.open("/c/1");
-  mia.expectErrors(/500/);
+  const sanne = await server.setup(), page = await sanne.open("/c/1");
+  sanne.expectErrors(/500/);
   await page.route("**/api/v1/message.send", (route) => route.fulfill(FAILS));
   for (const width of [320, 360, 390, 1440]) {
     await page.setViewportSize({ width, height: 800 });
@@ -143,8 +143,8 @@ test("the number of a message has a line of its own, and nothing moves when it i
 });
 
 test("a page that asks once more still says why, with the number @webkit", async ({ server }) => {
-  const mia = await server.setup(), page = await mia.open("/kit/lists");
-  mia.expectErrors(/500/);
+  const sanne = await server.setup(), page = await sanne.open("/kit/lists");
+  sanne.expectErrors(/500/);
   let answer = Promise.resolve(), asked = 0;
   await page.route("**/api/v1/message.send", (route) => route.fulfill(FAILS));
   await page.route("**/api/v1/message.list", async (route) => { asked++; await answer; await route.fulfill(FAILS); });
@@ -167,9 +167,9 @@ test("a page that asks once more still says why, with the number @webkit", async
 });
 
 test("F6 goes to what a toast is for, and not to its number @webkit", async ({ server }) => {
-  const mia = await server.setup(), page = await mia.open("/c/1"), toast = page.locator("[data-slot=toast]");
-  await mia.api("channel.create", { name: "plans", kind: "public" });
-  mia.expectErrors(/500/);
+  const sanne = await server.setup(), page = await sanne.open("/c/1"), toast = page.locator("[data-slot=toast]");
+  await sanne.api("channel.create", { name: "plans", kind: "public" });
+  sanne.expectErrors(/500/);
   let fail = () => {};
   const left = new Promise<void>((done) => { fail = done; });
   await page.route("**/api/v1/message.send", async (route) => { await left; await route.fulfill(FAILS); });

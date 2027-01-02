@@ -259,12 +259,12 @@ async fn the_budgets_hold() {
         let args = ["--demo", "--data", home.path().to_str().unwrap()];
         rows.push(("start to /healthz, demo, slowest of 5", starts(&args).await, 300.0, "ms"));
         let demo = Server::start(&args);
-        let sign_in = json!({"handle": "mia"});
+        let sign_in = json!({"handle": "sanne"});
         let request = reqwest::Client::new().post(format!("{}/api/v1/auth.demo", demo.1)).json(&sign_in);
         let res = request.header("sec-fetch-site", "same-origin").send().await.unwrap();
         let cookie = res.headers()["set-cookie"].to_str().unwrap().split(';').next().unwrap().to_string();
-        let mia = Client::new(&format!("{}/harbour-bikes", demo.1), ("cookie", cookie));
-        rows.push(("client.boot, demo, p95 of 100", mia.p95(100, "client.boot", json!({})).await, 20.0, "ms"));
+        let sanne = Client::new(&format!("{}/stroopwafel", demo.1), ("cookie", cookie));
+        rows.push(("client.boot, demo, p95 of 100", sanne.p95(100, "client.boot", json!({})).await, 20.0, "ms"));
     }
 
     let dir = tempfile::tempdir().unwrap();

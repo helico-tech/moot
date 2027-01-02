@@ -298,7 +298,7 @@ async fn sigterm() {
         add.await.unwrap();
         drop(store);
 
-        let mut request = format!("ws://{}/harbour-bikes/api/v1/events", server.addr).into_client_request().unwrap();
+        let mut request = format!("ws://{}/stroopwafel/api/v1/events", server.addr).into_client_request().unwrap();
         request.headers_mut().insert("authorization", format!("Bearer {token}").parse().unwrap());
         let (mut stream, _) = connect_async(request).await.unwrap();
         let Some(Ok(Message::Text(there))) = stream.next().await else { panic!("no presence") };
@@ -497,7 +497,7 @@ async fn a_missing_database_ends_the_start() {
     let db = data.join("workspaces/1/moot.db");
     fs::remove_file(&db).unwrap();
     let out = must_end(moot(home.path()).args(["serve", "--addr", "127.0.0.1:0"]).args(folder));
-    let why = format!("The data of /harbour-bikes is missing: {}. Put it back from a backup.\n", db.display());
+    let why = format!("The data of /stroopwafel is missing: {}. Put it back from a backup.\n", db.display());
     refused(out, &why);
 }
 
@@ -510,7 +510,7 @@ async fn a_folder_from_before_0_4_0() {
     let old = Path::new(env!("CARGO_MANIFEST_DIR")).join("../moot-server/tests/data/v0.3.0.db");
     fs::copy(&old, data.join("moot.db")).unwrap();
     let folder = ["--data", data.to_str().unwrap()];
-    for command in [&["setup-link"][..], &["sign-in-link", "mia"]] {
+    for command in [&["setup-link"][..], &["sign-in-link", "sanne"]] {
         let (code, stdout, stderr) = run(home.path(), &[command, &folder].concat());
         assert_eq!((code, stdout.as_str()), (Some(1), ""), "{command:?}");
         assert_eq!(stderr, "This folder is from before 0.4.0. Run moot serve on it once.\n");
@@ -726,7 +726,7 @@ async fn says_localhost() {
     // A page at the number goes there, and whoever wrote a program for it is left alone.
     let http = reqwest::Client::builder().redirect(reqwest::redirect::Policy::none()).build().unwrap();
     let at = format!("http://{}", server.addr);
-    for path in ["/", "/setup", "/harbour-bikes/c/7?message=3"] {
+    for path in ["/", "/setup", "/stroopwafel/c/7?message=3"] {
         let res = http.get(format!("{at}{path}")).send().await.unwrap();
         assert_eq!(
             (res.status().as_u16(), res.headers()["location"].to_str().unwrap()),
@@ -898,7 +898,7 @@ fn database_settings_are_private_and_checked_even_with_a_config_file() {
 fn a_bad_postgres_url_never_opens_sqlite_or_appears_in_the_log() {
     let home = tempfile::tempdir().unwrap();
     let data = home.path().join("data");
-    for args in [&["serve", "--addr", "127.0.0.1:0"][..], &["setup-link"], &["sign-in-link", "mia"]] {
+    for args in [&["serve", "--addr", "127.0.0.1:0"][..], &["setup-link"], &["sign-in-link", "sanne"]] {
         let out = must_end(
             moot(home.path())
                 .args(args)
@@ -1003,24 +1003,24 @@ async fn the_demo_is_in_memory() {
     let version = env!("CARGO_PKG_VERSION");
     let (code, line, stderr) = run(home.path(), &["server", "info", "--json", "--server", &url]);
     assert_eq!((code, stderr.as_str(), line.lines().count()), (Some(0), "", 1), "{line}");
-    let mia = "{\"id\":1,\"handle\":\"mia\",\"name\":\"Mia Larsen\",\"role\":\"owner\"}";
+    let sanne = "{\"id\":1,\"handle\":\"sanne\",\"name\":\"Sanne de Vries\",\"role\":\"owner\"}";
     let start = format!(
-        "{{\"version\":\"{version}\",\"needs_setup\":false,\"open_url\":null,\"provider\":null,\"demo\":[{mia},"
+        "{{\"version\":\"{version}\",\"needs_setup\":false,\"open_url\":null,\"provider\":null,\"demo\":[{sanne},"
     );
     assert!(line.starts_with(&start) && line.ends_with("\"}]}\n"), "{line}");
     // Without --json the same, laid out for people. The flag may also come first.
     let (code, stdout, stderr) = run(home.path(), &["--server", &url, "server", "info"]);
     assert_eq!((code, stderr.as_str()), (Some(0), ""));
-    let shown = [format!("version      {version}\n"), "needs setup  no\n".into(), "\n  1   mia  ".into()];
+    let shown = [format!("version      {version}\n"), "needs setup  no\n".into(), "\n  1   sanne  ".into()];
     assert!(shown.iter().all(|part| stdout.contains(part)), "{stdout}");
 
     // What is of a workspace needs one, and it is the last part of the address. Nobody has signed in here.
     let (code, stdout, stderr) = run(home.path(), &["user", "list", "--server", &url]);
     assert_eq!((code, stdout.as_str()), (Some(2), ""));
     assert_eq!(stderr, format!("Say which workspace: --server {url}/<workspace>\n"));
-    let (code, _, stderr) = run(home.path(), &["user", "list", "--server", &format!("{url}/harbour-bikes/")]);
-    assert_eq!((code, stderr), (Some(3), format!("Sign in first: moot login {url}/harbour-bikes\n")));
-    let with_one = run(home.path(), &["server", "info", "--json", "--server", &format!("{url}/harbour-bikes")]);
+    let (code, _, stderr) = run(home.path(), &["user", "list", "--server", &format!("{url}/stroopwafel/")]);
+    assert_eq!((code, stderr), (Some(3), format!("Sign in first: moot login {url}/stroopwafel\n")));
+    let with_one = run(home.path(), &["server", "info", "--json", "--server", &format!("{url}/stroopwafel")]);
     assert_eq!(with_one.1, line);
 
     // Every other address is the web app, or the page that says it is not in this build.
@@ -1043,7 +1043,7 @@ async fn post(server: &Server, op: &str, cookie: &str, body: String) -> reqwest:
     let of_the_server = |(id, scope)| id == op && scope == Scope::Server;
     let all = OPS.iter().map(|op| (op.id, op.scope));
     let ours = all.chain(STEPS.iter().map(|step| (step.id, step.scope))).any(of_the_server);
-    let workspace = if ours { "" } else { "/harbour-bikes" };
+    let workspace = if ours { "" } else { "/stroopwafel" };
     let request = reqwest::Client::new().post(format!("http://{}{workspace}/api/v1/{op}", server.addr())).body(body);
     let request = request.header("content-type", "application/json").header("cookie", cookie);
     // As people open it: at another address nobody signs in.
@@ -1067,8 +1067,8 @@ async fn come_in(server: &Server, noun: &str, input: Value) -> reqwest::Response
 /// Opens a setup link as the page does.
 async fn open_setup_link(server: &Server, link: &str) -> reqwest::Response {
     let input = json!({
-        "token": link.split_once("/setup#").unwrap().1, "workspace_name": "Harbour Bikes",
-        "workspace_address": "harbour-bikes", "handle": "mia", "name": "Mia Larsen",
+        "token": link.split_once("/setup#").unwrap().1, "workspace_name": "Stroopwafel Software",
+        "workspace_address": "stroopwafel", "handle": "sanne", "name": "Sanne de Vries",
     });
     come_in(server, "setup", input).await
 }
@@ -1093,7 +1093,7 @@ async fn kill_9() {
     let (taken, mut accepted) = tokio::sync::mpsc::unbounded_channel();
     for writer in 0..4 {
         let (url, cookie, taken) =
-            (format!("http://{}/harbour-bikes/api/v1/message.send", server.addr), cookie.clone(), taken.clone());
+            (format!("http://{}/stroopwafel/api/v1/message.send", server.addr), cookie.clone(), taken.clone());
         tokio::spawn(async move {
             let http = reqwest::Client::new();
             for n in 0.. {
@@ -1188,7 +1188,7 @@ async fn no_secret_is_written_down() {
     let sign_in_link = made["url"].as_str().unwrap().split_once("/link#").unwrap().1;
     // A token: used, sent as what it is not, and typed at the CLI.
     let token = token(&server, &second).await;
-    let there = format!("{}/harbour-bikes", server.url());
+    let there = format!("{}/stroopwafel", server.url());
     assert_eq!(login(home.path(), &there, &token).0, Some(0));
     assert_eq!(run(home.path(), &["send", "general", "hi"]).0, Some(0));
     for (op, cookie) in [(token.as_str(), &second), ("client.boot", &format!("moot_session={token}"))] {
@@ -1231,7 +1231,7 @@ async fn no_secret_is_written_down() {
     let hook_url = hook(json!({"kind": "incoming", "name": "Build bot", "channel": "general"})).await.unwrap();
     let into = hook_url.rsplit_once('/').unwrap().1;
     let built = |to: String| reqwest::Client::new().post(to).body("{\"text\": \"built\"}").send();
-    let hooks = format!("http://{}/harbour-bikes/hooks", server.addr);
+    let hooks = format!("http://{}/stroopwafel/hooks", server.addr);
     assert_eq!(built(format!("{hooks}/{into}")).await.unwrap().status(), 200);
     assert_eq!(built(format!("{hooks}/{into}/more")).await.unwrap().status(), 405);
     assert_eq!(post(&server, into, &second, "{}".into()).await.status(), 404);
@@ -1291,7 +1291,7 @@ async fn no_secret_is_written_down() {
     assert!(!log.contains(key), "{log}");
     all.extend(dbs.map(|db| (db.to_string(), fs::read(data.join(db)).unwrap())));
     // Each with something that must be in it.
-    let all = all.into_iter().map(|(name, bytes)| (name, bytes, "Mia Larsen"));
+    let all = all.into_iter().map(|(name, bytes)| (name, bytes, "Sanne de Vries"));
     for (name, bytes, known) in all.chain([("the log".to_string(), log.into(), "cause=\"no such column\"")]) {
         let has = |what: &str| bytes.windows(what.len()).any(|part| part == what.as_bytes());
         assert!(has(known), "{name} has no {known:?}");
@@ -1398,16 +1398,16 @@ async fn server_token(server: &Server, cookie: &str, may: &str) -> String {
     made["secret"].as_str().unwrap_or_else(|| panic!("{made}")).to_string()
 }
 
-/// A server with the workspace Harbour Bikes, where Mia is signed in on the command line: also her cookie, and the address.
+/// A server with the workspace Stroopwafel Software, where Sanne is signed in on the command line: also her cookie, and the address.
 async fn signed_in(home: &Path) -> (Server, String, String) {
     let data = home.join("data");
     let server = Server::start(home, &["--data", data.to_str().unwrap()], &[("MOOT_TEST_LIMITS", "off")]);
     let res = open_setup_link(&server, &server.setup_link.clone().unwrap()).await;
     let cookie = res.headers()["set-cookie"].to_str().unwrap().split(';').next().unwrap().to_string();
-    let there = format!("{}/harbour-bikes", server.url());
+    let there = format!("{}/stroopwafel", server.url());
     let (code, stdout, stderr) = login(home, &there, &token(&server, &cookie).await);
     assert_eq!((code, stdout.as_str()), (Some(0), ""), "{stderr}");
-    let signed_in = "Signed in to Harbour Bikes as @mia. Commands go there when you do not say --server.";
+    let signed_in = "Signed in to Stroopwafel Software as @sanne. Commands go there when you do not say --server.";
     let make = format!(
         "Make an access token at {there}/settings/tokens, and for a bot at {there}/settings/bots. Paste it here."
     );
@@ -1434,7 +1434,7 @@ async fn login_and_send() {
     fs::set_permissions(&file, fs::Permissions::from_mode(0o644)).unwrap();
     let second = token(&server, &cookie).await;
     // The address as somebody may type it.
-    assert_eq!(login(home, &format!("{url}/Harbour-Bikes/"), &second).0, Some(0));
+    assert_eq!(login(home, &format!("{url}/Stroopwafel/"), &second).0, Some(0));
     assert_eq!(mode(&file), 0o600);
     let kept = fs::read_to_string(&file).unwrap();
     assert!(kept.contains(&second) && kept.matches("moot_").count() == 1, "one login for one workspace");
@@ -1456,15 +1456,18 @@ async fn login_and_send() {
     assert_eq!(fs::read_to_string(&file).unwrap(), kept);
 
     // Words that are typed, and words from stdin.
-    let sent = ok(&["send", "general", "The new rack is in."], "");
-    assert!(sent.contains("@mia") && sent.contains("The new rack is in."), "{sent}");
+    let sent = ok(&["send", "general", "Version 2.4 is live."], "");
+    assert!(sent.contains("@sanne") && sent.contains("Version 2.4 is live."), "{sent}");
     ok(&["send", "#general", "-"], "one\ntwo  – “three”\n");
     ok(&["message", "send", "general", "-"], "from the long form");
     let sent: Value = serde_json::from_str(&ok(&["send", "general", "--json", "wrogn"], "")).unwrap();
     ok(&["message", "edit", &sent["id"].to_string(), "-"], "wrong");
     let log: Value = serde_json::from_str(&ok(&["read", "general", "--json"], "")).unwrap();
     let texts: Vec<_> = log["items"].as_array().unwrap().iter().map(|one| one["text"].as_str().unwrap()).collect();
-    assert_eq!(texts[texts.len() - 4..], ["The new rack is in.", "one\ntwo  – “three”", "from the long form", "wrong"]);
+    assert_eq!(
+        texts[texts.len() - 4..],
+        ["Version 2.4 is live.", "one\ntwo  – “three”", "from the long form", "wrong"]
+    );
 
     // To a person: it opens the direct message.
     let invite: Value = post(&server, "invite.create", &cookie, "{}".into()).await.json().await.unwrap();
@@ -1481,7 +1484,7 @@ async fn login_and_send() {
     assert_eq!((nobody.0, nobody.2.as_str()), (Some(4), "That person doesn’t exist.\n"));
 
     // The login is for that workspace only: also the same server under another name gets no token.
-    for other in [format!("{url}/other"), format!("http://{}/harbour-bikes", server.addr)] {
+    for other in [format!("{url}/other"), format!("http://{}/stroopwafel", server.addr)] {
         let (code, _, stderr) = run(home, &["channels", "--server", &other]);
         assert_eq!((code, stderr), (Some(3), format!("Sign in first: moot login {other}\n")));
     }
@@ -1551,7 +1554,7 @@ async fn login_to_the_server() {
             format!("This is a token of a workspace. Say which: moot login {nobody}/<workspace>"),
         ),
         (
-            format!("{nobody}/harbour-bikes"),
+            format!("{nobody}/stroopwafel"),
             &secret,
             format!("This is a token of the server. Sign in to that: moot login {nobody}"),
         ),
@@ -1566,7 +1569,7 @@ async fn login_to_the_server() {
     // Beside the one of the workspace, which stays the last.
     let (code, stdout, stderr) = login(home, &url, &secret);
     let said = format!(
-        "Make an access token at {url}/account/tokens. Paste it here.\nSigned in to the server {url} as @mia. Commands of the \
+        "Make an access token at {url}/account/tokens. Paste it here.\nSigned in to the server {url} as @sanne. Commands of the \
          server go there when you do not say --server.\n"
     );
     assert_eq!((code, stdout.as_str(), stderr), (Some(0), "", said));
@@ -1593,7 +1596,7 @@ async fn login_to_the_server() {
     }
     let mine = |all: &str| serde_json::from_str::<Value>(all).unwrap();
     let who = mine(&ok(home, &["whoami", "--json"]));
-    assert_eq!(who["current"], known(&there, "mia", "Mia Larsen", "write"));
+    assert_eq!(who["current"], known(&there, "sanne", "Sanne de Vries", "write"));
     let other = &who["others"][0];
     assert_eq!(
         (&other["address"], &other["may"], who["others"].as_array().unwrap().len()),
@@ -1602,31 +1605,31 @@ async fn login_to_the_server() {
     assert!(other["manage_until"].is_i64());
     let shown = ok(home, &["whoami"]);
     let begins = format!(
-        "@mia, Mia Larsen, may write\nCommands go to {there}\nCommands of the server go to {url}\n\n\
-         Your other logins:\n{url}  @mia, Mia Larsen, may manage until "
+        "@sanne, Sanne de Vries, may write\nCommands go to {there}\nCommands of the server go to {url}\n\n\
+         Your other logins:\n{url}  @sanne, Sanne de Vries, may manage until "
     );
     assert!(shown.starts_with(&begins), "{shown}");
     // Somebody else's moot, whose server does not answer, is in its own line, and with `--server` that one comes first.
     let shown = ok(home, &["whoami", "--server", &url]);
     assert!(
         shown.contains(&format!("Commands go to {url}\n\nYour other logins:\n"))
-            && shown.contains(&format!("\n{there}  @mia")),
+            && shown.contains(&format!("\n{there}  @sanne")),
         "{shown}"
     );
 
     // On another computer, where nobody is signed in to anything: there it is the last login.
     let read = server_token(&server, &cookie, "read").await;
     let (code, _, stderr) = login(laptop, &url, &read);
-    let which = "as @mia. Commands go there when you do not say --server.\n";
+    let which = "as @sanne. Commands go there when you do not say --server.\n";
     assert!(code == Some(0) && stderr.ends_with(which), "{stderr}");
     ok(laptop, &["account", "show"]);
-    let (code, _, stderr) = run(laptop, &["account", "update", "--handle", "mia2"]);
+    let (code, _, stderr) = run(laptop, &["account", "update", "--handle", "sanne2"]);
     assert!(code == Some(3) && stderr.contains(&format!("{url}/account/tokens")), "{stderr}");
     let which = format!("Say which workspace: --server {url}/<workspace>\n");
     assert_eq!(run(laptop, &["channels"]), (Some(2), String::new(), which));
     assert_eq!(
         mine(&ok(laptop, &["whoami", "--json"])),
-        json!({"current": known(&url, "mia", "Mia Larsen", "read"), "others": []})
+        json!({"current": known(&url, "sanne", "Sanne de Vries", "read"), "others": []})
     );
 
     // It ends there and here, and no other token does.
@@ -1652,8 +1655,7 @@ async fn login_to_the_server() {
     // A command of the server says where it can go, and nobody makes another token for nothing.
     let which = (Some(2), String::new(), format!("Say which server: --server {url}\n"));
     assert_eq!(run(home, &["account", "show"]), which);
-    let none =
-        "Sign in first: moot login https://chat.example.com/harbour-bikes, with the address of your workspace.\n";
+    let none = "Sign in first: moot login https://chat.example.com/stroopwafel, with the address of your workspace.\n";
     assert_eq!(run(home, &["channels"]), (Some(3), String::new(), none.into()));
     ok(home, &["account", "show", "--server", &url]);
 
@@ -1693,7 +1695,7 @@ impl Watch {
     fn start(home: &Path, args: &[&str]) -> Self {
         let mut watch = moot(home);
         watch.arg("watch").args(args);
-        Self::of(watch, "mia")
+        Self::of(watch, "sanne")
     }
 
     fn of(mut watch: Command, who: &str) -> Self {
@@ -1707,7 +1709,7 @@ impl Watch {
         }
         let (events, notes) = (lines(child.stdout.take().unwrap()), lines(child.stderr.take().unwrap()));
         let watch = Self { child, events, notes };
-        assert_eq!(watch.note(), format!("Watching Harbour Bikes as @{who}. Ctrl+C stops it."));
+        assert_eq!(watch.note(), format!("Watching Stroopwafel Software as @{who}. Ctrl+C stops it."));
         watch
     }
 
@@ -1784,9 +1786,9 @@ async fn asks_first() {
     // The day is that of the test.
     let below = |shown: &str| {
         let line =
-            shown.lines().find(|line| line.starts_with("@mia in #general, ")).unwrap_or_else(|| panic!("{shown}"));
+            shown.lines().find(|line| line.starts_with("@sanne in #general, ")).unwrap_or_else(|| panic!("{shown}"));
         assert!(line.ends_with(": “The new' rack is in.”"), "{line}");
-        assert!(shown.contains("\nIn Harbour Bikes.\n"), "{shown}");
+        assert!(shown.contains("\nIn Stroopwafel Software.\n"), "{shown}");
     };
 
     // Whoever is no terminal is not asked, and nothing is guessed.
@@ -1800,7 +1802,7 @@ async fn asks_first() {
     let error = serde_json::from_str::<Value>(&stderr).unwrap()["error"].take();
     assert_eq!(
         (code, &error["field"], &error["about"]["workspace"]),
-        (Some(2), &json!("sure"), &json!("Harbour Bikes"))
+        (Some(2), &json!("sure"), &json!("Stroopwafel Software"))
     );
     assert!(is_there(&id));
 
@@ -1827,7 +1829,7 @@ async fn asks_first() {
     let made = json!({"name": "money", "kind": "private"}).to_string();
     post(&server, "channel.create", &cookie, made).await;
     let (code, shown) = at_a_terminal(home, &["channel", "leave", "money"], "n\n");
-    let line = "Leave a channel?\n#money. Nobody else is in it. Once you leave, nobody can read it any more.\nIn Harbour Bikes.\n";
+    let line = "Leave a channel?\n#money. Nobody else is in it. Once you leave, nobody can read it any more.\nIn Stroopwafel Software.\n";
     assert!(code == Some(2) && shown.starts_with(line), "{shown}");
 
     // Yes is to what was shown, whoever has the name by then.
@@ -1849,7 +1851,7 @@ async fn asks_first() {
     // The workspace, and never the log, says what a token did.
     let input = json!({"name": "clean-up", "may": "manage", "manage_days": 1});
     let token: Value = post(&server, "token.create", &cookie, input.to_string()).await.json().await.unwrap();
-    login(home, &format!("{}/harbour-bikes", server.url()), token["secret"].as_str().unwrap());
+    login(home, &format!("{}/stroopwafel", server.url()), token["secret"].as_str().unwrap());
     assert_eq!(run(home, &["channel", "archive", "money", "--sure"]).0, Some(0));
     // The name of a private channel is no more for the log than a text is.
     assert_eq!(run(home, &["channel", "unarchive", "money"]).0, Some(0));
@@ -1857,7 +1859,7 @@ async fn asks_first() {
     assert_eq!(run(home, &["webhook", "list"]).0, Some(0));
     let log = fs::read_to_string(&server.log).unwrap();
     assert_eq!(actions(&log), [SET_UP]);
-    let (code, shown, _) = run(home, &["workspace", "list-actions", "--user", "mia"]);
+    let (code, shown, _) = run(home, &["workspace", "list-actions", "--user", "sanne"]);
     assert_eq!(code, Some(0));
     assert!(shown.contains("created the bot “Stock Bot”, with the token “clean-up”"), "{shown}");
     assert!(!shown.contains("rack") && !shown.contains("deleted a message"));
@@ -1875,7 +1877,7 @@ async fn a_busy_token_hides_nothing() {
     let input = json!({"name": "clean-up", "may": "manage", "manage_days": 1});
     let token: Value = post(&server, "token.create", &cookie, input.to_string()).await.json().await.unwrap();
     let (client, times) = (reqwest::Client::new(), 100);
-    for (op, input) in [("webhook.list", json!({})), ("workspace.update", json!({"name": "Harbour Bikes"}))] {
+    for (op, input) in [("webhook.list", json!({})), ("workspace.update", json!({"name": "Stroopwafel Software"}))] {
         for _ in 0..times {
             let call = client.post(format!("{there}/api/v1/{op}")).bearer_auth(token["secret"].as_str().unwrap());
             assert_eq!(call.json(&input).send().await.unwrap().status(), 200, "{op}");
@@ -2016,7 +2018,7 @@ async fn asks_a_person() {
     fn behind<'a>(shown: &'a str, text: &str) -> &'a str {
         shown.lines().find_map(|line| line.split_once(text)).unwrap_or_else(|| panic!("{shown}")).1.trim()
     }
-    // Mia opens the link that stands there, and presses Allow or No.
+    // Sanne opens the link that stands there, and presses Allow or No.
     let answers = async |shown: &str, allow: bool| {
         let link = behind(shown, "Say yes in the browser: ");
         let secret = link.strip_prefix(&format!("{}/account/allow#", server.url())).unwrap();
@@ -2038,8 +2040,7 @@ async fn asks_a_person() {
     let args = ["token", "create", "nightly report", "--may", "read"];
     let (code, stdout, stderr) = run(home, &args);
     assert_eq!((code, stdout.as_str()), (Some(7), ""), "{stderr}");
-    let about =
-        "Create an access token?\n“nightly report”, for @mia, may read\nIn Harbour Bikes.\nSay yes in the browser: ";
+    let about = "Create an access token?\n“nightly report”, for @sanne, may read\nIn Stroopwafel Software.\nSay yes in the browser: ";
     assert!(stderr.starts_with(about), "{stderr}");
     let same = behind(&stderr, "Then run this: ");
     let question = same.strip_prefix("moot token create 'nightly report' --may read --question ").unwrap();
@@ -2068,7 +2069,7 @@ async fn asks_a_person() {
     let (code, shown) = at_a_terminal_when(home, &args, waits, "", |shown| while_it_waits(shown, true));
     assert_eq!(code, Some(0), "{shown}");
     assert!(shown.starts_with("Create a link that lets people in?\n10 people, for 1 day\n"), "{shown}");
-    let link = behind(&shown, "/harbour-bikes/invite#");
+    let link = behind(&shown, "/stroopwafel/invite#");
     let (code, shown) = at_a_terminal_when(home, &args, waits, "", |shown| while_it_waits(shown, false));
     assert_eq!(code, Some(3), "{shown}");
     assert!(shown.ends_with("Somebody said no to this in the browser.\n"), "{shown}");
@@ -2103,11 +2104,11 @@ async fn deletes_a_workspace() {
     let secret = server_token(&server, &cookie, "manage").await;
     assert_eq!(login(home, &server.url(), &secret).0, Some(0));
 
-    let args = ["workspace", "delete", "harbour-bikes"];
+    let args = ["workspace", "delete", "stroopwafel"];
     let asks = || {
         let (code, stdout, stderr) = run(home, &args);
         assert_eq!((code, stdout.as_str()), (Some(7), ""), "{stderr}");
-        let about = "Delete a workspace, with everything in it?\n/harbour-bikes, “Harbour Bikes”, 1 person\nFor 14 days a server admin can restore it.\n";
+        let about = "Delete a workspace, with everything in it?\n/stroopwafel, “Stroopwafel Software”, 1 person\nFor 14 days a server admin can restore it.\n";
         assert!(stderr.starts_with(about), "{stderr}");
         let behind = |text: &str| stderr.lines().find_map(|line| line.split_once(text)).unwrap().1.trim().to_string();
         (behind("/account/allow#"), behind("--question "))
@@ -2129,13 +2130,13 @@ async fn deletes_a_workspace() {
     assert_eq!(done["outcome"], "done");
     let (code, stdout, stderr) = with(&question);
     assert_eq!(code, Some(0), "{stderr}");
-    assert!(stdout.contains("harbour-bikes") && stdout.contains("mia"), "{stdout}");
+    assert!(stdout.contains("stroopwafel") && stdout.contains("sanne"), "{stdout}");
     assert_eq!(run(home, &["channels", "--server", &there]).0, Some(3));
-    assert!(run(home, &["workspace", "list"]).1.contains("mia"), "it says who deleted it");
+    assert!(run(home, &["workspace", "list"]).1.contains("sanne"), "it says who deleted it");
     // It is so already.
     assert_eq!(run(home, &args).0, Some(0));
 
-    let (code, _, stderr) = run(home, &["workspace", "restore", "harbour-bikes"]);
+    let (code, _, stderr) = run(home, &["workspace", "restore", "stroopwafel"]);
     assert_eq!(code, Some(0), "{stderr}");
     assert_eq!(run(home, &["channels", "--server", &there]).0, Some(0));
     let log = fs::read_to_string(&server.log).unwrap();
@@ -2152,8 +2153,8 @@ async fn deletes_a_workspace() {
 async fn watch() {
     let home = tempfile::tempdir().unwrap();
     let home = home.path();
-    let (server, mia, there) = signed_in(home).await;
-    let invite: Value = post(&server, "invite.create", &mia, "{}".into()).await.json().await.unwrap();
+    let (server, sanne, there) = signed_in(home).await;
+    let invite: Value = post(&server, "invite.create", &sanne, "{}".into()).await.json().await.unwrap();
     let invite = invite["url"].as_str().unwrap().split_once("/invite#").unwrap().1;
     let ben = come_in(&server, "invite", json!({"token": invite, "handle": "ben", "name": "Ben Okafor"})).await;
     let ben = ben.headers()["set-cookie"].to_str().unwrap().split(';').next().unwrap().to_string();
@@ -2168,9 +2169,9 @@ async fn watch() {
 
     let (all, mine) = (Watch::start(home, &[]), Watch::start(home, &["--mentions", "--json"]));
     say(&server, &ben, "for nobody").await;
-    say(&server, &ben, "@mia for you").await;
-    say(&server, &mia, "@mia from yourself").await;
-    say(&server, &mia, "live").await;
+    say(&server, &ben, "@sanne for you").await;
+    say(&server, &sanne, "@sanne from yourself").await;
+    say(&server, &sanne, "live").await;
     let mut heard = all.until("live");
     assert!(heard.iter().all(|event| event["type"] != "ping"), "{heard:?}");
 
@@ -2188,23 +2189,23 @@ async fn watch() {
     // The same session: the name of a cookie has the port in it.
     let port = |addr: &str| addr.rsplit_once(':').unwrap().1.to_string();
     let ben_there = ben.replace(&port(&addr), &port(&other.addr));
-    say(&other, &ben_there, "@mia while you were away").await;
+    say(&other, &ben_there, "@sanne while you were away").await;
     say(&other, &ben_there, "for nobody again").await;
     other.end("-TERM").await;
     let server = start_at(&addr);
     assert_eq!([all.note(), mine.note()], ["Connected again."; 2]);
-    say(&server, &ben, "@mia live again").await;
+    say(&server, &ben, "@sanne live again").await;
 
-    heard.extend(all.until("@mia live again"));
+    heard.extend(all.until("@sanne live again"));
     let texts: Vec<_> = heard.iter().filter_map(|event| event["data"]["message"]["text"].as_str()).collect();
     let said = [
         "for nobody",
-        "@mia for you",
-        "@mia from yourself",
+        "@sanne for you",
+        "@sanne from yourself",
         "live",
-        "@mia while you were away",
+        "@sanne while you were away",
         "for nobody again",
-        "@mia live again",
+        "@sanne live again",
     ];
     assert_eq!(texts, said, "each once, and in order");
     assert_eq!(json!(heard), list(&start)["items"], "the same as from the operation");
@@ -2227,9 +2228,9 @@ async fn watch() {
     assert_eq!(note, "");
 
     // The token ends, and so do they.
-    let tokens: Value = post(&server, "token.list", &mia, "{}".into()).await.json().await.unwrap();
+    let tokens: Value = post(&server, "token.list", &sanne, "{}".into()).await.json().await.unwrap();
     let revoke = json!({"token_id": tokens["items"][0]["id"], "sure": true}).to_string();
-    assert_eq!(post(&server, "token.revoke", &mia, revoke).await.status(), 200);
+    assert_eq!(post(&server, "token.revoke", &sanne, revoke).await.status(), 200);
     let again = format!("Your token does not work any more. Sign in again: moot login {there}");
     let (code, _, notes) = all.end();
     assert_eq!((code, notes), (Some(3), vec![again.clone()]));
@@ -2251,8 +2252,8 @@ async fn watch() {
 #[tokio::test]
 async fn watch_ends_with_whoever_is_taken_out() {
     let (home, his) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
-    let (server, mia, there) = signed_in(home.path()).await;
-    let invite: Value = post(&server, "invite.create", &mia, "{}".into()).await.json().await.unwrap();
+    let (server, sanne, there) = signed_in(home.path()).await;
+    let invite: Value = post(&server, "invite.create", &sanne, "{}".into()).await.json().await.unwrap();
     let invite = invite["url"].as_str().unwrap().split_once("/invite#").unwrap().1;
     let ben = come_in(&server, "invite", json!({"token": invite, "handle": "ben", "name": "Ben Okafor"})).await;
     let ben = ben.headers()["set-cookie"].to_str().unwrap().split(';').next().unwrap().to_string();
@@ -2262,7 +2263,7 @@ async fn watch_ends_with_whoever_is_taken_out() {
     watch.arg("watch");
     let watch = Watch::of(watch, "ben");
     assert_eq!(
-        post(&server, "user.deactivate", &mia, json!({"user": "ben", "sure": true}).to_string()).await.status(),
+        post(&server, "user.deactivate", &sanne, json!({"user": "ben", "sure": true}).to_string()).await.status(),
         200
     );
     let (code, _, notes) = watch.end();
@@ -2274,9 +2275,9 @@ async fn watch_ends_with_whoever_is_taken_out() {
 async fn watch_goes_on_after_a_reset() {
     let home = tempfile::tempdir().unwrap();
     let home = home.path();
-    let (server, mia, _) = signed_in(home).await;
+    let (server, sanne, _) = signed_in(home).await;
     let (all, mine) = (Watch::start(home, &[]), Watch::start(home, &["--mentions"]));
-    say(&server, &mia, "before").await;
+    say(&server, &sanne, "before").await;
     all.until("before");
     let addr = server.addr.clone();
     server.end("-TERM").await;
@@ -2292,7 +2293,7 @@ async fn watch_goes_on_after_a_reset() {
         assert_eq!(watch.note(), "Some of what happened is not there any more. It goes on from now.");
         assert_eq!(watch.note(), "Connected again.");
     }
-    say(&server, &mia, "after").await;
+    say(&server, &sanne, "after").await;
     let heard = all.until("after");
     assert_eq!(heard[0]["type"], "reset");
     let messages = heard.iter().filter(|event| event["type"] == "message.created");
@@ -2305,8 +2306,8 @@ async fn watch_goes_on_after_a_reset() {
 async fn watch_since() {
     let home = tempfile::tempdir().unwrap();
     let home = home.path();
-    let (server, mia, _) = signed_in(home).await;
-    let invite: Value = post(&server, "invite.create", &mia, "{}".into()).await.json().await.unwrap();
+    let (server, sanne, _) = signed_in(home).await;
+    let invite: Value = post(&server, "invite.create", &sanne, "{}".into()).await.json().await.unwrap();
     let invite = invite["url"].as_str().unwrap().split_once("/invite#").unwrap().1;
     let ben = come_in(&server, "invite", json!({"token": invite, "handle": "ben", "name": "Ben Okafor"})).await;
     let ben = ben.headers()["set-cookie"].to_str().unwrap().split(';').next().unwrap().to_string();
@@ -2316,16 +2317,16 @@ async fn watch_since() {
     };
 
     let first = Watch::start(home, &[]);
-    say(&server, &ben, "@mia one").await;
-    let place = first.until("@mia one").pop().unwrap()["seq"].to_string();
+    say(&server, &ben, "@sanne one").await;
+    let place = first.until("@sanne one").pop().unwrap()["seq"].to_string();
     drop(first);
     say(&server, &ben, "two").await;
-    say(&server, &ben, "@mia three").await;
+    say(&server, &ben, "@sanne three").await;
     let (all, mine) =
         (Watch::start(home, &["--since", &place]), Watch::start(home, &["--mentions", "--since", &place]));
-    say(&server, &ben, "@mia four").await;
-    assert_eq!(texts(&all.until("@mia four")), ["two", "@mia three", "@mia four"]);
-    assert_eq!(texts(&mine.until("@mia four")), ["@mia three", "@mia four"]);
+    say(&server, &ben, "@sanne four").await;
+    assert_eq!(texts(&all.until("@sanne four")), ["two", "@sanne three", "@sanne four"]);
+    assert_eq!(texts(&mine.until("@sanne four")), ["@sanne three", "@sanne four"]);
     drop((all, mine));
 
     // A place that is not there any more, such as after a backup was put back: they are told, and it goes on from now.
@@ -2333,8 +2334,8 @@ async fn watch_since() {
         let watch = Watch::start(home, &[more, &["--since", "1000000"]].concat());
         assert_eq!(watch.event()["type"], "reset", "{more:?}");
         assert_eq!(watch.note(), "Some of what happened is not there any more. It goes on from now.");
-        say(&server, &ben, "@mia five").await;
-        assert_eq!(texts(&watch.until("@mia five")), ["@mia five"], "{more:?}");
+        say(&server, &ben, "@sanne five").await;
+        assert_eq!(texts(&watch.until("@sanne five")), ["@sanne five"], "{more:?}");
     }
 
     for (wrong, why) in [("-1", "the least is 0"), ("yesterday", "that is no whole number")] {
@@ -2368,7 +2369,7 @@ async fn output() {
     assert!(lines.len() == 3 && lines[0].starts_with("id  time "), "{stdout}");
     assert!(lines[1].ends_with("  red \\u{1b}[31m\\u{1b}]0;title\\u{7} \\u{202e}txt"), "{stdout}");
     let words: Vec<_> = lines[2].split_whitespace().collect();
-    let [_, day, time, "#general", "@mia", "last"] = words[..] else { panic!("{stdout}") };
+    let [_, day, time, "#general", "@sanne", "last"] = words[..] else { panic!("{stdout}") };
     assert!(day.len() == 10 && day.starts_with("20") && time.len() == 6 && time.ends_with('Z'), "{stdout}");
 
     let (code, stdout, stderr) = run(home, &["read", "general", "--limit", "2", "--json"]);
@@ -2478,12 +2479,12 @@ async fn sign_in_link() {
     let folder = ["--data", data.to_str().unwrap()];
     let make = |handle: &str, more: &[&str]| run(home.path(), &[&["sign-in-link", handle], &folder[..], more].concat());
     let no_moot = format!("There is no moot in {}. Is the server using another one? Pass --data.\n", data.display());
-    assert_eq!(make("mia", &[]), (Some(4), String::new(), no_moot));
+    assert_eq!(make("sanne", &[]), (Some(4), String::new(), no_moot));
     assert!(!data.exists(), "it made something");
 
     let server = Server::start(home.path(), &folder, &[]);
     let nobody = |handle: &str| (Some(4), String::new(), format!("There is nobody called @{handle} on this server.\n"));
-    assert_eq!(make("mia", &[]), nobody("mia"));
+    assert_eq!(make("sanne", &[]), nobody("sanne"));
     assert_eq!(set_up(&server, &server.setup_link.clone().unwrap()).await.0, 200);
     let made = |handle: &str, more: &[&str], start: &str| {
         let (code, link, stderr) = make(handle, more);
@@ -2492,8 +2493,8 @@ async fn sign_in_link() {
         assert_eq!(token.len(), 43);
         token.to_string()
     };
-    let before = made("mia", &[], "http://localhost:8484");
-    let link = made(" @Mia", &["--url", "https://chat.example.com"], "https://chat.example.com");
+    let before = made("sanne", &[], "http://localhost:8484");
+    let link = made(" @Sanne", &["--url", "https://chat.example.com"], "https://chat.example.com");
     assert_eq!(make("ben", &[]), nobody("ben"));
 
     let sign_in = async |token: &str| post(&server, "auth.use_link", "", json!({"token": token}).to_string()).await;
@@ -2517,7 +2518,7 @@ async fn sign_in_link() {
     assert_eq!(log.matches("Done. op=sign-in-link on=account id=1").count(), 2, "{log}");
     assert!([before, link, own].iter().all(|token| !log.contains(token.as_str())), "{log}");
     // While stopped, the command leaves the line for the next start. A further start does not repeat it.
-    let offline = made("mia", &[], "http://localhost:8484");
+    let offline = made("sanne", &[], "http://localhost:8484");
     for count in [1, 0] {
         let log = Server::start_ready(home.path(), &folder, &[]).end("-TERM").await.2;
         assert_eq!(log.matches("Done. op=sign-in-link on=account id=1").count(), count, "{log}");
@@ -2535,7 +2536,7 @@ async fn links_leave_an_older_database_as_it_is() {
     store.write(|tx, _| Ok(tx.execute_batch("PRAGMA user_version = 0")?)).await.unwrap();
     drop(store);
     let before = fs::read(&file).unwrap();
-    for command in [&["setup-link"][..], &["sign-in-link", "mia"]] {
+    for command in [&["setup-link"][..], &["sign-in-link", "sanne"]] {
         let out = moot(home.path()).args(command).arg("--data").arg(home.path()).output().unwrap();
         refused(out, "This data is from an older moot. Start the server with this version first.\n");
         assert!(fs::read(&file).unwrap() == before, "the file changed");
@@ -2615,7 +2616,7 @@ fn breaks_sends(server: &Server, answers: &'static [&'static str]) -> (String, A
         there.read_to_end(&mut answer).unwrap();
         let known = answers.iter().any(|status| answer.starts_with(format!("HTTP/1.1 {status}").as_bytes()));
         assert!(known, "{}", String::from_utf8_lossy(&answer));
-        let is_send = asked.starts_with(b"POST /harbour-bikes/api/v1/message.send ");
+        let is_send = asked.starts_with(b"POST /stroopwafel/api/v1/message.send ");
         let breaks = is_send && left.try_update(Relaxed, Relaxed, |left| left.checked_sub(1)).is_ok();
         if breaks { Vec::new() } else { answer }
     });
@@ -2629,7 +2630,7 @@ async fn sent_once() {
     let home = home.path();
     let (server, cookie, _) = signed_in(home).await;
     let (proxy, breaks) = breaks_sends(&server, &["200"]);
-    let there = format!("{proxy}/harbour-bikes");
+    let there = format!("{proxy}/stroopwafel");
     assert_eq!(login(home, &there, &token(&server, &cookie).await).0, Some(0));
     let texts = || {
         let (_, log, stderr) = run(home, &["read", "general", "--json"]);
@@ -2689,7 +2690,7 @@ async fn sent_once_with_a_file() {
     let home = home.path();
     let (server, cookie, _) = signed_in(home).await;
     let (proxy, breaks) = breaks_sends(&server, &["200", "409"]);
-    assert_eq!(login(home, &format!("{proxy}/harbour-bikes"), &token(&server, &cookie).await).0, Some(0));
+    assert_eq!(login(home, &format!("{proxy}/stroopwafel"), &token(&server, &cookie).await).0, Some(0));
     for name in ["plan.txt", "list.txt"] {
         fs::write(home.join(name), format!("this is {name}")).unwrap();
     }
@@ -2841,9 +2842,9 @@ async fn a_file_there_and_back() {
 
     // A picture for oneself. Its size is not said, and the bytes decide what it is.
     let picture = [b"\x89PNG\r\n\x1a\n".as_slice(), &[0; 40]].concat();
-    fs::write(home.join("mia.png"), &picture).unwrap();
-    let mia = json(&["user", "update", "--avatar", "mia.png"]);
-    assert!(mia["user"]["avatar_url"].as_str().is_some_and(|url| url.contains("/files/")), "{mia}");
+    fs::write(home.join("sanne.png"), &picture).unwrap();
+    let sanne = json(&["user", "update", "--avatar", "sanne.png"]);
+    assert!(sanne["user"]["avatar_url"].as_str().is_some_and(|url| url.contains("/files/")), "{sanne}");
 
     // Nothing is sent before all of it can be read.
     let next = || json(&["file", "upload", "work/notes.md"])["file"]["id"].as_i64().unwrap();
@@ -3021,7 +3022,7 @@ async fn exit_codes() {
     fails(&["message", "send"], 2, "invalid", None, "not provided: <channel>. moot message send --help shows how.");
     fails(&["log", "general"], 2, "invalid", None, "Unrecognized subcommand 'log'. moot --help shows how.");
     let anywhere =
-        "Sign in first: moot login https://chat.example.com/harbour-bikes, with the address of your workspace.";
+        "Sign in first: moot login https://chat.example.com/stroopwafel, with the address of your workspace.";
     for command in [&["channels"][..], &["watch"], &["whoami"]] {
         fails(command, 3, "unauthorized", None, anywhere);
     }
@@ -3035,9 +3036,9 @@ async fn exit_codes() {
     let no_server = "moot serve asks no server. Leave out --server.\n";
     assert_eq!((code, stdout.as_str(), stderr.as_str()), (Some(2), "", no_server));
     let no_url = ["server", "info", "--server", "chat.example.com"];
-    fails(&no_url, 2, "invalid", None, "write it like https://chat.example.com/harbour-bikes");
-    let deeper = ["server", "info", "--server", "https://chat.example.com/harbour-bikes/c/7"];
-    fails(&deeper, 2, "invalid", None, "write it like https://chat.example.com/harbour-bikes");
+    fails(&no_url, 2, "invalid", None, "write it like https://chat.example.com/stroopwafel");
+    let deeper = ["server", "info", "--server", "https://chat.example.com/stroopwafel/c/7"];
+    fails(&deeper, 2, "invalid", None, "write it like https://chat.example.com/stroopwafel");
     let nowhere = ["user", "list", "--server", "https://chat.example.com"];
     fails(&nowhere, 2, "invalid", None, "Say which workspace: --server https://chat.example.com/<workspace>");
 
@@ -3128,7 +3129,7 @@ async fn an_invite_link() {
     // Of the server where somebody is signed in, and of one that nobody named.
     let (code, stdout, stderr) = run(home, &["invite", "show", link]);
     assert_eq!((code, stderr.as_str()), (Some(0), ""));
-    assert!(stdout.contains("Harbour Bikes"), "{stdout}");
+    assert!(stdout.contains("Stroopwafel Software"), "{stdout}");
     assert_eq!(run(home, &["invite", "show", link, "--server", &there]).0, Some(0));
     let nowhere = tempfile::tempdir().unwrap();
     assert_eq!(run(nowhere.path(), &["invite", "show", link]).0, Some(0));
@@ -3147,7 +3148,7 @@ async fn an_invite_link() {
 
     // A link of the other server goes there, and not to the one of the last login. It gets no token, and hears nothing at all of
     // one who is not signed in to it.
-    let strange = format!("{other}/harbour-bikes/invite#mti_not-a-real-invite");
+    let strange = format!("{other}/stroopwafel/invite#mti_not-a-real-invite");
     let (code, _, stderr) = run(home, &["invite", "join", &strange]);
     assert_eq!((code, stderr), (Some(3), format!("Sign in to the server first: moot login {other}\n")));
     quiet();
@@ -3167,7 +3168,7 @@ async fn an_invite_link() {
     assert!(request.starts_with("post http://chat.example.com/api/v1/server.info http/1.1\r\n"), "{request}");
 
     // What is no link goes nowhere.
-    let not_one = "This is no invite link. One looks like https://chat.example.com/harbour-bikes/invite#…\n";
+    let not_one = "This is no invite link. One looks like https://chat.example.com/stroopwafel/invite#…\n";
     for wrong in ["mti_not-a-real-invite", &there, &format!("{other}/invite#x"), &strange.replace("http://", "")] {
         assert_eq!(run(home, &["invite", "show", wrong]), (Some(2), String::new(), not_one.to_string()), "{wrong}");
     }
@@ -3235,7 +3236,7 @@ async fn hosting_ignores_dot_moot() {
         assert_eq!((code, stderr.as_str()), (Some(0), ""));
         assert!(link.starts_with("http://localhost:5173/setup#"));
         assert_eq!(set_up(&server, link.trim_end()).await.0, 200);
-        let (code, link, stderr) = run_in(&mut command(&["sign-in-link", "mia"]), &[]);
+        let (code, link, stderr) = run_in(&mut command(&["sign-in-link", "sanne"]), &[]);
         assert_eq!((code, stderr.as_str()), (Some(0), ""));
         let token = link.trim_end().strip_prefix("http://localhost:5173/link#").unwrap();
         let used = post(&server, "auth.use_link", "", json!({"token":token}).to_string()).await;
@@ -3250,12 +3251,12 @@ async fn hosting_ignores_dot_moot() {
 async fn logins_and_targets_ignore_dot_moot() {
     let (home, other) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
     let home = home.path();
-    let (mia, cookie, there) = signed_in(home).await;
+    let (sanne, cookie, there) = signed_in(home).await;
     let (ben, second, _) = signed_in(other.path()).await;
     let changed = post(&ben, "account.update", &second, json!({"handle":"ben"}).to_string()).await;
     assert_eq!(changed.status(), 200);
     let other_url = format!("http://{}", ben.addr);
-    let elsewhere = format!("{other_url}/harbour-bikes");
+    let elsewhere = format!("{other_url}/stroopwafel");
     let (proxy, asked) = listener();
     let trap = proxy.replace("http://localhost", "127.0.0.1");
     let [root, deep] = hostile_folders(home, &trap);
@@ -3272,8 +3273,8 @@ async fn logins_and_targets_ignore_dot_moot() {
     for (cwd, url, key) in [
         (&root, &elsewhere, token(&ben, &second).await),
         (&deep, &other_url, server_token(&ben, &second, "read").await),
-        (&deep, &there, token(&mia, &cookie).await),
-        (&root, &mia.url(), server_token(&mia, &cookie, "read").await),
+        (&deep, &there, token(&sanne, &cookie).await),
+        (&root, &sanne.url(), server_token(&sanne, &cookie, "read").await),
     ] {
         let (code, _, stderr) = with_input(&mut command(cwd, &["login", url]), &key);
         assert_eq!(code, Some(0), "{stderr}");
@@ -3287,18 +3288,18 @@ async fn logins_and_targets_ignore_dot_moot() {
             assert_eq!(code, Some(0), "{args:?}: {stderr}");
             serde_json::from_str::<Value>(&stdout).unwrap()
         };
-        assert_eq!(answer(&["client", "boot"])["me"]["user"]["handle"], "mia");
-        assert_eq!(answer(&["account", "show"])["account"]["handle"], "mia");
+        assert_eq!(answer(&["client", "boot"])["me"]["user"]["handle"], "sanne");
+        assert_eq!(answer(&["account", "show"])["account"]["handle"], "sanne");
         assert_eq!(answer(&["client", "boot", "--server", &elsewhere])["me"]["user"]["handle"], "ben");
         assert_eq!(answer(&["account", "show", "--server", &other_url])["account"]["handle"], "ben");
         assert_eq!(answer(&["whoami"])["current"]["address"], there);
         assert_eq!(answer(&["whoami", "--server", &elsewhere])["current"]["address"], elsewhere);
     }
     // Even a link with a secret and a watch stay on this machine.
-    let made: Value = post(&mia, "invite.create", &cookie, "{}".into()).await.json().await.unwrap();
+    let made: Value = post(&sanne, "invite.create", &cookie, "{}".into()).await.json().await.unwrap();
     let show = ["invite", "show", made["url"].as_str().unwrap()];
     assert_eq!(run_in(&mut command(&deep, &show), &[]).0, Some(0));
-    let watch = Watch::of(command(&deep, &["watch"]), "mia");
+    let watch = Watch::of(command(&deep, &["watch"]), "sanne");
     let send = ["send", "general", "The door is open."];
     assert_eq!(run_in(&mut command(&root, &send), &[]).0, Some(0));
     watch.until(send[2]);
@@ -3335,7 +3336,7 @@ async fn a_login_provider_needs_all_its_settings() {
         ("MOOT_OIDC_ISSUER", "https://id.example.com"),
         ("MOOT_OIDC_CLIENT_ID", "moot"),
         ("MOOT_OIDC_CLIENT_SECRET", SECRET),
-        ("MOOT_OIDC_NAME", "Harbour ID"),
+        ("MOOT_OIDC_NAME", "Stroopwafel ID"),
     ];
     let fails = |env: &[(&str, &str)]| {
         let mut serve = moot(home.path());
@@ -3380,7 +3381,7 @@ async fn a_login_provider_needs_all_its_settings() {
         assert!(!log.contains(SECRET), "{log}");
         info["provider"].clone()
     };
-    assert_eq!(provider(&[], &all).await, "Harbour ID");
+    assert_eq!(provider(&[], &all).await, "Stroopwafel ID");
     assert_eq!(provider(&[], &[]).await, json!(null));
     assert_eq!(provider(&["--demo"], &all).await, json!(null));
 }
@@ -3430,8 +3431,8 @@ async fn which_file() {
         let (at, token) = link.trim_end().split_once("/setup#").unwrap();
         assert_eq!(at, url, "{args:?} {env:?}");
         let input = json!({
-            "token": token, "workspace_name": "Harbour Bikes", "workspace_address": "harbour-bikes", "handle": "mia",
-            "name": "Mia Larsen",
+            "token": token, "workspace_name": "Stroopwafel Software", "workspace_address": "stroopwafel", "handle": "sanne",
+            "name": "Sanne de Vries",
         });
         let body = input.to_string();
         let of = reqwest::Client::new().post(format!("http://{}/api/v1/setup.start", server.addr())).body(body);
@@ -3684,7 +3685,7 @@ fn the_secret_of_the_login_provider() {
     };
     let settings = |path: &str| {
         let provider =
-            "oidc_issuer = \"https://id.example.com\"\noidc_client_id = \"moot\"\noidc_name = \"Harbour ID\"\n";
+            "oidc_issuer = \"https://id.example.com\"\noidc_client_id = \"moot\"\noidc_name = \"Stroopwafel ID\"\n";
         let text = format!("data = \"~/data\"\n{provider}oidc_client_secret_file = \"{path}\"\n");
         fs::write(&file, text).unwrap();
     };

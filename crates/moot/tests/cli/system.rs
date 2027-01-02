@@ -73,7 +73,7 @@ async fn killed_while_stopping() {
     let cookie = setup.headers()["set-cookie"].to_str().unwrap().split(';').next().unwrap();
     let key = token(&server, cookie).await;
     // This stream will not answer its close, so the server waits for it while stopping.
-    let mut request = format!("ws://{}/harbour-bikes/api/v1/events", server.addr).into_client_request().unwrap();
+    let mut request = format!("ws://{}/stroopwafel/api/v1/events", server.addr).into_client_request().unwrap();
     request.headers_mut().insert("authorization", format!("Bearer {key}").parse().unwrap());
     let (mut stream, _) = connect_async(request).await.unwrap();
     assert!(matches!(stream.next().await, Some(Ok(Message::Text(_)))));
@@ -167,7 +167,7 @@ async fn open_files() {
         async || assert_eq!(tokio::time::timeout(Duration::from_secs(5), server.healthz()).await.unwrap(), "ok");
     let mut streams = Vec::new();
     for (token, _) in &members {
-        let url = format!("ws://{}/harbour-bikes/api/v1/events", server.addr);
+        let url = format!("ws://{}/stroopwafel/api/v1/events", server.addr);
         for _ in 0..20 {
             let mut request = url.as_str().into_client_request().unwrap();
             request.headers_mut().insert("authorization", format!("Bearer {token}").parse().unwrap());
@@ -196,7 +196,7 @@ async fn open_files() {
             }
             downloads.push(get);
             let mut put = TcpStream::connect(&server.addr).unwrap();
-            write!(put, "POST /harbour-bikes/api/v1/files?name=x HTTP/1.1\r\n{headers}Content-Length: 1000\r\n\r\nx")
+            write!(put, "POST /stroopwafel/api/v1/files?name=x HTTP/1.1\r\n{headers}Content-Length: 1000\r\n\r\nx")
                 .unwrap();
             uploads.push(put);
         }
@@ -261,7 +261,7 @@ async fn server_check_on_the_command_line() {
             ("MOOT_OIDC_CLIENT_SECRET_FILE", private.to_str().unwrap()),
             ("MOOT_UPLOADS", "local"),
             ("MOOT_OIDC_ISSUER", "https://id.example.invalid"),
-            ("MOOT_OIDC_NAME", "Harbour ID"),
+            ("MOOT_OIDC_NAME", "Stroopwafel ID"),
             ("MOOT_OIDC_CLIENT_ID", "not-a-real-client"),
         ],
     );

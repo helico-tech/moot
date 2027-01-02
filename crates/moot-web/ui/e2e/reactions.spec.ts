@@ -37,8 +37,8 @@ async function hold(page: Page, on: Locator) {
 }
 
 test("E2-02 reactions @webkit", async ({ server }) => {
-  const mia = await server.setup(), ben = await server.join("ben", "Ben Okafor"), cara = await server.join("cara", "Cara Lind");
-  const hers = await mia.open("/c/1"), his = await ben.open("/c/1"), other = await cara.open("/c/1"), pages = [hers, his, other];
+  const sanne = await server.setup(), ben = await server.join("ben", "Ben Okafor"), cara = await server.join("cara", "Cara Lind");
+  const hers = await sanne.open("/c/1"), his = await ben.open("/c/1"), other = await cara.open("/c/1"), pages = [hers, his, other];
   await said(ben, hers, "The rack is in");
   const all = async (...names: string[]) => { for (const [i, page] of pages.entries()) await expect(chips(page)).toHaveAccessibleName(names[i]!); };
 
@@ -56,7 +56,7 @@ test("E2-02 reactions @webkit", async ({ server }) => {
   await all("🎉 3, you reacted", "🎉 3, you reacted", "🎉 3, you reacted");
   await his.mouse.move(0, 0);
   await chips(his).hover();
-  await expect(his.locator("[data-slot=tooltip]")).toHaveText("Mia Larsen, Cara Lind and you reacted with 🎉");
+  await expect(his.locator("[data-slot=tooltip]")).toHaveText("Sanne de Vries, Cara Lind and you reacted with 🎉");
   await chips(his).click();
   await all("🎉 2, you reacted", "🎉 2", "🎉 2, you reacted");
   // It is no message: nothing is new.
@@ -66,9 +66,9 @@ test("E2-02 reactions @webkit", async ({ server }) => {
 });
 
 test("E2-10 a reaction and an answer with the keyboard alone, and the message has the focus again @webkit", async ({ server }) => {
-  const mia = await server.setup(), page = await mia.open("/c/1"), keys = page.keyboard;
-  await said(mia, page, "one");
-  await said(mia, page, "two");
+  const sanne = await server.setup(), page = await sanne.open("/c/1"), keys = page.keyboard;
+  await said(sanne, page, "one");
+  await said(sanne, page, "two");
   await expect(box(page)).toBeFocused();
   await row(page, "two").focus();
   await keys.press("ArrowUp");
@@ -129,8 +129,8 @@ test("E2-10 a reaction and an answer with the keyboard alone, and the message ha
 });
 
 test("a press on a reaction leaves the cursor in the message box @webkit", async ({ server }) => {
-  const mia = await server.setup(), page = await mia.open("/c/1"), id = await said(mia, page, "one");
-  await mia.api("message.react", { message_id: id, emoji: "🎉" });
+  const sanne = await server.setup(), page = await sanne.open("/c/1"), id = await said(sanne, page, "one");
+  await sanne.api("message.react", { message_id: id, emoji: "🎉" });
   await expect(box(page)).toBeFocused();
   await page.keyboard.type("half ");
   await chips(page).click();
@@ -140,8 +140,8 @@ test("a press on a reaction leaves the cursor in the message box @webkit", async
 });
 
 test("the picker finds, shows and remembers, and is loaded when it is first needed @webkit", async ({ server }) => {
-  const mia = await server.setup(), page = await mia.open("/c/1"), keys = page.keyboard;
-  await said(mia, page, "one");
+  const sanne = await server.setup(), page = await sanne.open("/c/1"), keys = page.keyboard;
+  await said(sanne, page, "one");
   await page.waitForLoadState("networkidle");
   expect(await asked(page)).toBe(false);
   await reactTo(page, "one");
@@ -179,7 +179,7 @@ test("the picker finds, shows and remembers, and is loaded when it is first need
   await page.mouse.move(0, 0);
   await expect(page.getByRole("button", { name: /^React to / })).toHaveCount(0);
 
-  await expect.poll(async () => (await mia.api("message.list", { channel: 1 })).items[0]!.reactions.length).toBe(1); // it shows before the server has it, and a page that is left stops its requests
+  await expect.poll(async () => (await sanne.api("message.list", { channel: 1 })).items[0]!.reactions.length).toBe(1); // it shows before the server has it, and a page that is left stops its requests
   await page.reload();
   await chip(page, "Add a reaction to your message").click();
   await expect(cells(page).first()).toHaveText("🦆");
@@ -190,9 +190,9 @@ test("the picker finds, shows and remembers, and is loaded when it is first need
 });
 
 test("emoji that do not come say so, and are asked for again", async ({ server }) => {
-  const mia = await server.setup(), page = await mia.open("/c/1");
-  mia.expectErrors(/ERR_FAILED|emoji-|500/);
-  await said(mia, page, "one");
+  const sanne = await server.setup(), page = await sanne.open("/c/1");
+  sanne.expectErrors(/ERR_FAILED|emoji-|500/);
+  await said(sanne, page, "one");
   await page.evaluate(() => sessionStorage.setItem("moot.renewed", "x"));
   let broken = true;
   await page.route(/\/emoji-[^/]*\.js/, (route) => (broken ? route.abort() : route.continue()));
@@ -207,10 +207,10 @@ test("emoji that do not come say so, and are asked for again", async ({ server }
 });
 
 test("a reaction shows at once, and is undone when the server refuses", async ({ server }) => {
-  const mia = await server.setup(), ben = await server.join("ben", "Ben Okafor"), page = await ben.open("/c/1");
+  const sanne = await server.setup(), ben = await server.join("ben", "Ben Okafor"), page = await ben.open("/c/1");
   ben.expectErrors(/409/);
-  const id = await said(mia, page, "one");
-  await mia.api("message.react", { message_id: id, emoji: "🎉" });
+  const id = await said(sanne, page, "one");
+  await sanne.api("message.react", { message_id: id, emoji: "🎉" });
   await expect(chips(page)).toHaveAccessibleName("🎉 1");
   let answer = () => {};
   const held = new Promise<void>((then) => { answer = then; });
@@ -226,10 +226,10 @@ test("a reaction shows at once, and is undone when the server refuses", async ({
 });
 
 test("who cannot write in a channel sees the reactions and has no button to add one", async ({ server }) => {
-  const mia = await server.setup(), ben = await server.join("ben", "Ben Okafor");
-  await mia.api("channel.create", { name: "plans" });
-  const { id } = await mia.api("message.send", { channel: "plans", text: "one" });
-  await mia.api("message.react", { message_id: id, emoji: "🎉" });
+  const sanne = await server.setup(), ben = await server.join("ben", "Ben Okafor");
+  await sanne.api("channel.create", { name: "plans" });
+  const { id } = await sanne.api("message.send", { channel: "plans", text: "one" });
+  await sanne.api("message.react", { message_id: id, emoji: "🎉" });
   const page = await ben.open("/c/plans"), add = page.getByRole("button", { name: /^(Add a reaction|React) to / });
   await expect(chips(page)).toHaveAccessibleName("🎉 1");
   await row(page, "one").hover();
@@ -240,21 +240,21 @@ test("who cannot write in a channel sees the reactions and has no button to add 
 });
 
 test("who only looks at a channel sees the reactions of others when they are back, and once they join", async ({ server }) => {
-  const mia = await server.setup(), ben = await server.join("ben", "Ben Okafor");
-  await mia.api("channel.create", { name: "plans" });
-  const { id } = await mia.api("message.send", { channel: "plans", text: "one" }), page = await ben.open("/c/plans");
-  await mia.api("message.react", { message_id: id, emoji: "🎉" });
+  const sanne = await server.setup(), ben = await server.join("ben", "Ben Okafor");
+  await sanne.api("channel.create", { name: "plans" });
+  const { id } = await sanne.api("message.send", { channel: "plans", text: "one" }), page = await ben.open("/c/plans");
+  await sanne.api("message.react", { message_id: id, emoji: "🎉" });
   await expect(row(page, "one")).toBeVisible();
   await page.evaluate(() => window.dispatchEvent(new Event("focus")));
   await expect(chips(page)).toHaveAccessibleName("🎉 1");
-  await mia.api("message.react", { message_id: id, emoji: "👀" });
+  await sanne.api("message.react", { message_id: id, emoji: "👀" });
   await page.getByRole("button", { name: "Join channel" }).click();
   await expect(chips(page)).toHaveCount(2);
   await expect(chip(page, "👀 1")).toBeVisible();
 });
 
 test("a reaction on the last message keeps the end in view", async ({ server }) => {
-  const mia = await server.setup(), ben = await server.join("ben", "Ben Okafor"), page = await mia.open("/c/1");
+  const sanne = await server.setup(), ben = await server.join("ben", "Ben Okafor"), page = await sanne.open("/c/1");
   await expect(box(page)).toBeVisible(); // or some would be unread when the page opens, and it opens at the first of them
   let last = 0;
   for (let i = 0; i < 40; i++) ({ id: last } = await ben.api("message.send", { channel: 1, text: `Message ${i}` }));
@@ -265,7 +265,7 @@ test("a reaction on the last message keeps the end in view", async ({ server }) 
 });
 
 test("the composer takes emoji by name and from the picker @webkit", async ({ server, browserName }) => {
-  const mia = await server.setup(), page = await mia.open("/c/1"), offers = page.getByRole("listbox", { name: "Emoji" }).getByRole("option");
+  const sanne = await server.setup(), page = await sanne.open("/c/1"), offers = page.getByRole("listbox", { name: "Emoji" }).getByRole("option");
   const field = box(page);
   await field.pressSequentially("nice :t");
   await expect(offers).toHaveCount(0);
@@ -301,7 +301,7 @@ test("the composer takes emoji by name and from the picker @webkit", async ({ se
 
 test("on a phone the sheet of a message starts with six emoji, and a chip that is held says who", async ({ server, browserName }) => {
   test.skip(browserName !== "chromium", "only Chromium has a finger that can stay");
-  const mia = await server.setup(), ben = await server.join("ben", "Ben Okafor"), page = await mia.open("/c/1", { size: "phone" }), sheet = page.getByRole("menu");
+  const sanne = await server.setup(), ben = await server.join("ben", "Ben Okafor"), page = await sanne.open("/c/1", { size: "phone" }), sheet = page.getByRole("menu");
   const id = await said(ben, page, "one");
   await page.clock.install();
   const face = (name: string) => sheet.getByRole("group", { name: "React" }).getByRole("menuitem", { name, exact: true });
@@ -330,7 +330,7 @@ test("on a phone the sheet of a message starts with six emoji, and a chip that i
   await expect(chips(page)).toHaveAccessibleName("👀 2, you reacted");
   await hold(page, chips(page));
   const who = page.getByRole("dialog", { name: "Reactions" });
-  await expect(who.getByRole("listitem")).toHaveText([/Mia Larsen/, /Ben Okafor/]);
+  await expect(who.getByRole("listitem")).toHaveText([/Sanne de Vries/, /Ben Okafor/]);
   await page.touchscreen.tap(195, 100);
   await expect(who).toHaveCount(0);
   await expect(chips(page)).toHaveAccessibleName("👀 2, you reacted"); // it was no press
@@ -361,7 +361,7 @@ test("on a phone the sheet of a message starts with six emoji, and a chip that i
 });
 
 test("the message box on a phone has the picker too", async ({ server }) => {
-  const mia = await server.setup(), page = await mia.open("/c/1", { size: "phone" });
+  const sanne = await server.setup(), page = await sanne.open("/c/1", { size: "phone" });
   await page.getByRole("button", { name: "Add an emoji" }).tap();
   await cells(page).nth(3).tap();
   await expect(box(page)).toHaveValue("🎉");
@@ -371,10 +371,10 @@ test("the message box on a phone has the picker too", async ({ server }) => {
 
 test("the list of who reacted makes way for the thread that a toast above it opens", async ({ server, browserName }) => {
   test.skip(browserName !== "chromium", "only Chromium has a finger that can stay");
-  const mia = await server.setup(), ben = await server.join("ben", "Ben Okafor"), { id } = await ben.api("message.send", { channel: 1, text: "one" });
+  const sanne = await server.setup(), ben = await server.join("ben", "Ben Okafor"), { id } = await ben.api("message.send", { channel: 1, text: "one" });
   await ben.api("message.react", { message_id: id, emoji: "👀" });
-  const page = await mia.open(`/c/1/t/${id}`, { size: "phone" }), thread = page.getByRole("complementary"), who = page.getByRole("dialog", { name: "Reactions" });
-  mia.expectErrors(/403/);
+  const page = await sanne.open(`/c/1/t/${id}`, { size: "phone" }), thread = page.getByRole("complementary"), who = page.getByRole("dialog", { name: "Reactions" });
+  sanne.expectErrors(/403/);
   const asked = Promise.withResolvers<void>(), refused = Promise.withResolvers<void>();
   await page.route("**/api/v1/message.send", async (route) => { asked.resolve(); await refused.promise; await route.fulfill({ status: 403 }); });
   await thread.getByRole("textbox", { name: "Reply in thread" }).fill("lost");

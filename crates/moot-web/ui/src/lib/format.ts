@@ -55,7 +55,7 @@ export function size(bytes: number) {
 }
 
 const all = new Intl.ListFormat("en-GB");
-/** "Tom", "Priya and Tom", "Tom, Priya and you" */
+/** "Daan", "Priya and Daan", "Daan, Priya and you" */
 export const names = (people: string[]) => all.format(people);
 
 const ahead = new Intl.RelativeTimeFormat("en-GB");

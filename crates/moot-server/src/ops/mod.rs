@@ -323,13 +323,13 @@ mod tests {
     #[tokio::test]
     async fn list_actions_checks_again_when_it_reads() {
         let server = crate::demo::server(crate::Settings::default()).await.unwrap();
-        let app = server.at("harbour-bikes");
+        let app = server.at("stroopwafel");
         let now = server.clock.now();
-        let mia = server.accounts.read(move |tx| store::session(tx, &[1; 32], now)).await.unwrap().unwrap();
-        let caller = crate::auth::caller(&app, &mia).await.unwrap().unwrap();
-        let (account, user) = (mia.id, caller.id);
+        let sanne = server.accounts.read(move |tx| store::session(tx, &[1; 32], now)).await.unwrap().unwrap();
+        let caller = crate::auth::caller(&app, &sanne).await.unwrap().unwrap();
+        let (account, user) = (sanne.id, caller.id);
         let cx = |caller| Cx {
-            asks: Asks { account: Some(mia.clone()), caller },
+            asks: Asks { account: Some(sanne.clone()), caller },
             address: Address::here(),
             browser: Browser::default(),
         };

@@ -1,0 +1,9 @@
+88d 20:00 aiko This channel is about how the app looks: pages, icons and colours. Questions are welcome too.
+88d 19:48 sam Can I also write here when customers find something hard to read?
+88d 19:47 aiko Yes, please. That helps me a lot.
+46d 21:35 aiko The grey text in the list of invoices was too light for some people. I’ve made it darker.
+46d 21:10 priya That’s much better. I can read it without my glasses now.
+14d 06:18 sam A customer printed an export in black and white. She can’t see which invoices are late, because the red is grey on paper.
+14d 06:10 aiko Good to know. I’ll put the word “Late” next to the colour, then it works on paper too.
+3d 00:28 aiko This is my guide about our colours and buttons: https://design.example.com/guide. Is anything missing?
+3d 00:00 priya Only an example of a page with an error. The rest is very clear.

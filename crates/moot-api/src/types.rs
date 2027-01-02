@@ -123,7 +123,7 @@ pub enum Presence {
 pub struct Workspace {
     /// On the server. What a browser keeps for this workspace is under it.
     pub id: i64,
-    /// What stands behind the server's address: `harbour-bikes`.
+    /// What stands behind the server's address: `stroopwafel`.
     pub address: String,
     /// What people see.
     pub name: String,
@@ -353,7 +353,7 @@ pub struct Account {
 pub struct MyWorkspace {
     /// On the server.
     pub id: i64,
-    /// What stands behind the server's address: `harbour-bikes`.
+    /// What stands behind the server's address: `stroopwafel`.
     pub address: String,
     /// What people see.
     pub name: String,
@@ -376,7 +376,7 @@ pub struct MyWorkspace {
 pub struct ServerWorkspace {
     /// On the server.
     pub id: i64,
-    /// What stands behind the server’s address: `harbour-bikes`.
+    /// What stands behind the server’s address: `stroopwafel`.
     pub address: String,
     /// What people see.
     pub name: String,
@@ -477,7 +477,7 @@ pub struct AllowShown {
     pub action: String,
     /// The name of the workspace. `null` when it is about the server.
     pub workspace_name: Option<String>,
-    /// What stands behind the server’s address: `harbour-bikes`. `null` when it is about the server.
+    /// What stands behind the server’s address: `stroopwafel`. `null` when it is about the server.
     pub workspace_address: Option<String>,
     /// To whom or to what, in names. What others wrote stands between quotes.
     pub lines: Vec<String>,
@@ -619,7 +619,7 @@ pub struct User {
     pub role: Role,
     /// Empty when it is not set.
     pub status: String,
-    /// A path from the root of the server: `/harbour-bikes/files/12/anna.png`.
+    /// A path from the root of the server: `/stroopwafel/files/12/anna.png`.
     pub avatar_url: Option<String>,
     pub created_at: Time,
     /// Set: they cannot sign in and are not offered for mentions. Their messages stay.
@@ -761,7 +761,7 @@ pub struct File {
     pub width: Option<u32>,
     /// Of a picture, in pixels, as it is shown. `null` when nobody said it.
     pub height: Option<u32>,
-    /// A path from the root of the server: `/harbour-bikes/files/12/plan.pdf`.
+    /// A path from the root of the server: `/stroopwafel/files/12/plan.pdf`.
     pub url: String,
     pub created_at: Time,
 }
@@ -949,11 +949,11 @@ pub struct Delivered {
 pub struct SentFrom {
     /// On the server.
     pub id: i64,
-    /// What stands behind the server's address: `harbour-bikes`.
+    /// What stands behind the server's address: `stroopwafel`.
     pub address: String,
     /// What people see.
     pub name: String,
-    /// The whole address: `https://chat.example.com/harbour-bikes`. That of a file in `data` joins to it.
+    /// The whole address: `https://chat.example.com/stroopwafel`. That of a file in `data` joins to it.
     pub url: String,
 }
 
@@ -1011,7 +1011,7 @@ pub enum ChannelRef {
 }
 
 impl ChannelRef {
-    /// Whom `@tom` names.
+    /// Whom `@daan` names.
     pub fn person(&self) -> Option<UserRef> {
         match self {
             Self::Name(text) if text.trim().starts_with('@') => Some(UserRef::Handle(text.trim().into())),
@@ -1348,7 +1348,7 @@ pub struct UpdateUser {
     pub name: Option<String>,
     /// The new handle of a bot. Yours is in your account
     pub handle: Option<String>,
-    /// The new status, such as At the workshop. "" takes it away
+    /// The new status, such as In the office. "" takes it away
     pub status: Option<String>,
     /// The new picture: the id of a PNG, JPEG, GIF or WebP that you uploaded, 2 MB at most
     #[schemars(extend("format" = "upload"))]
@@ -1451,7 +1451,7 @@ pub struct ArchiveChannel {
 #[derive(Debug, Clone, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct OneChat {
-    /// A channel: its name, or its id. Or a person: @tom
+    /// A channel: its name, or its id. Or a person: @daan
     pub channel: ChannelRef,
 }
 
@@ -1469,7 +1469,7 @@ pub struct UpdateChannel {
 #[derive(Debug, Clone, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ListMembers {
-    /// A channel: its name, or its id. Or a person: @tom
+    /// A channel: its name, or its id. Or a person: @daan
     pub channel: ChannelRef,
     /// How many at once
     #[serde(default = "page")]
@@ -1502,7 +1502,7 @@ pub struct OpenDm {
 #[derive(Debug, Clone, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct SendMessage {
-    /// A channel: its name, or its id. Or a person: @tom
+    /// A channel: its name, or its id. Or a person: @daan
     pub channel: ChannelRef,
     /// What it says, in Markdown. It may be left out when there are files
     #[serde(default)]
@@ -1599,7 +1599,7 @@ fn fifty() -> u32 {
 #[derive(Debug, Clone, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ListMessages {
-    /// A channel: its name, or its id. Or a person: @tom
+    /// A channel: its name, or its id. Or a person: @daan
     pub channel: ChannelRef,
     /// Only this message and the replies to it
     pub thread_id: Option<i64>,
@@ -1626,7 +1626,7 @@ fn twenty() -> u32 {
 pub struct SearchMessages {
     /// What to look for. Put words that stand together between double quotes
     pub query: String,
-    /// Only in this channel, or with this person: @tom
+    /// Only in this channel, or with this person: @daan
     pub channel: Option<ChannelRef>,
     /// Only from this person or bot
     pub author: Option<UserRef>,
@@ -1646,7 +1646,7 @@ pub struct SearchMessages {
 #[derive(Debug, Clone, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct MarkRead {
-    /// A channel: its name, or its id. Or a person: @tom
+    /// A channel: its name, or its id. Or a person: @daan
     pub channel: ChannelRef,
     /// The last message that you have read [default: the newest]
     pub message_id: Option<i64>,
@@ -1656,7 +1656,7 @@ pub struct MarkRead {
 #[derive(Debug, Clone, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct SetNotify {
-    /// A channel: its name, or its id. Or a person: @tom
+    /// A channel: its name, or its id. Or a person: @daan
     pub channel: ChannelRef,
     /// What to hear of
     pub notify: Level,

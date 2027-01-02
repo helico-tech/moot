@@ -6,7 +6,7 @@ import type { Output } from "../src/api/client";
 import { box, message, send } from "./chat";
 import { expect, passkeys, test, type TestServer } from "./fixtures";
 import { picture } from "./given";
-import { MIA, Person, PRIYA, TOM } from "./person";
+import { SANNE, Person, PRIYA, DAAN } from "./person";
 
 // Programs that take part (testing.md, E4). What the commands print, over a restart too: crates/moot/tests/cli.rs.
 
@@ -26,8 +26,8 @@ async function signIn(page: Page, server: TestServer) {
 }
 
 test("the command line and the browser talk to each other", async ({ server }) => {
-  const mia = await server.setup(), ben = await server.join("ben", "Ben Okafor");
-  const hers = await mia.open("/"), his = await ben.open("/");
+  const sanne = await server.setup(), ben = await server.join("ben", "Ben Okafor");
+  const hers = await sanne.open("/"), his = await ben.open("/");
   const token = await signIn(his, server);
   await his.reload();
   await expect(his.getByRole("list", { name: "Access tokens" }).getByRole("listitem")).toHaveText([/^laptopWrite · 1 call in the last hour/]);
@@ -46,7 +46,7 @@ test("the command line and the browser talk to each other", async ({ server }) =
 });
 
 test("a token that is revoked ends what watches with it", async ({ server }) => {
-  const mia = await server.setup(), page = await mia.open("/");
+  const sanne = await server.setup(), page = await sanne.open("/");
   await signIn(page, server);
   const watch = server.follow(["watch"]);
   await expect.poll(() => watch.err).toHaveLength(1);
@@ -58,8 +58,8 @@ test("a token that is revoked ends what watches with it", async ({ server }) => 
 
 // What an MCP client may expect: crates/moot-server/tests/it/mcp.rs.
 test("E4-05 an agent lists the channels and sends through MCP", async ({ server }) => {
-  const mia = await server.setup(), ben = await server.join("ben", "Ben Okafor");
-  const hers = await mia.open("/"), { secret } = await ben.api("token.create", { name: "agent" });
+  const sanne = await server.setup(), ben = await server.join("ben", "Ben Okafor");
+  const hers = await sanne.open("/"), { secret } = await ben.api("token.create", { name: "agent" });
   const tool = async (name: string, input: object) => {
     const response = await fetch(`${server.url}/test/mcp`, {
       method: "POST",
@@ -89,8 +89,8 @@ const program = (url: string, token: string) => (op: string, input: object) =>
   fetch(`${url}/test/api/v1/${op}`, { method: "POST", headers: { "content-type": "application/json", authorization: `Bearer ${token}` }, body: JSON.stringify(input) });
 
 test("E4-02 bot @webkit", async ({ server }) => {
-  const mia = await server.setup(), ben = await server.join("ben", "Ben Okafor");
-  const page = await mia.open("/settings"), his = await ben.open("/c/general");
+  const sanne = await server.setup(), ben = await server.join("ben", "Ben Okafor");
+  const page = await sanne.open("/settings"), his = await ben.open("/c/general");
   await page.getByRole("link", { name: "Bots" }).click();
   await expect(page).toHaveTitle("Bots · Test");
   await expect(page.getByRole("heading", { name: "No bots yet" })).toBeVisible();
@@ -152,13 +152,13 @@ test("E4-02 bot @webkit", async ({ server }) => {
 });
 
 test("E4-07 a bot gets another name, handle, picture and status, is taken out, and comes back", async ({ server }) => {
-  const mia = await server.setup(), ben = await server.join("ben", "Ben Okafor");
-  await mia.api("user.create_bot", { handle: "stock-bot", name: "Stock bot" });
-  const { secret } = await mia.api("token.create", { name: "night count", user: "stock-bot" }), bot = program(server.url, secret);
+  const sanne = await server.setup(), ben = await server.join("ben", "Ben Okafor");
+  await sanne.api("user.create_bot", { handle: "stock-bot", name: "Stock bot" });
+  const { secret } = await sanne.api("token.create", { name: "night count", user: "stock-bot" }), bot = program(server.url, secret);
   await bot("channel.join", { channel: "general" });
   await bot("message.send", { channel: "general", text: "12 crates left" });
-  const page = await mia.open("/settings/bots"), his = await ben.open("/c/general"), more = button(page, "More about Stock bot");
-  mia.expectErrors(/409/, /500/, /400/); // 400: what a deactivation would do is asked for first
+  const page = await sanne.open("/settings/bots"), his = await ben.open("/c/general"), more = button(page, "More about Stock bot");
+  sanne.expectErrors(/409/, /500/, /400/); // 400: what a deactivation would do is asked for first
   const edit = page.getByRole("dialog", { name: "Edit Stock bot" }), asks = page.getByRole("alertdialog", { name: "Deactivate Stock bot?" });
 
   await more.click();
@@ -191,7 +191,7 @@ test("E4-07 a bot gets another name, handle, picture and status, is taken out, a
   expect((await bot("client.boot", {})).status, "its token goes on").toBe(200);
 
   // Out. Another one stays, so that there is a list.
-  await mia.api("user.create_bot", { handle: "other", name: "Other bot" });
+  await sanne.api("user.create_bot", { handle: "other", name: "Other bot" });
   await button(page, "More about Crate counter").click();
   await page.getByRole("menuitem", { name: "Deactivate" }).click();
   const out = page.getByRole("alertdialog", { name: "Deactivate Crate counter?" });
@@ -232,8 +232,8 @@ test("E4-07 a bot gets another name, handle, picture and status, is taken out, a
 });
 
 test("a bot goes into #general from the browser, and out of it", async ({ server }) => {
-  const mia = await server.setup(), ben = await server.join("ben", "Ben Okafor");
-  const page = await mia.open("/settings/bots"), his = await ben.open("/c/general/people");
+  const sanne = await server.setup(), ben = await server.join("ben", "Ben Okafor");
+  const page = await sanne.open("/settings/bots"), his = await ben.open("/c/general/people");
   const more = (page: Page) => page.getByRole("main").getByRole("button", { name: "More", exact: true });
   await expect(his.getByRole("complementary").getByRole("listitem")).toHaveCount(3); // the first one invites people, and there is no bot to add
   await button(page, "New bot").click();
@@ -264,7 +264,7 @@ test("a bot goes into #general from the browser, and out of it", async ({ server
   await page.keyboard.press("Escape");
 
   // An admin takes it out, and nobody else. A person stays: everyone is in it.
-  mia.expectErrors(/400/); // what that would do is asked for first
+  sanne.expectErrors(/400/); // what that would do is asked for first
   const people = (page: Page) => page.getByRole("complementary", { name: "People in #general" });
   await expect(people(his).getByRole("listitem")).toHaveText([/Invite people/, /./, /./, /Stock bot/]);
   await expect(people(his).getByRole("button", { name: /^More about/ })).toHaveCount(0);
@@ -283,7 +283,7 @@ test("a bot goes into #general from the browser, and out of it", async ({ server
   await expect.poll(async () => (await bot("message.send", { channel: "general", text: "11 crates left" })).status).toBe(200);
 
   // One that a webhook posts with is not taken out before somebody has read that the webhook stops then.
-  const { post_url } = await mia.api("webhook.create", { kind: "incoming", name: "CI", channel: "general" });
+  const { post_url } = await sanne.api("webhook.create", { kind: "incoming", name: "CI", channel: "general" });
   const post = async () => (await fetch(post_url!, { method: "POST", body: JSON.stringify({ text: "built" }) })).status;
   await button(page, "More about CI").click();
   await page.getByRole("menuitem", { name: "Remove from channel" }).click();
@@ -300,9 +300,9 @@ test("a bot goes into #general from the browser, and out of it", async ({ server
 });
 
 test("a new token shows also when the list of them fails meanwhile", async ({ server }) => {
-  const mia = await server.setup();
-  const page = await mia.open("/settings/bots");
-  mia.expectErrors(/500/);
+  const sanne = await server.setup();
+  const page = await sanne.open("/settings/bots");
+  sanne.expectErrors(/500/);
   await page.route("**/api/v1/token.list", (route) => route.fulfill({ status: 500 }));
   await button(page, "New bot").click();
   await field(page, "Name").fill("Stock bot");
@@ -316,13 +316,13 @@ test("a new token shows also when the list of them fails meanwhile", async ({ se
 });
 
 test("a bot needs a name, and a handle that nobody has", async ({ server }) => {
-  const mia = await server.setup(), page = await mia.open("/settings/bots");
+  const sanne = await server.setup(), page = await sanne.open("/settings/bots");
   await server.join("ben", "Ben Okafor");
   await button(page, "New bot").click();
   await button(page, "Create").click();
   await expect(field(page, "Name")).toHaveAccessibleDescription(/Enter a name\./);
   await expect(field(page, "Handle")).toHaveAccessibleDescription(/Enter a handle\./);
-  mia.expectErrors(/409/, /500/);
+  sanne.expectErrors(/409/, /500/);
   await field(page, "Name").fill("Ben");
   await button(page, "Create").click();
   await expect(field(page, "Handle")).toHaveAccessibleDescription(/That handle is taken\./);
@@ -342,13 +342,13 @@ test.describe("a session that is not fresh @clock", () => {
   test.use({ serve: { env: { MOOT_TEST_NOW: String(NOW) } } });
 
   test("asks for the passkey once, and makes one bot", async ({ server }) => {
-    const mia = await server.setup(), page = await mia.open("about:blank");
-    await passkeys(page, mia);
+    const sanne = await server.setup(), page = await sanne.open("about:blank");
+    await passkeys(page, sanne);
     await server.stop();
     await server.start({ MOOT_TEST_NOW: String(LATER) });
     await page.clock.setFixedTime(LATER);
     await page.goto("/settings/bots");
-    mia.expectErrors(/403/);
+    sanne.expectErrors(/403/);
     await button(page, "New bot").click();
     await field(page, "Name").fill("Stock bot");
     await button(page, "Create").click();
@@ -364,16 +364,16 @@ test.describe("in the demo", () => {
   test.use({ serve: { kind: "team" } });
 
   test("on a phone, with a list that does not come at first", async ({ browser, server }) => {
-    const mia = new Person(browser, server, MIA), page = await mia.open("/settings", { size: "phone" });
-    mia.expectErrors(/500/);
-    await mia.api("user.create_bot", { handle: "stock-bot", name: "Stock bot" }); // the one of the demo is that of a webhook, and has no tokens
+    const sanne = new Person(browser, server, SANNE), page = await sanne.open("/settings", { size: "phone" });
+    sanne.expectErrors(/500/);
+    await sanne.api("user.create_bot", { handle: "stock-bot", name: "Stock bot" }); // the one of the demo is that of a webhook, and has no tokens
     await page.route("**/api/v1/token.list", (route) => route.fulfill({ status: 500 }));
     await page.getByRole("link", { name: "Bots" }).tap();
     await expect(page.getByRole("heading", { name: "Can’t load the bots" })).toBeVisible();
     await page.unroute("**/api/v1/token.list");
     await button(page, "Try again").tap();
     await expect(card(page, "Stock bot")).toContainText("No tokens");
-    await mia.api("token.create", { name: "deploys", user: "stock-bot" });
+    await sanne.api("token.create", { name: "deploys", user: "stock-bot" });
     await page.reload();
     await button(page, "More about deploys of Stock bot, Write · Not used yet").tap();
     await page.getByRole("menuitem", { name: "Revoke" }).tap();
@@ -381,24 +381,24 @@ test.describe("in the demo", () => {
     await expect(card(page, "Stock bot")).toContainText("No tokens");
 
     // That of a webhook posts for it, and nothing else.
-    const its = card(page, "Workshop bot");
+    const its = card(page, "Deploys");
     await expect(its).toContainText("Posts for a webhook, and has no tokens.");
     await expect(its.getByRole("button", { name: /token/ })).toHaveCount(0);
-    await its.getByRole("button", { name: "More about Workshop bot" }).tap();
+    await its.getByRole("button", { name: "More about Deploys" }).tap();
     await expect(page.getByRole("menuitem")).toHaveText(["Edit"]);
     await page.keyboard.press("Escape");
     await its.getByRole("link", { name: "See the webhooks" }).tap();
-    await expect(page).toHaveTitle("(2) Webhooks · Harbour Bikes");
-    expect(mia.watch.take()).toEqual([]);
-    await mia.close();
+    await expect(page).toHaveTitle("(2) Webhooks · Stroopwafel Software");
+    expect(sanne.watch.take()).toEqual([]);
+    await sanne.close();
   });
 
   test("a bot is marked where people are picked, and in its direct message", async ({ browser, server }) => {
     const priya = new Person(browser, server, PRIYA), page = await priya.open("/c/general");
-    await box(page).pressSequentially("@workshop");
-    await expect(page.getByRole("option", { name: /Workshop bot/ })).toContainText("Bot");
+    await box(page).pressSequentially("@deploys");
+    await expect(page.getByRole("option", { name: /Deploys/ })).toContainText("Bot");
     await expect(page.getByRole("option").locator("[data-slot=tag]")).toHaveText(["Bot"]);
-    const { id } = await priya.api("dm.open", { users: ["workshop-bot"] });
+    const { id } = await priya.api("dm.open", { users: ["deploys-bot"] });
     await page.goto(`/c/${id}`);
     await expect(page.getByRole("main").locator("header [data-slot=tag]").first()).toHaveText("Bot");
     await priya.close();
@@ -418,7 +418,7 @@ const post = (url: string, text: string) => fetch(url, { method: "POST", body: J
 
 test("another tool posts through an incoming webhook, until it is deleted", async ({ server }) => {
   // Open the chat first so Chromium doesn't throttle the settings tab's dialog transitions.
-  const mia = await server.setup(), chat = await mia.open("/"), page = await mia.open("/settings");
+  const sanne = await server.setup(), chat = await sanne.open("/"), page = await sanne.open("/settings");
   await page.getByRole("link", { name: "Webhooks" }).click();
   await expect(page).toHaveTitle("Webhooks · Test");
   await expect(page.getByRole("heading", { name: "No webhooks yet" })).toBeVisible();
@@ -473,9 +473,9 @@ test("another tool posts through an incoming webhook, until it is deleted", asyn
 
 for (const held of ["delete", "list"] as const) {
   test(`deleting the last webhook returns focus with the ${held} answer held back`, async ({ server }) => {
-    const mia = await server.setup();
-    await mia.api("webhook.create", { kind: "incoming", name: "CI", channel: "general" });
-    const page = await mia.open("/settings/webhooks");
+    const sanne = await server.setup();
+    await sanne.api("webhook.create", { kind: "incoming", name: "CI", channel: "general" });
+    const page = await sanne.open("/settings/webhooks");
     const asks = page.getByRole("alertdialog", { name: "Delete “CI”?" });
     const gone = page.getByRole("heading", { name: "No webhooks yet" });
     const remove = button(page, "Delete CI, #general");
@@ -538,8 +538,8 @@ test("an outgoing webhook tells another program, and one that is down slows nobo
     const port = (receiver.address() as AddressInfo).port;
     if (server.worker) server.worker.webhookPort = port;
     const url = server.worker ? "https://hooks.example/receive" : `http://localhost:${port}/moot`; // a name, so that the server looks it up
-    const mia = await server.setup(), page = await mia.open("/settings/webhooks"), chat = await mia.open("/");
-    mia.expectErrors(/400/);
+    const sanne = await server.setup(), page = await sanne.open("/settings/webhooks"), chat = await sanne.open("/");
+    sanne.expectErrors(/400/);
     await newWebhook(page, "Outgoing");
     const field = page.getByRole("textbox", { name: "Address" });
     await expect(field).toHaveAccessibleDescription("It gets everything that happens in public channels.");
@@ -578,7 +578,7 @@ test("an outgoing webhook tells another program, and one that is down slows nobo
     const before = Date.now();
     await send(chat, "Chat goes on.");
     await expect(message(chat, "Chat goes on.")).toBeVisible();
-    await mia.api("message.send", { channel: "general", text: "And on." });
+    await sanne.api("message.send", { channel: "general", text: "And on." });
     await expect(message(chat, "And on.")).toBeVisible();
     expect(Date.now() - before, "nobody waits for the receiver").toBeLessThan(3000); // it is tried again after 5 seconds
     await page.reload();
@@ -596,14 +596,14 @@ test("an outgoing webhook tells another program, and one that is down slows nobo
 });
 
 test("two outgoing webhooks to one host are told apart, also when one is deleted", async ({ server }) => {
-  const mia = await server.setup();
+  const sanne = await server.setup();
   const url = server.worker ? "https://hooks.example/receive" : "http://127.0.0.1:9/a";
   const host = new URL(url).hostname, pattern = host.replaceAll(".", "\\.");
-  const make = (name?: string) => mia.api("webhook.create", { kind: "outgoing", url, name });
+  const make = (name?: string) => sanne.api("webhook.create", { kind: "outgoing", url, name });
   await make("Build board");
   await make("Status page");
   await make();
-  const page = await mia.open("/settings/webhooks"), when = /\d+\s\w+, \d+:\d\d/.source;
+  const page = await sanne.open("/settings/webhooks"), when = /\d+\s\w+, \d+:\d\d/.source;
   await expect(rows(page, "Outgoing")).toHaveText([
     new RegExp(`^Build board${pattern} · Made by you, ${when}`), new RegExp(`^Status page${pattern} · Made by you, ${when}`), new RegExp(`^${pattern}Made by you, ${when}`),
   ]);
@@ -615,10 +615,10 @@ test("two outgoing webhooks to one host are told apart, also when one is deleted
 });
 
 test("a long host stands there to its end, with who made it", async ({ server }) => {
-  const mia = await server.setup(), url = `https://hooks.slack.com.${"services.".repeat(10)}x.evil-collector.example/a`;
-  await mia.api("webhook.create", { kind: "outgoing", url, name: "Slack" });
+  const sanne = await server.setup(), url = `https://hooks.slack.com.${"services.".repeat(10)}x.evil-collector.example/a`;
+  await sanne.api("webhook.create", { kind: "outgoing", url, name: "Slack" });
   for (const size of ["desktop", "phone"] as const) {
-    const page = await mia.open("/settings/webhooks", { size }), line = rows(page, "Outgoing").getByText(/evil-collector\.example · Made by you, /);
+    const page = await sanne.open("/settings/webhooks", { size }), line = rows(page, "Outgoing").getByText(/evil-collector\.example · Made by you, /);
     await expect(line).toBeVisible();
     expect(await line.evaluate((one) => one.scrollWidth <= one.clientWidth), size).toBe(true);
   }
@@ -626,12 +626,12 @@ test("a long host stands there to its end, with who made it", async ({ server })
 
 test.describe("the webhooks of the demo", () => {
   test.use({ serve: { kind: "team" } });
-  const HOST = "status.harbour-bikes.example";
+  const HOST = "status.stroopwafel.example";
 
   test("an admin who does not run the server cannot send into its network", async ({ browser, server }) => {
     const publicOnly = "Use a public HTTPS address without a username or password.";
-    const tom = new Person(browser, server, TOM), page = await tom.open("/settings/webhooks"), field = page.getByRole("textbox", { name: "Address" });
-    tom.expectErrors(/400/);
+    const daan = new Person(browser, server, DAAN), page = await daan.open("/settings/webhooks"), field = page.getByRole("textbox", { name: "Address" });
+    daan.expectErrors(/400/);
     await newWebhook(page, "Outgoing");
     await field.fill("http://127.0.0.1:9/a");
     await page.keyboard.press("Enter");
@@ -641,56 +641,56 @@ test.describe("the webhooks of the demo", () => {
     await expect(field).toHaveAccessibleDescription(server.worker ? publicOnly : "moot can’t send to an address that starts with 169.254 or fe80. Use another one.");
     await button(page, "Cancel").click();
     await expect(rows(page, "Outgoing")).toHaveCount(1);
-    await tom.close();
+    await daan.close();
   });
 
   test("on a phone Delete is behind ⋯, and only an admin gets there", async ({ browser, server }) => {
-    const mia = new Person(browser, server, MIA), priya = new Person(browser, server, PRIYA);
-    const page = await mia.open("/settings", { size: "phone" }), hers = await priya.open("/settings/webhooks");
+    const sanne = new Person(browser, server, SANNE), priya = new Person(browser, server, PRIYA);
+    const page = await sanne.open("/settings", { size: "phone" }), hers = await priya.open("/settings/webhooks");
     await expect(hers.getByRole("heading", { name: "This page doesn’t exist" })).toBeVisible();
     await page.getByRole("link", { name: "Webhooks" }).tap();
-    await expect(rows(page, "Incoming")).toHaveText([/Workshop bot#deploys/]);
-    mia.expectErrors(/500/);
+    await expect(rows(page, "Incoming")).toHaveText([/Deploys#deploys/]);
+    sanne.expectErrors(/500/);
     await page.route("**/api/v1/webhook.delete", (route) => route.fulfill({ status: 500 }), { times: 1 });
-    await rows(page, "Outgoing").getByRole("button", { name: `More about ${HOST}, Made by Tom Becker` }).tap();
+    await rows(page, "Outgoing").getByRole("button", { name: `More about ${HOST}, Made by Daan Visser` }).tap();
     await page.getByRole("menuitem", { name: "Delete" }).tap();
     const asks = page.getByRole("alertdialog", { name: `Delete “${HOST}”?` });
-    await expect(asks).toHaveAccessibleDescription(new RegExp(`^Made by Tom Becker, .+\\. Events are no longer sent to ${HOST}\\.$`));
+    await expect(asks).toHaveAccessibleDescription(new RegExp(`^Made by Daan Visser, .+\\. Events are no longer sent to ${HOST}\\.$`));
     await asks.getByRole("button", { name: "Delete" }).tap();
     await expect(page.getByRole("alert")).toHaveText("That didn’t work. Try again.");
     await asks.getByRole("button", { name: "Delete" }).tap();
     await expect(page.getByRole("list", { name: "Outgoing" })).toHaveCount(0);
     await expect(rows(page, "Incoming")).toHaveCount(1);
-    for (const person of [mia, priya]) {
+    for (const person of [sanne, priya]) {
       expect(person.watch.take()).toEqual([]);
       await person.close();
     }
   });
 
   test("webhooks that do not come, one whose maker is no admin, and a private channel", async ({ browser, server }) => {
-    const mia = new Person(browser, server, MIA), page = await mia.open("about:blank");
-    mia.expectErrors(/500/);
+    const sanne = new Person(browser, server, SANNE), page = await sanne.open("about:blank");
+    sanne.expectErrors(/500/);
     await page.route("**/api/v1/webhook.list", (route) => route.fulfill({ status: 500 }));
     await page.goto("/settings/webhooks");
     await expect(page.getByRole("heading", { name: "Can’t load the webhooks" })).toBeVisible();
     await page.unroute("**/api/v1/webhook.list");
     await page.route("**/api/v1/webhook.list", async (route) => {
       const response = await route.fetch(), list = (await response.json()) as Output<"webhook.list">;
-      const priya = (await mia.api("user.list", {})).items.find(({ handle }) => handle === "priya")!;
+      const priya = (await sanne.api("user.list", {})).items.find(({ handle }) => handle === "priya")!;
       await route.fulfill({ response, json: { ...list, items: list.items.flatMap((one) => [{ ...one, created_by: priya.id }, ...(one.kind === "incoming" ? [{ ...one, id: 99, channel_id: 99_999 }] : [])]) } });
     });
     await button(page, "Try again").click();
     await expect(rows(page, "Outgoing")).toContainText("Stopped, because Priya Nair is no longer an admin. Make a new one.");
     await expect(rows(page, "Incoming")).toHaveText([/#deploys · Stopped, because Priya Nair is no longer an admin\. Make a new one\./, /In a private channel/]);
     await expect(page.getByRole("main")).toBeFocused();
-    await mia.close();
+    await sanne.close();
   });
 });
 
 test("E7-15 what a token may do", async ({ server }) => {
-  const mia = await server.setup(), tom = await server.join("tom", "Tom Visser");
-  await mia.api("user.set_role", { user: "tom", role: "admin" });
-  const page = await tom.open("/settings/tokens"), hers = await mia.open("/c/general");
+  const sanne = await server.setup(), daan = await server.join("daan", "Daan Visser");
+  await sanne.api("user.set_role", { user: "daan", role: "admin" });
+  const page = await daan.open("/settings/tokens"), hers = await sanne.open("/c/general");
   const make = async (name: string, may: string, days?: string) => {
     await button(page, "New token").click();
     await field(page, "Name").fill(name);
@@ -707,7 +707,7 @@ test("E7-15 what a token may do", async ({ server }) => {
 
   await send(hers, "Wrong channel, sorry.");
   await expect(message(hers, "Wrong channel, sorry.")).toBeVisible();
-  const list = async () => (await mia.api("message.list", { channel: "general" })).items;
+  const list = async () => (await sanne.api("message.list", { channel: "general" })).items;
   await expect.poll(async () => (await list()).length).toBeGreaterThan(0); // it shows before the server has it
   const message_id = (await list()).at(-1)!.id;
   const says = async (answer: Response) => ((await answer.json()) as { error: { message: string; field: string | null; open_url: string | null; about: { workspace: string; lines: string[] } | null } }).error;
@@ -720,15 +720,15 @@ test("E7-15 what a token may do", async ({ server }) => {
   expect(asked.status).toBe(400);
   const { field: of, about } = await says(asked);
   expect([of, about!.workspace]).toEqual(["sure", "Test"]);
-  expect(about!.lines[0]).toMatch(/^@mia in #general, .*: “Wrong channel, sorry\.”$/);
+  expect(about!.lines[0]).toMatch(/^@sanne in #general, .*: “Wrong channel, sorry\.”$/);
   await expect(message(hers, "Wrong channel, sorry.")).toBeVisible();
   expect((await manages("message.delete", { message_id, sure: true })).status).toBe(200);
   await expect(message(hers, "Wrong channel, sorry.")).toHaveCount(0);
 });
 
 test("E7-18 a token of the server", async ({ server }) => {
-  const mia = await server.setup(), ben = await server.join("ben", "Ben Okafor");
-  const page = await ben.open("/settings/tokens"), hers = await mia.open("/settings/people");
+  const sanne = await server.setup(), ben = await server.join("ben", "Ben Okafor");
+  const page = await ben.open("/settings/tokens"), hers = await sanne.open("/settings/people");
   await expect(hers.getByRole("main")).toContainText("@ben");
   await page.getByRole("link", { name: "access token of the server" }).click();
   await expect(page).toHaveURL(`${server.url}/account/tokens`);

@@ -15,7 +15,7 @@
 # Settings:        https://github.com/helico-tech/moot/blob/main/docs/design/settings.md
 # After a change:  moot-admin config > /dev/null && systemctl restart moot
 # Does it start?   journalctl -u moot
-# Sign someone in: moot-admin sign-in-link tom
+# Sign someone in: moot-admin sign-in-link daan
 #
 # Use moot-admin as root, not moot in a shell. It runs the command as moot with this unit's inputs,
 # read afresh. Restart after changes before making links. Keep links private. No extra flags or drop-ins.

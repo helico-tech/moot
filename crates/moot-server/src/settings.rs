@@ -1124,7 +1124,7 @@ mod tests {
         let (file, name) = (setting("oidc_client_secret_file"), "MOOT_OIDC_CLIENT_SECRET");
         let provider = |says: &Says| says.choose().ok().unwrap().0.provider().unwrap().unwrap();
         let direct = Says::default().env(name, "another").with_the_rest(file);
-        assert_eq!(provider(&direct).name(), "Harbour ID");
+        assert_eq!(provider(&direct).name(), "Stroopwafel ID");
         let shown = direct.shown();
         assert_eq!(shown[file.name], (String::new(), Source::Variable(name.into())));
         let printed = print(&shown, Path::new("/d"));
@@ -1166,7 +1166,7 @@ mod tests {
         for one in of_the_provider() {
             assert_eq!(Says::default().with_the_rest(one).wrong(), [format!("{needs} {}.", one.key())]);
         }
-        let only = Says::default().line(setting("oidc_name"), "Harbour ID").wrong();
+        let only = Says::default().line(setting("oidc_name"), "Stroopwafel ID").wrong();
         assert_eq!(only, [format!("{needs} oidc_issuer, oidc_client_id and oidc_client_secret_file.")]);
     }
 

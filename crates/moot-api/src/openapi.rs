@@ -199,7 +199,7 @@ fn start() -> String {
 fn at_a_workspace() -> Value {
     json!({
         "name": "workspace", "in": "path", "required": true, "schema": {"type": "string"},
-        "description": "The address of the workspace: `harbour-bikes`.",
+        "description": "The address of the workspace: `stroopwafel`.",
     })
 }
 

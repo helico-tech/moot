@@ -228,7 +228,7 @@ mod tests {
     #[test]
     fn a_message_is_one_line_of_plain_text() {
         for (text, line) in [
-            ("The new rack is in.", "The new rack is in."),
+            ("Version 2.4 is live.", "Version 2.4 is live."),
             ("**Rack** is ~~out~~ *in*\n\n`cargo run`", "Rack is out in cargo run"),
             ("# News\n> > said @anna\n  ## more\nnumber #1", "News said @anna more number #1"),
             ("see [the *plan*](https://x.nl/a?b=1) and [this](https://y.nl)", "see the plan and this"),

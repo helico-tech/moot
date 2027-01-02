@@ -42,7 +42,7 @@ test("a setup key opens the usual form; a retry keeps the account fields but nev
   await pasteKey(key, WRONG);
   await next.click();
   await workspace.fill("Test");
-  await page.getByLabel("Your name").fill("Mia");
+  await page.getByLabel("Your name").fill("Sanne");
   expectErrors(/404/);
   await make.click();
   await expect(page.getByText(/That setup key didn’t work/)).toBeVisible();
@@ -74,7 +74,7 @@ test("a refused setup link does not hide key entry on the next visit", async ({ 
   if (!server.worker) await server.setupLink;
   await page.goto("/setup#wrong");
   await page.getByLabel("Workspace name").fill("Test");
-  await page.getByLabel("Your name").fill("Mia");
+  await page.getByLabel("Your name").fill("Sanne");
   expectErrors(/404/);
   await button(page, "Make a passkey").click();
   await expect(page.getByRole("heading", { name: "This setup link doesn’t work" })).toBeVisible();
@@ -117,7 +117,7 @@ test("a rescue key needs a press, can be corrected and leads to a new passkey", 
   const receipt = page.locator("code").getByText("version-two", { exact: true });
   await expect(receipt).toBeVisible();
   await expect(key).toHaveValue("");
-  await pasteKey(key, `mia:123:${WRONG}`);
+  await pasteKey(key, `sanne:123:${WRONG}`);
   await use.click();
   await expect(key).toHaveValue("");
   await expect(key).toHaveAttribute("aria-invalid", "true");
@@ -132,10 +132,10 @@ test("a rescue key needs a press, can be corrected and leads to a new passkey", 
   await expect(key).toBeFocused();
   await expect(key).toHaveValue("");
   await privateAt(page, "/link", WRONG);
-  const valid = new URL(await server.link("mia")).hash.slice(1);
+  const valid = new URL(await server.link("sanne")).hash.slice(1);
   await pasteKey(key, valid);
   await use.click();
-  await expect(page.getByRole("heading", { name: "You’re signed in, Mia" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "You’re signed in, Sanne" })).toBeVisible();
   await privateAt(page, "/link", valid);
   expect(calls).toBe(2);
   await button(page, "Make a passkey").click();

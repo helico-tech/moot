@@ -86,7 +86,7 @@ impl FromRequestParts<Server> for At {
     }
 }
 
-/// `harbour-bikes` of `/harbour-bikes/mcp`.
+/// `stroopwafel` of `/stroopwafel/mcp`.
 pub fn first_part(path: &str) -> &str {
     path.split('/').nth(1).unwrap_or_default()
 }

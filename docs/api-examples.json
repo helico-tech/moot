@@ -22,8 +22,8 @@
               },
               {
                 "id": 1,
-                "address": "harbour-bikes",
-                "name": "Harbour Bikes",
+                "address": "stroopwafel",
+                "name": "Stroopwafel Software",
                 "people_count": 10,
                 "created_at": 1747405800000,
                 "deleted_at": null,
@@ -43,16 +43,16 @@
     "workspace.create": {
       "examples": [
         {
-          "command": "moot workspace create \"Paint Shop\" paint-shop",
+          "command": "moot workspace create \"Beta Testers\" beta-testers",
           "operation": "workspace.create",
           "input": {
-            "name": "Paint Shop",
-            "address": "paint-shop"
+            "name": "Beta Testers",
+            "address": "beta-testers"
           },
           "output": {
             "id": 3,
-            "address": "paint-shop",
-            "name": "Paint Shop",
+            "address": "beta-testers",
+            "name": "Beta Testers",
             "people_count": 1,
             "created_at": 1773325800000,
             "deleted_at": null,
@@ -60,7 +60,7 @@
             "deleted_by_handle": null
           },
           "events": {
-            "paint-shop": [
+            "beta-testers": [
               {
                 "seq": 1,
                 "type": "workspace.updated",
@@ -68,8 +68,8 @@
                 "data": {
                   "workspace": {
                     "id": 3,
-                    "address": "paint-shop",
-                    "name": "Paint Shop",
+                    "address": "beta-testers",
+                    "name": "Beta Testers",
                     "general_channel_id": 1,
                     "created_at": 1773325800000
                   }
@@ -83,8 +83,8 @@
                   "user": {
                     "id": 1,
                     "kind": "human",
-                    "handle": "mia",
-                    "name": "Mia Larsen",
+                    "handle": "sanne",
+                    "name": "Sanne de Vries",
                     "role": "owner",
                     "status": "",
                     "avatar_url": null,
@@ -157,11 +157,11 @@
       ],
       "errors": [
         {
-          "command": "moot workspace create \"Harbour Bikes\" harbour-bikes",
+          "command": "moot workspace create \"Stroopwafel Software\" stroopwafel",
           "operation": "workspace.create",
           "input": {
-            "name": "Harbour Bikes",
-            "address": "harbour-bikes"
+            "name": "Stroopwafel Software",
+            "address": "stroopwafel"
           },
           "error": {
             "code": "conflict",
@@ -216,7 +216,7 @@
             "created_at": 1747405800000,
             "deleted_at": 1773325800000,
             "gone_at": 1774535400000,
-            "deleted_by_handle": "mia"
+            "deleted_by_handle": "sanne"
           }
         }
       ],
@@ -277,14 +277,14 @@
     "invite.show": {
       "examples": [
         {
-          "command": "moot invite show \"https://chat.example.com/harbour-bikes/invite#not-a-real-invite\"",
+          "command": "moot invite show \"https://chat.example.com/stroopwafel/invite#not-a-real-invite\"",
           "operation": "invite.show",
           "input": {
-            "url": "https://chat.example.com/harbour-bikes/invite#not-a-real-invite"
+            "url": "https://chat.example.com/stroopwafel/invite#not-a-real-invite"
           },
           "output": {
-            "workspace_name": "Harbour Bikes",
-            "invited_by_name": "Mia Larsen",
+            "workspace_name": "Stroopwafel Software",
+            "invited_by_name": "Sanne de Vries",
             "expires_at": 1773930600000,
             "me": "in"
           }
@@ -292,10 +292,10 @@
       ],
       "errors": [
         {
-          "command": "moot invite show https://chat.example.com/harbour-bikes/invite#nobody-made-this",
+          "command": "moot invite show https://chat.example.com/stroopwafel/invite#nobody-made-this",
           "operation": "invite.show",
           "input": {
-            "url": "https://chat.example.com/harbour-bikes/invite#nobody-made-this"
+            "url": "https://chat.example.com/stroopwafel/invite#nobody-made-this"
           },
           "error": {
             "code": "not_found",
@@ -315,15 +315,15 @@
     "invite.join": {
       "examples": [
         {
-          "command": "moot invite join \"https://chat.example.com/harbour-bikes/invite#not-a-real-invite\"",
+          "command": "moot invite join \"https://chat.example.com/stroopwafel/invite#not-a-real-invite\"",
           "operation": "invite.join",
           "input": {
-            "url": "https://chat.example.com/harbour-bikes/invite#not-a-real-invite"
+            "url": "https://chat.example.com/stroopwafel/invite#not-a-real-invite"
           },
           "output": {
             "id": 1,
-            "address": "harbour-bikes",
-            "name": "Harbour Bikes",
+            "address": "stroopwafel",
+            "name": "Stroopwafel Software",
             "role": "owner",
             "unread": true,
             "mention_count": 2,
@@ -335,10 +335,10 @@
       ],
       "errors": [
         {
-          "command": "moot invite join https://chat.example.com/harbour-bikes/invite#nobody-made-this",
+          "command": "moot invite join https://chat.example.com/stroopwafel/invite#nobody-made-this",
           "operation": "invite.join",
           "input": {
-            "url": "https://chat.example.com/harbour-bikes/invite#nobody-made-this"
+            "url": "https://chat.example.com/stroopwafel/invite#nobody-made-this"
           },
           "error": {
             "code": "not_found",
@@ -365,25 +365,25 @@
             "items": [
               {
                 "id": 1,
-                "handle": "mia",
-                "name": "Mia Larsen",
+                "handle": "sanne",
+                "name": "Sanne de Vries",
                 "server_admin": true,
                 "created_at": 1747405800000,
                 "workspace_addresses": [
                   "canal-rowing",
-                  "harbour-bikes"
+                  "stroopwafel"
                 ],
                 "last_used_at": 1773325800000
               },
               {
                 "id": 2,
-                "handle": "tom",
-                "name": "Tom Becker",
+                "handle": "daan",
+                "name": "Daan Visser",
                 "server_admin": false,
                 "created_at": 1747405800000,
                 "workspace_addresses": [
                   "canal-rowing",
-                  "harbour-bikes"
+                  "stroopwafel"
                 ],
                 "last_used_at": null
               },
@@ -394,18 +394,18 @@
                 "server_admin": false,
                 "created_at": 1747405800000,
                 "workspace_addresses": [
-                  "harbour-bikes"
+                  "stroopwafel"
                 ],
                 "last_used_at": null
               },
               {
                 "id": 4,
-                "handle": "jonas",
-                "name": "Jonas Weber",
+                "handle": "bram",
+                "name": "Bram Jansen",
                 "server_admin": false,
                 "created_at": 1747405800000,
                 "workspace_addresses": [
-                  "harbour-bikes"
+                  "stroopwafel"
                 ],
                 "last_used_at": null
               },
@@ -416,7 +416,7 @@
                 "server_admin": false,
                 "created_at": 1747405800000,
                 "workspace_addresses": [
-                  "harbour-bikes"
+                  "stroopwafel"
                 ],
                 "last_used_at": null
               },
@@ -427,18 +427,18 @@
                 "server_admin": false,
                 "created_at": 1747405800000,
                 "workspace_addresses": [
-                  "harbour-bikes"
+                  "stroopwafel"
                 ],
                 "last_used_at": null
               },
               {
                 "id": 7,
-                "handle": "lucia",
-                "name": "Lucía Fernández",
+                "handle": "fleur",
+                "name": "Fleur Daniëls",
                 "server_admin": false,
                 "created_at": 1747405800000,
                 "workspace_addresses": [
-                  "harbour-bikes"
+                  "stroopwafel"
                 ],
                 "last_used_at": null
               },
@@ -449,7 +449,7 @@
                 "server_admin": false,
                 "created_at": 1747405800000,
                 "workspace_addresses": [
-                  "harbour-bikes"
+                  "stroopwafel"
                 ],
                 "last_used_at": null
               },
@@ -460,25 +460,25 @@
                 "server_admin": false,
                 "created_at": 1747405800000,
                 "workspace_addresses": [
-                  "harbour-bikes"
+                  "stroopwafel"
                 ],
                 "last_used_at": null
               },
               {
                 "id": 10,
-                "handle": "maximiliane-hohenberg",
-                "name": "Maximiliane von Hohenberg-Lichtenstein",
+                "handle": "jeroen-van-oldenbarnevelt",
+                "name": "Jeroen van Oldenbarnevelt-Hoogendoorn",
                 "server_admin": false,
                 "created_at": 1747405800000,
                 "workspace_addresses": [
-                  "harbour-bikes"
+                  "stroopwafel"
                 ],
                 "last_used_at": null
               },
               {
                 "id": 11,
                 "handle": "noor",
-                "name": "Noor de Vries",
+                "name": "Noor el Amrani",
                 "server_admin": false,
                 "created_at": 1747405800000,
                 "workspace_addresses": [],
@@ -514,8 +514,8 @@
           "output": {
             "account": {
               "id": 1,
-              "handle": "mia",
-              "name": "Mia Larsen",
+              "handle": "sanne",
+              "name": "Sanne de Vries",
               "server_admin": true,
               "created_at": 1747405800000
             },
@@ -534,8 +534,8 @@
               },
               {
                 "id": 1,
-                "address": "harbour-bikes",
-                "name": "Harbour Bikes",
+                "address": "stroopwafel",
+                "name": "Stroopwafel Software",
                 "role": "owner",
                 "unread": true,
                 "mention_count": 2,
@@ -554,15 +554,15 @@
     "account.update": {
       "examples": [
         {
-          "command": "moot account update --handle mia-larsen",
+          "command": "moot account update --handle sanne-de-vries",
           "operation": "account.update",
           "input": {
-            "handle": "mia-larsen"
+            "handle": "sanne-de-vries"
           },
           "output": {
             "id": 1,
-            "handle": "mia-larsen",
-            "name": "Mia Larsen",
+            "handle": "sanne-de-vries",
+            "name": "Sanne de Vries",
             "server_admin": true,
             "created_at": 1747405800000
           },
@@ -576,8 +576,8 @@
                   "user": {
                     "id": 3,
                     "kind": "human",
-                    "handle": "mia-larsen",
-                    "name": "Mia (cox)",
+                    "handle": "sanne-de-vries",
+                    "name": "Sanne (cox)",
                     "role": "member",
                     "status": "",
                     "avatar_url": null,
@@ -587,7 +587,7 @@
                 }
               }
             ],
-            "harbour-bikes": [
+            "stroopwafel": [
               {
                 "seq": 777,
                 "type": "user.updated",
@@ -596,11 +596,11 @@
                   "user": {
                     "id": 1,
                     "kind": "human",
-                    "handle": "mia-larsen",
-                    "name": "Mia Larsen",
+                    "handle": "sanne-de-vries",
+                    "name": "Sanne de Vries",
                     "role": "owner",
                     "status": "",
-                    "avatar_url": "/harbour-bikes/files/1/me.png",
+                    "avatar_url": "/stroopwafel/files/1/me.png",
                     "created_at": 1747405800000,
                     "deactivated_at": null
                   }
@@ -612,10 +612,10 @@
       ],
       "errors": [
         {
-          "command": "moot account update --handle tom",
+          "command": "moot account update --handle daan",
           "operation": "account.update",
           "input": {
-            "handle": "tom"
+            "handle": "daan"
           },
           "error": {
             "code": "conflict",
@@ -635,10 +635,10 @@
     "account.sign_in_link": {
       "examples": [
         {
-          "command": "moot account sign-in-link tom",
+          "command": "moot account sign-in-link daan",
           "operation": "account.sign_in_link",
           "input": {
-            "account": "tom"
+            "account": "daan"
           },
           "asks": {
             "code": "needs_person",
@@ -653,10 +653,10 @@
               "action": "Create a link that signs one browser in, once",
               "workspace": null,
               "lines": [
-                "@tom. Whoever opens the link is @tom."
+                "@daan. Whoever opens the link is @daan."
               ],
               "input": {
-                "account": "tom"
+                "account": "daan"
               }
             },
             "request": "7k2m9xqd"
@@ -664,7 +664,7 @@
           "output": {
             "url": "https://chat.example.com/link#not-a-real-token",
             "expires_at": 1773326400000,
-            "handle": "tom"
+            "handle": "daan"
           }
         }
       ],
@@ -693,10 +693,10 @@
     "account.set_admin": {
       "examples": [
         {
-          "command": "moot account set-admin tom yes",
+          "command": "moot account set-admin daan yes",
           "operation": "account.set_admin",
           "input": {
-            "account": "tom",
+            "account": "daan",
             "server_admin": true
           },
           "asks": {
@@ -712,11 +712,11 @@
               "action": "Make somebody a server admin, or take that away",
               "workspace": null,
               "lines": [
-                "@tom, “Tom Becker”: a server admin from now on",
+                "@daan, “Daan Visser”: a server admin from now on",
                 "Server admins make and delete workspaces, and make sign-in links. With such a link one can sign in as anybody here."
               ],
               "input": {
-                "account": "tom",
+                "account": "daan",
                 "server_admin": true
               }
             },
@@ -724,8 +724,8 @@
           },
           "output": {
             "id": 2,
-            "handle": "tom",
-            "name": "Tom Becker",
+            "handle": "daan",
+            "name": "Daan Visser",
             "server_admin": true,
             "created_at": 1747405800000
           }
@@ -753,10 +753,10 @@
           }
         },
         {
-          "command": "moot account set-admin mia no",
+          "command": "moot account set-admin sanne no",
           "operation": "account.set_admin",
           "input": {
-            "account": "mia",
+            "account": "sanne",
             "server_admin": false
           },
           "error": {
@@ -823,7 +823,7 @@
               "action": "Create an access token of the server",
               "workspace": null,
               "lines": [
-                "“laptop”, for @mia-larsen, may manage until 19 March"
+                "“laptop”, for @sanne-de-vries, may manage until 19 March"
               ],
               "input": {
                 "name": "laptop",
@@ -870,7 +870,7 @@
               "action": "Revoke an access token of the server",
               "workspace": null,
               "lines": [
-                "“laptop”, of @mia-larsen, never used"
+                "“laptop”, of @sanne-de-vries, never used"
               ],
               "input": {
                 "token_id": 2
@@ -1216,7 +1216,7 @@
               "action": "Connect your account with the login provider",
               "workspace": null,
               "lines": [
-                "Harbour ID"
+                "Stroopwafel ID"
               ],
               "input": {}
             },
@@ -1245,7 +1245,7 @@
               "action": "Forget your account at the login provider",
               "workspace": null,
               "lines": [
-                "Harbour ID. It signs you out everywhere but here, and your access tokens of the server end."
+                "Stroopwafel ID. It signs you out everywhere but here, and your access tokens of the server end."
               ],
               "input": {}
             },
@@ -1394,7 +1394,7 @@
                 "target_id": null,
                 "channel_id": null,
                 "role": null,
-                "sentence": "“Mia Larsen” server.set_log, with the token “examples”."
+                "sentence": "“Sanne de Vries” server.set_log, with the token “examples”."
               }
             ],
             "count": 1,
@@ -1436,18 +1436,18 @@
             "version": "0.11.0",
             "needs_setup": false,
             "open_url": "https://chat.example.com",
-            "provider": "Harbour ID",
+            "provider": "Stroopwafel ID",
             "demo": [
               {
                 "id": 1,
-                "handle": "mia",
-                "name": "Mia Larsen",
+                "handle": "sanne",
+                "name": "Sanne de Vries",
                 "role": "owner"
               },
               {
                 "id": 2,
-                "handle": "tom",
-                "name": "Tom Becker",
+                "handle": "daan",
+                "name": "Daan Visser",
                 "role": "admin"
               },
               {
@@ -1458,8 +1458,8 @@
               },
               {
                 "id": 4,
-                "handle": "jonas",
-                "name": "Jonas Weber",
+                "handle": "bram",
+                "name": "Bram Jansen",
                 "role": "member"
               },
               {
@@ -1476,8 +1476,8 @@
               },
               {
                 "id": 7,
-                "handle": "lucia",
-                "name": "Lucía Fernández",
+                "handle": "fleur",
+                "name": "Fleur Daniëls",
                 "role": "member"
               },
               {
@@ -1494,8 +1494,8 @@
               },
               {
                 "id": 10,
-                "handle": "maximiliane-hohenberg",
-                "name": "Maximiliane von Hohenberg-Lichtenstein",
+                "handle": "jeroen-van-oldenbarnevelt",
+                "name": "Jeroen van Oldenbarnevelt-Hoogendoorn",
                 "role": "member"
               },
               {
@@ -1513,10 +1513,10 @@
     "workspace.list_actions": {
       "examples": [
         {
-          "command": "moot workspace list-actions --user tom",
+          "command": "moot workspace list-actions --user daan",
           "operation": "workspace.list_actions",
           "input": {
-            "user": "tom"
+            "user": "daan"
           },
           "output": {
             "items": [
@@ -1532,7 +1532,7 @@
                 "target_id": 1,
                 "channel_id": null,
                 "role": null,
-                "sentence": "“Tom Becker” created invite 1."
+                "sentence": "“Daan Visser” created invite 1."
               },
               {
                 "id": 1,
@@ -1546,7 +1546,7 @@
                 "target_id": 4,
                 "channel_id": 4,
                 "role": null,
-                "sentence": "“Tom Becker” archived #summer-fair-2025."
+                "sentence": "“Daan Visser” archived #hackathon-2025."
               }
             ],
             "count": 2,
@@ -1593,7 +1593,7 @@
                 "id": 32,
                 "channel_id": 3,
                 "user_id": 4,
-                "text": "Yes, if somebody keeps the stock list right.",
+                "text": "I can make a status page, if somebody keeps it up to date.",
                 "thread_id": null,
                 "nonce": null,
                 "created_at": 1755008400000,
@@ -1611,7 +1611,7 @@
                 "id": 33,
                 "channel_id": 3,
                 "user_id": 1,
-                "text": "Omar does. Go ahead.",
+                "text": "Omar can do that. Go ahead.",
                 "thread_id": null,
                 "nonce": null,
                 "created_at": 1755008460000,
@@ -1629,7 +1629,7 @@
                 "id": 38,
                 "channel_id": 3,
                 "user_id": 4,
-                "text": "“In the shop today” is live. Green means yes.",
+                "text": "The status page is live. Green means that everything works.",
                 "thread_id": null,
                 "nonce": null,
                 "created_at": 1756225860000,
@@ -1647,7 +1647,7 @@
                 "id": 39,
                 "channel_id": 3,
                 "user_id": 7,
-                "text": "The phone is quiet. It’s a little scary.",
+                "text": "Thank you! I’ll put the link in all our support mails.",
                 "thread_id": null,
                 "nonce": null,
                 "created_at": 1756226100000,
@@ -1665,7 +1665,7 @@
                 "id": 58,
                 "channel_id": 3,
                 "user_id": 1,
-                "text": "The prices for the winter check are up. Thank you, Jonas!",
+                "text": "The new prices are on the website. Thank you, Bram!",
                 "thread_id": null,
                 "nonce": null,
                 "created_at": 1761991500000,
@@ -1683,7 +1683,7 @@
                 "id": 80,
                 "channel_id": 3,
                 "user_id": 3,
-                "text": "The page about frame sizes still has the old drawing. A 54 is not a 56!",
+                "text": "The page about file formats says that we can’t export to CSV. We’ve had that for a month now.",
                 "thread_id": null,
                 "nonce": null,
                 "created_at": 1765026720000,
@@ -1701,7 +1701,7 @@
                 "id": 81,
                 "channel_id": 3,
                 "user_id": 4,
-                "text": "Fixed. I had it the wrong way round.",
+                "text": "You’re right. I’ve changed it, and checked the rest of that page too.",
                 "thread_id": null,
                 "nonce": null,
                 "created_at": 1765027800000,
@@ -1719,7 +1719,7 @@
                 "id": 158,
                 "channel_id": 3,
                 "user_id": 7,
-                "text": "People don’t find the opening hours. They’re at the very bottom.",
+                "text": "People can’t find when we answer the phone. It’s at the very bottom of the contact page.",
                 "thread_id": null,
                 "nonce": null,
                 "created_at": 1769419680000,
@@ -1737,7 +1737,7 @@
                 "id": 159,
                 "channel_id": 3,
                 "user_id": 4,
-                "text": "Moved to the top, next to the phone number.",
+                "text": "I’ll move it to the top, next to the phone number.",
                 "thread_id": null,
                 "nonce": null,
                 "created_at": 1769420460000,
@@ -1755,7 +1755,7 @@
                 "id": 219,
                 "channel_id": 3,
                 "user_id": 1,
-                "text": "Can the front page load faster? On my phone I can count to four.",
+                "text": "Can the front page load faster? On my phone it takes four seconds.",
                 "thread_id": null,
                 "nonce": null,
                 "created_at": 1771945380000,
@@ -1773,7 +1773,7 @@
                 "id": 220,
                 "channel_id": 3,
                 "user_id": 4,
-                "text": "It’s the pictures. I’ll look at it next week.",
+                "text": "It’s the pictures, they’re much too large. I’ll make them smaller next week.",
                 "thread_id": null,
                 "nonce": null,
                 "created_at": 1771945800000,
@@ -1791,7 +1791,7 @@
                 "id": 256,
                 "channel_id": 3,
                 "user_id": 4,
-                "text": "Smaller pictures are live. Count again, please.",
+                "text": "Smaller pictures are live. How long does it take on your phone now?",
                 "thread_id": null,
                 "nonce": null,
                 "created_at": 1772623560000,
@@ -1809,7 +1809,7 @@
                 "id": 257,
                 "channel_id": 3,
                 "user_id": 1,
-                "text": "One and a half!",
+                "text": "One and a half seconds. That’s much better!",
                 "thread_id": null,
                 "nonce": null,
                 "created_at": 1772623740000,
@@ -1827,7 +1827,7 @@
                 "id": 454,
                 "channel_id": 3,
                 "user_id": 4,
-                "text": "This is how the stock gets on the page now. The long line in the middle is the one that broke on Monday:\n```js\nimport { stock } from \"./stock.js\";\n\nconst page = document.querySelector(\"#bikes\");\nconst today = await stock({ shop: \"harbour\" });\n\nfor (const bike of today) {\n  const row = document.createElement(\"li\");\n  row.textContent = bike.name;\n\n  if (bike.count > 0) {\n    row.className = \"here\";\n    row.title = `${bike.count} in this shop, ${bike.ordered} on order, last counted by Omar on ${bike.counted.toLocaleDateString(\"en-GB\")}`;\n  } else {\n    row.className = \"gone\";\n  }\n\n  page.append(row);\n}\npage.hidden = false;\n// Green means yes.\n```",
+                "text": "This is how the website shows our versions now. The long line in the middle is the one with the mistake that made the page empty on Monday:\n```js\nimport { versions } from \"./versions.js\";\n\nconst page = document.querySelector(\"#versions\");\nconst all = await versions({ app: \"invoices\" });\n\nfor (const version of all) {\n  const row = document.createElement(\"li\");\n  row.textContent = version.name;\n\n  if (version.live) {\n    row.className = \"live\";\n    row.title = `Live since ${version.date.toLocaleDateString(\"en-GB\")}, with ${version.changes} changes, and written by ${version.author}`;\n  } else {\n    row.className = \"planned\";\n  }\n\n  page.append(row);\n}\npage.hidden = false;\n// Green means live.\n```",
                 "thread_id": null,
                 "nonce": null,
                 "created_at": 1773223920000,
@@ -1845,7 +1845,7 @@
                 "id": 455,
                 "channel_id": 3,
                 "user_id": 1,
-                "text": "I understand the first and the last line. Thank you for the rest.",
+                "text": "Thank you for explaining it. The page works for me again.",
                 "thread_id": null,
                 "nonce": null,
                 "created_at": 1773224100000,
@@ -1863,7 +1863,7 @@
                 "id": 538,
                 "channel_id": 3,
                 "user_id": 4,
-                "text": "The rack has its own page. The price is right, the picture is number 3.",
+                "text": "The website says 2.4 now, and the page about the PDF export is live.",
                 "thread_id": null,
                 "nonce": null,
                 "created_at": 1773323880000,
@@ -1881,7 +1881,7 @@
                 "id": 539,
                 "channel_id": 3,
                 "user_id": 7,
-                "text": "@mia is it 15 kilos with the child seat or without? A customer asks.",
+                "text": "@sanne is the export also in our free plan? A customer asks.",
                 "thread_id": null,
                 "nonce": null,
                 "created_at": 1773324300000,
@@ -1900,10 +1900,10 @@
                 ]
               },
               {
-                "id": 551,
+                "id": 552,
                 "channel_id": 3,
                 "user_id": 3,
-                "text": "The rack page is missing the frame it doesn’t fit, the small folding one.",
+                "text": "The page about the export doesn’t say yet that drafts are left out. Bram, can you add that?",
                 "thread_id": null,
                 "nonce": null,
                 "created_at": 1773324960000,
@@ -1921,7 +1921,7 @@
                 "id": 562,
                 "channel_id": 3,
                 "user_id": 1,
-                "text": "The new rack is in.",
+                "text": "Version 2.4 is live.",
                 "thread_id": null,
                 "nonce": null,
                 "created_at": 1773325800000,
@@ -1941,7 +1941,7 @@
                 "id": 564,
                 "channel_id": 3,
                 "user_id": 1,
-                "text": "The drawing.",
+                "text": "The plan for May.",
                 "thread_id": null,
                 "nonce": null,
                 "created_at": 1773325800000,
@@ -1957,10 +1957,10 @@
                     "message_id": 564,
                     "name": "plan.pdf",
                     "type": "application/pdf",
-                    "size": 3229,
+                    "size": 3376,
                     "width": null,
                     "height": null,
-                    "url": "/harbour-bikes/files/16/plan.pdf",
+                    "url": "/stroopwafel/files/16/plan.pdf",
                     "created_at": 1773325800000
                   }
                 ],
@@ -1989,7 +1989,7 @@
                 "id": 563,
                 "channel_id": 3,
                 "user_id": 1,
-                "text": "It fits.",
+                "text": "The price page tells it too.",
                 "thread_id": 562,
                 "nonce": null,
                 "created_at": 1773325800000,
@@ -2012,7 +2012,7 @@
               "id": 562,
               "channel_id": 3,
               "user_id": 1,
-              "text": "The new rack is in.",
+              "text": "Version 2.4 is live.",
               "thread_id": null,
               "nonce": null,
               "created_at": 1773325800000,
@@ -2056,45 +2056,22 @@
     "message.search": {
       "examples": [
         {
-          "command": "moot message search front rack --channel general",
+          "command": "moot message search pdf export --channel general",
           "operation": "message.search",
           "input": {
-            "query": "front rack",
+            "query": "pdf export",
             "channel": "general"
           },
           "output": {
             "items": [
               {
-                "id": 547,
+                "id": 540,
                 "channel_id": 1,
-                "user_id": 7,
-                "text": "Can the front rack be in it? People ask for it all day.",
-                "thread_id": 542,
-                "nonce": null,
-                "created_at": 1773324840000,
-                "edited_at": null,
-                "deleted_at": null,
-                "reply_count": 0,
-                "last_reply_at": null,
-                "reply_user_ids": [],
-                "files": [],
-                "reactions": [],
-                "named_user_ids": [],
-                "for_user_ids": [
-                  1,
-                  5,
-                  6,
-                  9
-                ]
-              },
-              {
-                "id": 535,
-                "channel_id": 1,
-                "user_id": 4,
-                "text": "The new front rack is on the site. Have a look, also on a phone.",
+                "user_id": 6,
+                "text": "Support is quiet. One question about the new PDF export, and the docs already answer it.",
                 "thread_id": null,
                 "nonce": null,
-                "created_at": 1773323520000,
+                "created_at": 1773324480000,
                 "edited_at": null,
                 "deleted_at": null,
                 "reply_count": 0,
@@ -2106,32 +2083,10 @@
                 "for_user_ids": []
               },
               {
-                "id": 529,
-                "channel_id": 1,
-                "user_id": 7,
-                "text": "The text for the front rack is ready. @mia could you read it before Jonas puts it up?",
-                "thread_id": null,
-                "nonce": null,
-                "created_at": 1773321300000,
-                "edited_at": null,
-                "deleted_at": null,
-                "reply_count": 0,
-                "last_reply_at": null,
-                "reply_user_ids": [],
-                "files": [],
-                "reactions": [],
-                "named_user_ids": [
-                  1
-                ],
-                "for_user_ids": [
-                  1
-                ]
-              },
-              {
                 "id": 504,
                 "channel_id": 1,
                 "user_id": 7,
-                "text": "Three questions about the front rack since yesterday, and it isn’t even on the site.",
+                "text": "Three customers have asked for the PDF export since yesterday. I told them that it comes today.",
                 "thread_id": null,
                 "nonce": null,
                 "created_at": 1773308820000,
@@ -2149,7 +2104,7 @@
                 "id": 470,
                 "channel_id": 1,
                 "user_id": 7,
-                "text": "# The front rack, in short\nIt carries **15 kilos**, fits *almost* every bike, and costs ~~79~~ **69 euros** until the end of March.\n\n1. Take the light off.\n2. Put the rack on, with four bolts.\n3. Put the light on the front of the rack.\n\n- Fits the `HB-200` and the `HB-300`\n- Doesn’t fit the folding bike\n\n> 15 kilos, they say. I sat on it. More than 15.\n\n| Size | For | On the shelf |\n|---|---|---|\n| S | 26 inch | 2 |\n| L | 28 inch | 4 |\n\nThis goes on the label:\n\n```\nFRONT RACK  L\nMAX 15 KG   4 BOLTS M5\n```\n\nMore is on [the page of the maker](https://racks.example.com/front).",
+                "text": "# All invoices of a year in one PDF\nThe export gives you **one file** with every invoice of a year. It takes *less than a minute*, and costs nothing extra.\n\n1. Open your invoices.\n2. Choose a year.\n3. Press the button `Export`.\n\n- Cancelled invoices are in it\n- ~~Drafts~~ are not in it\n\n> The tax office wants to see every invoice number, also those of cancelled invoices.\n\n| Invoices | Pages | Time |\n|---|---|---|\n| 500 | 520 | 4 s |\n| 5,000 | 5,200 | 40 s |\n\nThis is what you get:\n\n```\ninvoices-2025.pdf   all invoices\ninvoices-2025.csv   a list of them\n```\n\nMore is on [the help page about PDF files](https://help.example.com/pdf).",
                 "thread_id": null,
                 "nonce": null,
                 "created_at": 1773236640000,
@@ -2164,158 +2119,13 @@
                 "for_user_ids": []
               },
               {
-                "id": 451,
+                "id": 373,
                 "channel_id": 1,
-                "user_id": 8,
-                "text": "The new front racks should be here between ten and twelve.",
+                "user_id": 4,
+                "text": "The PDF export. A year with 5,000 invoices takes six minutes, and that’s too long. I need one more day.",
                 "thread_id": null,
                 "nonce": null,
-                "created_at": 1773220440000,
-                "edited_at": null,
-                "deleted_at": null,
-                "reply_count": 0,
-                "last_reply_at": null,
-                "reply_user_ids": [],
-                "files": [],
-                "reactions": [],
-                "named_user_ids": [],
-                "for_user_ids": []
-              }
-            ],
-            "count": 6,
-            "limit": 20,
-            "truncated": false,
-            "next_cursor": null
-          }
-        },
-        {
-          "command": "moot message search tandem --author tom --from 7d",
-          "operation": "message.search",
-          "input": {
-            "query": "tandem",
-            "author": "tom",
-            "from": "7d"
-          },
-          "output": {
-            "items": [
-              {
-                "id": 490,
-                "channel_id": 1,
-                "user_id": 2,
-                "text": "Morning! @priya the wheels for the tandem are in, they’re at the back door.",
-                "thread_id": null,
-                "nonce": null,
-                "created_at": 1773303960000,
-                "edited_at": null,
-                "deleted_at": null,
-                "reply_count": 0,
-                "last_reply_at": null,
-                "reply_user_ids": [],
-                "files": [],
-                "reactions": [],
-                "named_user_ids": [
-                  3
-                ],
-                "for_user_ids": [
-                  3
-                ]
-              },
-              {
-                "id": 456,
-                "channel_id": 10,
-                "user_id": 2,
-                "text": "The drawing of the new rack with its frame, and the list of parts. And this is what the tandem says when you turn the crank.",
-                "thread_id": null,
-                "nonce": null,
-                "created_at": 1773224400000,
-                "edited_at": null,
-                "deleted_at": null,
-                "reply_count": 0,
-                "last_reply_at": null,
-                "reply_user_ids": [],
-                "files": [
-                  {
-                    "id": 7,
-                    "user_id": 2,
-                    "message_id": 456,
-                    "name": "Front rack.pdf",
-                    "type": "application/pdf",
-                    "size": 3229,
-                    "width": null,
-                    "height": null,
-                    "url": "/harbour-bikes/files/7/Front%20rack.pdf",
-                    "created_at": 1773224400000
-                  },
-                  {
-                    "id": 8,
-                    "user_id": 2,
-                    "message_id": 456,
-                    "name": "Rack parts.zip",
-                    "type": "application/zip",
-                    "size": 435,
-                    "width": null,
-                    "height": null,
-                    "url": "/harbour-bikes/files/8/Rack%20parts.zip",
-                    "created_at": 1773224400000
-                  },
-                  {
-                    "id": 9,
-                    "user_id": 2,
-                    "message_id": 456,
-                    "name": "Tandem creaking.wav",
-                    "type": "audio/wav",
-                    "size": 44144,
-                    "width": null,
-                    "height": null,
-                    "url": "/harbour-bikes/files/9/Tandem%20creaking.wav",
-                    "created_at": 1773224400000
-                  }
-                ],
-                "reactions": [],
-                "named_user_ids": [],
-                "for_user_ids": [
-                  1
-                ]
-              },
-              {
-                "id": 450,
-                "channel_id": 2,
-                "user_id": 2,
-                "text": "Tandem on stand one. The fork is stuck, I’m giving it oil and an hour.",
-                "thread_id": null,
-                "nonce": null,
-                "created_at": 1773219720000,
-                "edited_at": null,
-                "deleted_at": null,
-                "reply_count": 0,
-                "last_reply_at": null,
-                "reply_user_ids": [],
-                "files": [
-                  {
-                    "id": 6,
-                    "user_id": 2,
-                    "message_id": 450,
-                    "name": "Tandem on stand one.webp",
-                    "type": "image/webp",
-                    "size": 36964,
-                    "width": 1600,
-                    "height": 900,
-                    "url": "/harbour-bikes/files/6/Tandem%20on%20stand%20one.webp",
-                    "created_at": 1773219720000
-                  }
-                ],
-                "reactions": [],
-                "named_user_ids": [],
-                "for_user_ids": []
-              },
-              {
-                "id": 449,
-                "channel_id": 1,
-                "user_id": 2,
-                "text": "Stand one is taken until noon. The fork of the tandem has to come out.",
-                "thread_id": null,
-                "nonce": null,
-                "created_at": 1773219480000,
+                "created_at": 1773048600000,
                 "edited_at": null,
                 "deleted_at": null,
                 "reply_count": 0,
@@ -2332,14 +2142,88 @@
             "truncated": false,
             "next_cursor": null
           }
+        },
+        {
+          "command": "moot message search export --author daan --from 7d",
+          "operation": "message.search",
+          "input": {
+            "query": "export",
+            "author": "daan",
+            "from": "7d"
+          },
+          "output": {
+            "items": [
+              {
+                "id": 456,
+                "channel_id": 10,
+                "user_id": 2,
+                "text": "For your talk with the accountants: a PDF, and an export with the list and a short explanation. The last one is the new sound when an invoice is paid.",
+                "thread_id": null,
+                "nonce": null,
+                "created_at": 1773224400000,
+                "edited_at": null,
+                "deleted_at": null,
+                "reply_count": 0,
+                "last_reply_at": null,
+                "reply_user_ids": [],
+                "files": [
+                  {
+                    "id": 7,
+                    "user_id": 2,
+                    "message_id": 456,
+                    "name": "Invoices 2025.pdf",
+                    "type": "application/pdf",
+                    "size": 3376,
+                    "width": null,
+                    "height": null,
+                    "url": "/stroopwafel/files/7/Invoices%202025.pdf",
+                    "created_at": 1773224400000
+                  },
+                  {
+                    "id": 8,
+                    "user_id": 2,
+                    "message_id": 456,
+                    "name": "Invoices 2025.zip",
+                    "type": "application/zip",
+                    "size": 560,
+                    "width": null,
+                    "height": null,
+                    "url": "/stroopwafel/files/8/Invoices%202025.zip",
+                    "created_at": 1773224400000
+                  },
+                  {
+                    "id": 9,
+                    "user_id": 2,
+                    "message_id": 456,
+                    "name": "Invoice paid.wav",
+                    "type": "audio/wav",
+                    "size": 44144,
+                    "width": null,
+                    "height": null,
+                    "url": "/stroopwafel/files/9/Invoice%20paid.wav",
+                    "created_at": 1773224400000
+                  }
+                ],
+                "reactions": [],
+                "named_user_ids": [],
+                "for_user_ids": [
+                  1
+                ]
+              }
+            ],
+            "count": 1,
+            "limit": 20,
+            "truncated": false,
+            "next_cursor": null
+          }
         }
       ],
       "errors": [
         {
-          "command": "moot message search rack --channel nowhere",
+          "command": "moot message search export --channel nowhere",
           "operation": "message.search",
           "input": {
-            "query": "rack",
+            "query": "export",
             "channel": "nowhere"
           },
           "error": {
@@ -2369,7 +2253,7 @@
             "id": 562,
             "channel_id": 3,
             "user_id": 1,
-            "text": "The new rack is in.",
+            "text": "Version 2.4 is live.",
             "thread_id": null,
             "nonce": null,
             "created_at": 1773325800000,
@@ -2412,17 +2296,17 @@
     "message.send": {
       "examples": [
         {
-          "command": "moot message send website \"The new rack is in.\"",
+          "command": "moot message send website \"Version 2.4 is live.\"",
           "operation": "message.send",
           "input": {
             "channel": "website",
-            "text": "The new rack is in."
+            "text": "Version 2.4 is live."
           },
           "output": {
             "id": 562,
             "channel_id": 3,
             "user_id": 1,
-            "text": "The new rack is in.",
+            "text": "Version 2.4 is live.",
             "thread_id": null,
             "nonce": null,
             "created_at": 1773325800000,
@@ -2437,7 +2321,7 @@
             "for_user_ids": []
           },
           "events": {
-            "harbour-bikes": [
+            "stroopwafel": [
               {
                 "seq": 777,
                 "type": "message.created",
@@ -2447,7 +2331,7 @@
                     "id": 562,
                     "channel_id": 3,
                     "user_id": 1,
-                    "text": "The new rack is in.",
+                    "text": "Version 2.4 is live.",
                     "thread_id": null,
                     "nonce": null,
                     "created_at": 1773325800000,
@@ -2468,18 +2352,18 @@
           }
         },
         {
-          "command": "moot message send website \"It fits.\" --thread 562",
+          "command": "moot message send website \"The price page tells it too.\" --thread 562",
           "operation": "message.send",
           "input": {
             "channel": "website",
-            "text": "It fits.",
+            "text": "The price page tells it too.",
             "thread_id": 562
           },
           "output": {
             "id": 563,
             "channel_id": 3,
             "user_id": 1,
-            "text": "It fits.",
+            "text": "The price page tells it too.",
             "thread_id": 562,
             "nonce": null,
             "created_at": 1773325800000,
@@ -2494,7 +2378,7 @@
             "for_user_ids": []
           },
           "events": {
-            "harbour-bikes": [
+            "stroopwafel": [
               {
                 "seq": 778,
                 "type": "message.created",
@@ -2504,7 +2388,7 @@
                     "id": 563,
                     "channel_id": 3,
                     "user_id": 1,
-                    "text": "It fits.",
+                    "text": "The price page tells it too.",
                     "thread_id": 562,
                     "nonce": null,
                     "created_at": 1773325800000,
@@ -2532,11 +2416,11 @@
           }
         },
         {
-          "command": "moot message send website \"The drawing.\" --files plan.pdf",
+          "command": "moot message send website \"The plan for May.\" --files plan.pdf",
           "operation": "message.send",
           "input": {
             "channel": "website",
-            "text": "The drawing.",
+            "text": "The plan for May.",
             "file_ids": [
               16
             ]
@@ -2545,7 +2429,7 @@
             "id": 564,
             "channel_id": 3,
             "user_id": 1,
-            "text": "The drawing.",
+            "text": "The plan for May.",
             "thread_id": null,
             "nonce": null,
             "created_at": 1773325800000,
@@ -2561,10 +2445,10 @@
                 "message_id": 564,
                 "name": "plan.pdf",
                 "type": "application/pdf",
-                "size": 3229,
+                "size": 3376,
                 "width": null,
                 "height": null,
-                "url": "/harbour-bikes/files/16/plan.pdf",
+                "url": "/stroopwafel/files/16/plan.pdf",
                 "created_at": 1773325800000
               }
             ],
@@ -2573,7 +2457,7 @@
             "for_user_ids": []
           },
           "events": {
-            "harbour-bikes": [
+            "stroopwafel": [
               {
                 "seq": 779,
                 "type": "message.created",
@@ -2583,7 +2467,7 @@
                     "id": 564,
                     "channel_id": 3,
                     "user_id": 1,
-                    "text": "The drawing.",
+                    "text": "The plan for May.",
                     "thread_id": null,
                     "nonce": null,
                     "created_at": 1773325800000,
@@ -2599,10 +2483,10 @@
                         "message_id": 564,
                         "name": "plan.pdf",
                         "type": "application/pdf",
-                        "size": 3229,
+                        "size": 3376,
                         "width": null,
                         "height": null,
-                        "url": "/harbour-bikes/files/16/plan.pdf",
+                        "url": "/stroopwafel/files/16/plan.pdf",
                         "created_at": 1773325800000
                       }
                     ],
@@ -2617,17 +2501,17 @@
           }
         },
         {
-          "command": "git log -1 | moot message send @tom -",
+          "command": "git log -1 | moot message send @daan -",
           "operation": "message.send",
           "input": {
-            "channel": "@tom",
-            "text": "commit 5f2c1e9\nAuthor: Mia Larsen\n\n    The rack page says 15 kilos\n"
+            "channel": "@daan",
+            "text": "commit 5f2c1e9\nAuthor: Sanne de Vries\n\n    Say what the export costs on the price page\n"
           },
           "output": {
             "id": 565,
             "channel_id": 10,
             "user_id": 1,
-            "text": "commit 5f2c1e9\nAuthor: Mia Larsen\n\n    The rack page says 15 kilos",
+            "text": "commit 5f2c1e9\nAuthor: Sanne de Vries\n\n    Say what the export costs on the price page",
             "thread_id": null,
             "nonce": null,
             "created_at": 1773325800000,
@@ -2644,7 +2528,7 @@
             ]
           },
           "events": {
-            "harbour-bikes": [
+            "stroopwafel": [
               {
                 "seq": 780,
                 "type": "message.created",
@@ -2654,7 +2538,7 @@
                     "id": 565,
                     "channel_id": 10,
                     "user_id": 1,
-                    "text": "commit 5f2c1e9\nAuthor: Mia Larsen\n\n    The rack page says 15 kilos",
+                    "text": "commit 5f2c1e9\nAuthor: Sanne de Vries\n\n    Say what the export costs on the price page",
                     "thread_id": null,
                     "nonce": null,
                     "created_at": 1773325800000,
@@ -2699,15 +2583,15 @@
           }
         },
         {
-          "command": "moot message send photography \"Hello\"",
+          "command": "moot message send design \"Hello\"",
           "operation": "message.send",
           "input": {
-            "channel": "photography",
+            "channel": "design",
             "text": "Hello"
           },
           "error": {
             "code": "forbidden",
-            "message": "Join #photography first.",
+            "message": "Join #design first.",
             "field": null,
             "retry_after": null,
             "open_url": null,
@@ -2719,15 +2603,15 @@
           }
         },
         {
-          "command": "moot message send summer-fair-2025 \"Hello\"",
+          "command": "moot message send hackathon-2025 \"Hello\"",
           "operation": "message.send",
           "input": {
-            "channel": "summer-fair-2025",
+            "channel": "hackathon-2025",
             "text": "Hello"
           },
           "error": {
             "code": "conflict",
-            "message": "#summer-fair-2025 is archived.",
+            "message": "#hackathon-2025 is archived.",
             "field": null,
             "retry_after": null,
             "open_url": null,
@@ -2743,17 +2627,17 @@
     "message.edit": {
       "examples": [
         {
-          "command": "moot message edit 562 \"The new rack is in, and it fits.\"",
+          "command": "moot message edit 562 \"Version 2.4 is live, with the new export.\"",
           "operation": "message.edit",
           "input": {
             "message_id": 562,
-            "text": "The new rack is in, and it fits."
+            "text": "Version 2.4 is live, with the new export."
           },
           "output": {
             "id": 562,
             "channel_id": 3,
             "user_id": 1,
-            "text": "The new rack is in, and it fits.",
+            "text": "Version 2.4 is live, with the new export.",
             "thread_id": null,
             "nonce": null,
             "created_at": 1773325800000,
@@ -2770,7 +2654,7 @@
             "for_user_ids": []
           },
           "events": {
-            "harbour-bikes": [
+            "stroopwafel": [
               {
                 "seq": 781,
                 "type": "message.updated",
@@ -2780,7 +2664,7 @@
                     "id": 562,
                     "channel_id": 3,
                     "user_id": 1,
-                    "text": "The new rack is in, and it fits.",
+                    "text": "Version 2.4 is live, with the new export.",
                     "thread_id": null,
                     "nonce": null,
                     "created_at": 1773325800000,
@@ -2853,7 +2737,7 @@
           },
           "error": {
             "code": "conflict",
-            "message": "#summer-fair-2025 is archived.",
+            "message": "#hackathon-2025 is archived.",
             "field": null,
             "retry_after": null,
             "open_url": null,
@@ -2879,7 +2763,7 @@
             "id": 562,
             "channel_id": 3,
             "user_id": 1,
-            "text": "The new rack is in, and it fits.",
+            "text": "Version 2.4 is live, with the new export.",
             "thread_id": null,
             "nonce": null,
             "created_at": 1773325800000,
@@ -2903,7 +2787,7 @@
             "for_user_ids": []
           },
           "events": {
-            "harbour-bikes": [
+            "stroopwafel": [
               {
                 "seq": 782,
                 "type": "reaction.added",
@@ -2949,7 +2833,7 @@
           },
           "error": {
             "code": "forbidden",
-            "message": "Join #photography first.",
+            "message": "Join #design first.",
             "field": null,
             "retry_after": null,
             "open_url": null,
@@ -2969,7 +2853,7 @@
           },
           "error": {
             "code": "conflict",
-            "message": "#summer-fair-2025 is archived.",
+            "message": "#hackathon-2025 is archived.",
             "field": null,
             "retry_after": null,
             "open_url": null,
@@ -2995,7 +2879,7 @@
             "id": 562,
             "channel_id": 3,
             "user_id": 1,
-            "text": "The new rack is in, and it fits.",
+            "text": "Version 2.4 is live, with the new export.",
             "thread_id": null,
             "nonce": null,
             "created_at": 1773325800000,
@@ -3012,7 +2896,7 @@
             "for_user_ids": []
           },
           "events": {
-            "harbour-bikes": [
+            "stroopwafel": [
               {
                 "seq": 783,
                 "type": "reaction.removed",
@@ -3058,7 +2942,7 @@
           },
           "error": {
             "code": "forbidden",
-            "message": "Join #photography first.",
+            "message": "Join #design first.",
             "field": null,
             "retry_after": null,
             "open_url": null,
@@ -3078,7 +2962,7 @@
           },
           "error": {
             "code": "conflict",
-            "message": "#summer-fair-2025 is archived.",
+            "message": "#hackathon-2025 is archived.",
             "field": null,
             "retry_after": null,
             "open_url": null,
@@ -3110,9 +2994,9 @@
             "prove": null,
             "about": {
               "action": "Delete a message for everyone",
-              "workspace": "Harbour Bikes",
+              "workspace": "Stroopwafel Software",
               "lines": [
-                "@mia in #website, 12 March: “The new rack is in, and it fits.”"
+                "@sanne in #website, 12 March: “Version 2.4 is live, with the new export.”"
               ],
               "input": {
                 "message_id": 562
@@ -3122,7 +3006,7 @@
           },
           "output": {},
           "events": {
-            "harbour-bikes": [
+            "stroopwafel": [
               {
                 "seq": 784,
                 "type": "message.deleted",
@@ -3189,7 +3073,7 @@
                 "id": 1,
                 "kind": "public",
                 "name": "general",
-                "topic": "Who is where, deliveries and visitors. News for everyone at Harbour Bikes.",
+                "topic": "Who is where, new versions and visitors. News for everyone at Stroopwafel Software.",
                 "created_by": 1,
                 "created_at": 1747405800000,
                 "archived_at": null,
@@ -3210,8 +3094,8 @@
               {
                 "id": 2,
                 "kind": "public",
-                "name": "workshop",
-                "topic": "What is on the stand, and photos of it",
+                "name": "platform",
+                "topic": "What the app runs on: servers, database and tests",
                 "created_by": 2,
                 "created_at": 1748269800000,
                 "archived_at": null,
@@ -3233,13 +3117,13 @@
                 "id": 3,
                 "kind": "public",
                 "name": "website",
-                "topic": "The shop’s pages, prices and texts",
+                "topic": "Our pages, prices and texts",
                 "created_by": 2,
                 "created_at": 1749133800000,
                 "archived_at": null,
                 "member_count": 5,
                 "member_ids": null,
-                "last_message_id": 551,
+                "last_message_id": 552,
                 "last_message_at": 1773324960000,
                 "me": {
                   "channel_id": 3,
@@ -3248,7 +3132,7 @@
                   "unread_count": 3,
                   "mention_count": 1,
                   "unread_thread_ids": [],
-                  "counted_to": 551
+                  "counted_to": 552
                 }
               },
               {
@@ -3277,7 +3161,7 @@
                 "id": 6,
                 "kind": "public",
                 "name": "random",
-                "topic": "Anything that has nothing to do with bikes",
+                "topic": "Anything that has nothing to do with work",
                 "created_by": 1,
                 "created_at": 1753453800000,
                 "archived_at": null,
@@ -3287,7 +3171,7 @@
                 "last_message_at": 1773320280000,
                 "me": {
                   "channel_id": 6,
-                  "last_read_id": 345,
+                  "last_read_id": 347,
                   "notify": "none",
                   "unread_count": 6,
                   "mention_count": 0,
@@ -3298,8 +3182,8 @@
               {
                 "id": 7,
                 "kind": "public",
-                "name": "photography",
-                "topic": "Pictures of bikes, and how to take them",
+                "name": "design",
+                "topic": "How the app looks: pages, icons and colours",
                 "created_by": 5,
                 "created_at": 1765549800000,
                 "archived_at": null,
@@ -3311,8 +3195,8 @@
               {
                 "id": 8,
                 "kind": "public",
-                "name": "customer-support-and-warranty-claims-europe-2026",
-                "topic": "Claims, returns and spare parts",
+                "name": "customer-support-and-refund-requests-europe-2026",
+                "topic": "Refunds, and questions that need more than one of us",
                 "created_by": 7,
                 "created_at": 1767277800000,
                 "archived_at": null,
@@ -3365,7 +3249,7 @@
                   1,
                   2
                 ],
-                "last_message_id": 548,
+                "last_message_id": 549,
                 "last_message_at": 1773324840000,
                 "me": {
                   "channel_id": 10,
@@ -3374,7 +3258,7 @@
                   "unread_count": 1,
                   "mention_count": 1,
                   "unread_thread_ids": [],
-                  "counted_to": 548
+                  "counted_to": 549
                 }
               },
               {
@@ -3497,13 +3381,13 @@
             "id": 3,
             "kind": "public",
             "name": "website",
-            "topic": "The shop’s pages, prices and texts",
+            "topic": "Our pages, prices and texts",
             "created_by": 2,
             "created_at": 1749133800000,
             "archived_at": null,
             "member_count": 5,
             "member_ids": null,
-            "last_message_id": 551,
+            "last_message_id": 552,
             "last_message_at": 1773324960000,
             "message_count": 24,
             "me": {
@@ -3513,7 +3397,7 @@
               "unread_count": 3,
               "mention_count": 1,
               "unread_thread_ids": [],
-              "counted_to": 551
+              "counted_to": 552
             }
           }
         }
@@ -3572,7 +3456,7 @@
             }
           },
           "events": {
-            "harbour-bikes": [
+            "stroopwafel": [
               {
                 "seq": 777,
                 "type": "channel.created",
@@ -3664,7 +3548,7 @@
             }
           },
           "events": {
-            "harbour-bikes": [
+            "stroopwafel": [
               {
                 "seq": 780,
                 "type": "channel.created",
@@ -3781,7 +3665,7 @@
             }
           },
           "events": {
-            "harbour-bikes": [
+            "stroopwafel": [
               {
                 "seq": 783,
                 "type": "channel.updated",
@@ -3828,15 +3712,15 @@
           }
         },
         {
-          "command": "moot channel update photography --topic \"Bikes only\"",
+          "command": "moot channel update design --topic \"Icons only\"",
           "operation": "channel.update",
           "input": {
-            "channel": "photography",
-            "topic": "Bikes only"
+            "channel": "design",
+            "topic": "Icons only"
           },
           "error": {
             "code": "forbidden",
-            "message": "Join #photography first.",
+            "message": "Join #design first.",
             "field": null,
             "retry_after": null,
             "open_url": null,
@@ -3872,16 +3756,16 @@
     "channel.join": {
       "examples": [
         {
-          "command": "moot channel join photography",
+          "command": "moot channel join design",
           "operation": "channel.join",
           "input": {
-            "channel": "photography"
+            "channel": "design"
           },
           "output": {
             "id": 7,
             "kind": "public",
-            "name": "photography",
-            "topic": "Pictures of bikes, and how to take them",
+            "name": "design",
+            "topic": "How the app looks: pages, icons and colours",
             "created_by": 5,
             "created_at": 1765549800000,
             "archived_at": null,
@@ -3900,7 +3784,7 @@
             }
           },
           "events": {
-            "harbour-bikes": [
+            "stroopwafel": [
               {
                 "seq": 784,
                 "type": "member.joined",
@@ -3909,8 +3793,8 @@
                   "channel": {
                     "id": 7,
                     "kind": "public",
-                    "name": "photography",
-                    "topic": "Pictures of bikes, and how to take them",
+                    "name": "design",
+                    "topic": "How the app looks: pages, icons and colours",
                     "created_by": 5,
                     "created_at": 1765549800000,
                     "archived_at": null,
@@ -3964,14 +3848,14 @@
           }
         },
         {
-          "command": "moot channel join summer-fair-2025",
+          "command": "moot channel join hackathon-2025",
           "operation": "channel.join",
           "input": {
-            "channel": "summer-fair-2025"
+            "channel": "hackathon-2025"
           },
           "error": {
             "code": "conflict",
-            "message": "#summer-fair-2025 is archived.",
+            "message": "#hackathon-2025 is archived.",
             "field": null,
             "retry_after": null,
             "open_url": null,
@@ -3987,14 +3871,14 @@
     "channel.leave": {
       "examples": [
         {
-          "command": "moot channel leave photography",
+          "command": "moot channel leave design",
           "operation": "channel.leave",
           "input": {
-            "channel": "photography"
+            "channel": "design"
           },
           "output": {},
           "events": {
-            "harbour-bikes": [
+            "stroopwafel": [
               {
                 "seq": 786,
                 "type": "member.left",
@@ -4003,8 +3887,8 @@
                   "channel": {
                     "id": 7,
                     "kind": "public",
-                    "name": "photography",
-                    "topic": "Pictures of bikes, and how to take them",
+                    "name": "design",
+                    "topic": "How the app looks: pages, icons and colours",
                     "created_by": 5,
                     "created_at": 1765549800000,
                     "archived_at": null,
@@ -4037,7 +3921,7 @@
             "prove": null,
             "about": {
               "action": "Leave a channel",
-              "workspace": "Harbour Bikes",
+              "workspace": "Stroopwafel Software",
               "lines": [
                 "#money. You can come back only when someone adds you."
               ],
@@ -4049,7 +3933,7 @@
           },
           "output": {},
           "events": {
-            "harbour-bikes": [
+            "stroopwafel": [
               {
                 "seq": 787,
                 "type": "member.left",
@@ -4191,7 +4075,7 @@
             "joined_at": 1773325800000
           },
           "events": {
-            "harbour-bikes": [
+            "stroopwafel": [
               {
                 "seq": 788,
                 "type": "member.joined",
@@ -4201,13 +4085,13 @@
                     "id": 3,
                     "kind": "public",
                     "name": "website",
-                    "topic": "The shop’s pages, prices and texts",
+                    "topic": "Our pages, prices and texts",
                     "created_by": 2,
                     "created_at": 1749133800000,
                     "archived_at": null,
                     "member_count": 6,
                     "member_ids": null,
-                    "last_message_id": 551,
+                    "last_message_id": 552,
                     "last_message_at": 1773324960000
                   },
                   "user_id": 5,
@@ -4221,12 +4105,12 @@
                 "data": {
                   "membership": {
                     "channel_id": 3,
-                    "last_read_id": 551,
+                    "last_read_id": 552,
                     "notify": "default",
                     "unread_count": 0,
                     "mention_count": 0,
                     "unread_thread_ids": [],
-                    "counted_to": 551
+                    "counted_to": 552
                   }
                 }
               }
@@ -4251,7 +4135,7 @@
             "prove": null,
             "about": {
               "action": "Add somebody to a channel that you are in",
-              "workspace": "Harbour Bikes",
+              "workspace": "Stroopwafel Software",
               "lines": [
                 "@priya, into #contracts. They can then read what is written in it."
               ],
@@ -4267,7 +4151,7 @@
             "joined_at": 1773325800000
           },
           "events": {
-            "harbour-bikes": [
+            "stroopwafel": [
               {
                 "seq": 790,
                 "type": "member.joined",
@@ -4332,15 +4216,15 @@
           }
         },
         {
-          "command": "moot channel add-member photography tom",
+          "command": "moot channel add-member design daan",
           "operation": "channel.add_member",
           "input": {
-            "channel": "photography",
-            "user": "tom"
+            "channel": "design",
+            "user": "daan"
           },
           "error": {
             "code": "forbidden",
-            "message": "Join #photography first.",
+            "message": "Join #design first.",
             "field": null,
             "retry_after": null,
             "open_url": null,
@@ -4352,15 +4236,15 @@
           }
         },
         {
-          "command": "moot channel add-member summer-fair-2025 aiko",
+          "command": "moot channel add-member hackathon-2025 aiko",
           "operation": "channel.add_member",
           "input": {
-            "channel": "summer-fair-2025",
+            "channel": "hackathon-2025",
             "user": "aiko"
           },
           "error": {
             "code": "conflict",
-            "message": "#summer-fair-2025 is archived.",
+            "message": "#hackathon-2025 is archived.",
             "field": null,
             "retry_after": null,
             "open_url": null,
@@ -4393,7 +4277,7 @@
             "prove": null,
             "about": {
               "action": "Take somebody out of a channel",
-              "workspace": "Harbour Bikes",
+              "workspace": "Stroopwafel Software",
               "lines": [
                 "@aiko, out of #website"
               ],
@@ -4406,7 +4290,7 @@
           },
           "output": {},
           "events": {
-            "harbour-bikes": [
+            "stroopwafel": [
               {
                 "seq": 792,
                 "type": "member.left",
@@ -4416,13 +4300,13 @@
                     "id": 3,
                     "kind": "public",
                     "name": "website",
-                    "topic": "The shop’s pages, prices and texts",
+                    "topic": "Our pages, prices and texts",
                     "created_by": 2,
                     "created_at": 1749133800000,
                     "archived_at": null,
                     "member_count": 5,
                     "member_ids": null,
-                    "last_message_id": 551,
+                    "last_message_id": 552,
                     "last_message_at": 1773324960000
                   },
                   "user_id": 5,
@@ -4486,15 +4370,15 @@
           },
           "output": {
             "channel_id": 3,
-            "last_read_id": 551,
+            "last_read_id": 552,
             "notify": "default",
             "unread_count": 0,
             "mention_count": 0,
             "unread_thread_ids": [],
-            "counted_to": 551
+            "counted_to": 552
           },
           "events": {
-            "harbour-bikes": [
+            "stroopwafel": [
               {
                 "seq": 793,
                 "type": "read.updated",
@@ -4502,12 +4386,12 @@
                 "data": {
                   "membership": {
                     "channel_id": 3,
-                    "last_read_id": 551,
+                    "last_read_id": 552,
                     "notify": "default",
                     "unread_count": 0,
                     "mention_count": 0,
                     "unread_thread_ids": [],
-                    "counted_to": 551
+                    "counted_to": 552
                   }
                 }
               }
@@ -4536,14 +4420,14 @@
           }
         },
         {
-          "command": "moot channel mark-read photography",
+          "command": "moot channel mark-read design",
           "operation": "channel.mark_read",
           "input": {
-            "channel": "photography"
+            "channel": "design"
           },
           "error": {
             "code": "forbidden",
-            "message": "Join #photography first.",
+            "message": "Join #design first.",
             "field": null,
             "retry_after": null,
             "open_url": null,
@@ -4567,15 +4451,15 @@
           },
           "output": {
             "channel_id": 3,
-            "last_read_id": 551,
+            "last_read_id": 552,
             "notify": "mentions",
             "unread_count": 0,
             "mention_count": 0,
             "unread_thread_ids": [],
-            "counted_to": 551
+            "counted_to": 552
           },
           "events": {
-            "harbour-bikes": [
+            "stroopwafel": [
               {
                 "seq": 794,
                 "type": "notify.updated",
@@ -4584,12 +4468,12 @@
                   "notify": "mentions",
                   "membership": {
                     "channel_id": 3,
-                    "last_read_id": 551,
+                    "last_read_id": 552,
                     "notify": "mentions",
                     "unread_count": 0,
                     "mention_count": 0,
                     "unread_thread_ids": [],
-                    "counted_to": 551
+                    "counted_to": 552
                   }
                 }
               }
@@ -4619,15 +4503,15 @@
           }
         },
         {
-          "command": "moot channel set-notify photography none",
+          "command": "moot channel set-notify design none",
           "operation": "channel.set_notify",
           "input": {
-            "channel": "photography",
+            "channel": "design",
             "notify": "none"
           },
           "error": {
             "code": "forbidden",
-            "message": "Join #photography first.",
+            "message": "Join #design first.",
             "field": null,
             "retry_after": null,
             "open_url": null,
@@ -4659,7 +4543,7 @@
             "prove": null,
             "about": {
               "action": "Archive a channel",
-              "workspace": "Harbour Bikes",
+              "workspace": "Stroopwafel Software",
               "lines": [
                 "#ideas, 3 people"
               ],
@@ -4692,7 +4576,7 @@
             }
           },
           "events": {
-            "harbour-bikes": [
+            "stroopwafel": [
               {
                 "seq": 795,
                 "type": "channel.archived",
@@ -4789,7 +4673,7 @@
             }
           },
           "events": {
-            "harbour-bikes": [
+            "stroopwafel": [
               {
                 "seq": 796,
                 "type": "channel.unarchived",
@@ -4839,11 +4723,11 @@
     "dm.open": {
       "examples": [
         {
-          "command": "moot dm open tom priya",
+          "command": "moot dm open daan priya",
           "operation": "dm.open",
           "input": {
             "users": [
-              "tom",
+              "daan",
               "priya"
             ]
           },
@@ -4874,7 +4758,7 @@
             }
           },
           "events": {
-            "harbour-bikes": [
+            "stroopwafel": [
               {
                 "seq": 777,
                 "type": "channel.created",
@@ -4951,11 +4835,11 @@
           }
         },
         {
-          "command": "moot dm open mia",
+          "command": "moot dm open sanne",
           "operation": "dm.open",
           "input": {
             "users": [
-              "mia"
+              "sanne"
             ]
           },
           "output": {
@@ -4983,7 +4867,7 @@
             }
           },
           "events": {
-            "harbour-bikes": [
+            "stroopwafel": [
               {
                 "seq": 781,
                 "type": "channel.created",
@@ -5049,17 +4933,17 @@
           }
         },
         {
-          "command": "moot dm open noor tom",
+          "command": "moot dm open noor daan",
           "operation": "dm.open",
           "input": {
             "users": [
               "noor",
-              "tom"
+              "daan"
             ]
           },
           "error": {
             "code": "conflict",
-            "message": "Noor de Vries is deactivated.",
+            "message": "Noor el Amrani is deactivated.",
             "field": null,
             "retry_after": null,
             "open_url": null,
@@ -5084,12 +4968,12 @@
             "id": 12,
             "user_id": 5,
             "message_id": 527,
-            "name": "Tandem at sunset.webp",
+            "name": "List of invoices.webp",
             "type": "image/webp",
-            "size": 27646,
+            "size": 44102,
             "width": 1600,
             "height": 1000,
-            "url": "/harbour-bikes/files/12/Tandem%20at%20sunset.webp",
+            "url": "/stroopwafel/files/12/List%20of%20invoices.webp",
             "created_at": 1773320100000
           }
         }
@@ -5126,7 +5010,7 @@
           },
           "output": {
             "file": null,
-            "upload_url": "https://chat.example.com/harbour-bikes/api/v1/files?key=not-a-real-token",
+            "upload_url": "https://chat.example.com/stroopwafel/api/v1/files?key=not-a-real-token",
             "expires_at": 1773326400000
           }
         }
@@ -5146,15 +5030,15 @@
               "id": 12,
               "user_id": 5,
               "message_id": 527,
-              "name": "Tandem at sunset.webp",
+              "name": "List of invoices.webp",
               "type": "image/webp",
-              "size": 27646,
+              "size": 44102,
               "width": 1600,
               "height": 1000,
-              "url": "/harbour-bikes/files/12/Tandem%20at%20sunset.webp",
+              "url": "/stroopwafel/files/12/List%20of%20invoices.webp",
               "created_at": 1773320100000
             },
-            "download_url": "https://chat.example.com/harbour-bikes/files/12/Tandem%20at%20sunset.webp?key=not-a-real-token",
+            "download_url": "https://chat.example.com/stroopwafel/files/12/List%20of%20invoices.webp?key=not-a-real-token",
             "expires_at": 1773326400000,
             "content": null,
             "content_is_base64": false
@@ -5171,15 +5055,15 @@
               "id": 12,
               "user_id": 5,
               "message_id": 527,
-              "name": "Tandem at sunset.webp",
+              "name": "List of invoices.webp",
               "type": "image/webp",
-              "size": 27646,
+              "size": 44102,
               "width": 1600,
               "height": 1000,
-              "url": "/harbour-bikes/files/12/Tandem%20at%20sunset.webp",
+              "url": "/stroopwafel/files/12/List%20of%20invoices.webp",
               "created_at": 1773320100000
             },
-            "download_url": "https://chat.example.com/harbour-bikes/files/12/Tandem%20at%20sunset.webp?key=not-a-real-token",
+            "download_url": "https://chat.example.com/stroopwafel/files/12/List%20of%20invoices.webp?key=not-a-real-token",
             "expires_at": 1773326400000,
             "content": null,
             "content_is_base64": false
@@ -5227,9 +5111,9 @@
             "prove": null,
             "about": {
               "action": "Delete a file for everyone",
-              "workspace": "Harbour Bikes",
+              "workspace": "Stroopwafel Software",
               "lines": [
-                "“Tandem at sunset.webp”, 27.6 KB, from @aiko in #workshop"
+                "“List of invoices.webp”, 44.1 KB, from @aiko in #platform"
               ],
               "input": {
                 "file_id": 12,
@@ -5240,7 +5124,7 @@
           },
           "output": {},
           "events": {
-            "harbour-bikes": [
+            "stroopwafel": [
               {
                 "seq": 777,
                 "type": "message.updated",
@@ -5250,7 +5134,7 @@
                     "id": 527,
                     "channel_id": 2,
                     "user_id": 5,
-                    "text": "Four for the website. Which one goes on top?",
+                    "text": "Four pictures of 2.4 for the help pages. Is everything in them right?",
                     "thread_id": null,
                     "nonce": null,
                     "created_at": 1773320100000,
@@ -5264,36 +5148,36 @@
                         "id": 13,
                         "user_id": 5,
                         "message_id": 527,
-                        "name": "Chainrings.webp",
+                        "name": "Send a reminder.webp",
                         "type": "image/webp",
-                        "size": 21990,
+                        "size": 21980,
                         "width": 1200,
                         "height": 900,
-                        "url": "/harbour-bikes/files/13/Chainrings.webp",
+                        "url": "/stroopwafel/files/13/Send%20a%20reminder.webp",
                         "created_at": 1773320100000
                       },
                       {
                         "id": 14,
                         "user_id": 5,
                         "message_id": 527,
-                        "name": "Leather saddle.webp",
+                        "name": "Invoice on a phone.webp",
                         "type": "image/webp",
-                        "size": 12504,
+                        "size": 20890,
                         "width": 900,
                         "height": 1200,
-                        "url": "/harbour-bikes/files/14/Leather%20saddle.webp",
+                        "url": "/stroopwafel/files/14/Invoice%20on%20a%20phone.webp",
                         "created_at": 1773320100000
                       },
                       {
                         "id": 15,
                         "user_id": 5,
                         "message_id": 527,
-                        "name": "Coffee and a drawing.webp",
+                        "name": "Choose a year.webp",
                         "type": "image/webp",
-                        "size": 17484,
+                        "size": 24550,
                         "width": 1200,
                         "height": 1200,
-                        "url": "/harbour-bikes/files/15/Coffee%20and%20a%20drawing.webp",
+                        "url": "/stroopwafel/files/15/Choose%20a%20year.webp",
                         "created_at": 1773320100000
                       }
                     ],
@@ -5361,22 +5245,22 @@
               {
                 "id": 1,
                 "kind": "human",
-                "handle": "mia",
-                "name": "Mia Larsen",
+                "handle": "sanne",
+                "name": "Sanne de Vries",
                 "role": "owner",
                 "status": "",
-                "avatar_url": "/harbour-bikes/files/1/me.png",
+                "avatar_url": "/stroopwafel/files/1/me.png",
                 "created_at": 1747405800000,
                 "deactivated_at": null
               },
               {
                 "id": 2,
                 "kind": "human",
-                "handle": "tom",
-                "name": "Tom Becker",
+                "handle": "daan",
+                "name": "Daan Visser",
                 "role": "admin",
                 "status": "",
-                "avatar_url": "/harbour-bikes/files/2/me.png",
+                "avatar_url": "/stroopwafel/files/2/me.png",
                 "created_at": 1747405800000,
                 "deactivated_at": null
               },
@@ -5386,19 +5270,19 @@
                 "handle": "priya",
                 "name": "Priya Nair",
                 "role": "member",
-                "status": "At the workshop",
-                "avatar_url": "/harbour-bikes/files/3/me.png",
+                "status": "In the office",
+                "avatar_url": "/stroopwafel/files/3/me.png",
                 "created_at": 1747405800000,
                 "deactivated_at": null
               },
               {
                 "id": 4,
                 "kind": "human",
-                "handle": "jonas",
-                "name": "Jonas Weber",
+                "handle": "bram",
+                "name": "Bram Jansen",
                 "role": "member",
                 "status": "",
-                "avatar_url": "/harbour-bikes/files/4/me.png",
+                "avatar_url": "/stroopwafel/files/4/me.png",
                 "created_at": 1747405800000,
                 "deactivated_at": null
               },
@@ -5427,8 +5311,8 @@
               {
                 "id": 7,
                 "kind": "human",
-                "handle": "lucia",
-                "name": "Lucía Fernández",
+                "handle": "fleur",
+                "name": "Fleur Daniëls",
                 "role": "member",
                 "status": "",
                 "avatar_url": null,
@@ -5460,8 +5344,8 @@
               {
                 "id": 10,
                 "kind": "human",
-                "handle": "maximiliane-hohenberg",
-                "name": "Maximiliane von Hohenberg-Lichtenstein",
+                "handle": "jeroen-van-oldenbarnevelt",
+                "name": "Jeroen van Oldenbarnevelt-Hoogendoorn",
                 "role": "member",
                 "status": "",
                 "avatar_url": null,
@@ -5472,7 +5356,7 @@
                 "id": 11,
                 "kind": "human",
                 "handle": "noor",
-                "name": "Noor de Vries",
+                "name": "Noor el Amrani",
                 "role": "member",
                 "status": "",
                 "avatar_url": null,
@@ -5482,8 +5366,8 @@
               {
                 "id": 12,
                 "kind": "bot",
-                "handle": "workshop-bot",
-                "name": "Workshop bot",
+                "handle": "deploys-bot",
+                "name": "Deploys",
                 "role": "member",
                 "status": "",
                 "avatar_url": null,
@@ -5503,19 +5387,19 @@
     "user.show": {
       "examples": [
         {
-          "command": "moot user show tom",
+          "command": "moot user show daan",
           "operation": "user.show",
           "input": {
-            "user": "tom"
+            "user": "daan"
           },
           "output": {
             "id": 2,
             "kind": "human",
-            "handle": "tom",
-            "name": "Tom Becker",
+            "handle": "daan",
+            "name": "Daan Visser",
             "role": "admin",
             "status": "",
-            "avatar_url": "/harbour-bikes/files/2/me.png",
+            "avatar_url": "/stroopwafel/files/2/me.png",
             "created_at": 1747405800000,
             "deactivated_at": null
           }
@@ -5546,17 +5430,17 @@
     "user.create_bot": {
       "examples": [
         {
-          "command": "moot user create-bot stock-bot \"Stock bot\"",
+          "command": "moot user create-bot report-bot \"Report bot\"",
           "operation": "user.create_bot",
           "input": {
-            "handle": "stock-bot",
-            "name": "Stock bot"
+            "handle": "report-bot",
+            "name": "Report bot"
           },
           "output": {
             "id": 13,
             "kind": "bot",
-            "handle": "stock-bot",
-            "name": "Stock bot",
+            "handle": "report-bot",
+            "name": "Report bot",
             "role": "member",
             "status": "",
             "avatar_url": null,
@@ -5564,7 +5448,7 @@
             "deactivated_at": null
           },
           "events": {
-            "harbour-bikes": [
+            "stroopwafel": [
               {
                 "seq": 777,
                 "type": "user.created",
@@ -5573,8 +5457,8 @@
                   "user": {
                     "id": 13,
                     "kind": "bot",
-                    "handle": "stock-bot",
-                    "name": "Stock bot",
+                    "handle": "report-bot",
+                    "name": "Report bot",
                     "role": "member",
                     "status": "",
                     "avatar_url": null,
@@ -5587,11 +5471,11 @@
           }
         },
         {
-          "command": "moot token create server --user stock-bot",
+          "command": "moot token create server --user report-bot",
           "operation": "token.create",
           "input": {
             "name": "server",
-            "user": "stock-bot"
+            "user": "report-bot"
           },
           "asks": {
             "code": "needs_person",
@@ -5604,9 +5488,9 @@
             "prove": null,
             "about": {
               "action": "Create an access token",
-              "workspace": "Harbour Bikes",
+              "workspace": "Stroopwafel Software",
               "lines": [
-                "“server”, for @stock-bot, may write"
+                "“server”, for @report-bot, may write"
               ],
               "input": {
                 "name": "server",
@@ -5635,11 +5519,11 @@
       ],
       "errors": [
         {
-          "command": "moot user create-bot tom \"Tom’s bot\"",
+          "command": "moot user create-bot daan \"Daan’s bot\"",
           "operation": "user.create_bot",
           "input": {
-            "handle": "tom",
-            "name": "Tom’s bot"
+            "handle": "daan",
+            "name": "Daan’s bot"
           },
           "error": {
             "code": "conflict",
@@ -5659,27 +5543,27 @@
     "user.update": {
       "examples": [
         {
-          "command": "moot user update --status \"At the workshop\"",
+          "command": "moot user update --status \"In the office\"",
           "operation": "user.update",
           "input": {
-            "status": "At the workshop"
+            "status": "In the office"
           },
           "output": {
             "user": {
               "id": 1,
               "kind": "human",
-              "handle": "mia",
-              "name": "Mia Larsen",
+              "handle": "sanne",
+              "name": "Sanne de Vries",
               "role": "owner",
-              "status": "At the workshop",
-              "avatar_url": "/harbour-bikes/files/1/me.png",
+              "status": "In the office",
+              "avatar_url": "/stroopwafel/files/1/me.png",
               "created_at": 1747405800000,
               "deactivated_at": null
             },
             "notify": "mentions"
           },
           "events": {
-            "harbour-bikes": [
+            "stroopwafel": [
               {
                 "seq": 778,
                 "type": "user.updated",
@@ -5688,11 +5572,11 @@
                   "user": {
                     "id": 1,
                     "kind": "human",
-                    "handle": "mia",
-                    "name": "Mia Larsen",
+                    "handle": "sanne",
+                    "name": "Sanne de Vries",
                     "role": "owner",
-                    "status": "At the workshop",
-                    "avatar_url": "/harbour-bikes/files/1/me.png",
+                    "status": "In the office",
+                    "avatar_url": "/stroopwafel/files/1/me.png",
                     "created_at": 1747405800000,
                     "deactivated_at": null
                   }
@@ -5702,18 +5586,18 @@
           }
         },
         {
-          "command": "moot user update --user stock-bot --name \"Stock\"",
+          "command": "moot user update --user report-bot --name \"Reports\"",
           "operation": "user.update",
           "input": {
-            "name": "Stock",
-            "user": "stock-bot"
+            "name": "Reports",
+            "user": "report-bot"
           },
           "output": {
             "user": {
               "id": 13,
               "kind": "bot",
-              "handle": "stock-bot",
-              "name": "Stock",
+              "handle": "report-bot",
+              "name": "Reports",
               "role": "member",
               "status": "",
               "avatar_url": null,
@@ -5723,7 +5607,7 @@
             "notify": "mentions"
           },
           "events": {
-            "harbour-bikes": [
+            "stroopwafel": [
               {
                 "seq": 779,
                 "type": "user.updated",
@@ -5732,8 +5616,8 @@
                   "user": {
                     "id": 13,
                     "kind": "bot",
-                    "handle": "stock-bot",
-                    "name": "Stock",
+                    "handle": "report-bot",
+                    "name": "Reports",
                     "role": "member",
                     "status": "",
                     "avatar_url": null,
@@ -5768,11 +5652,11 @@
           }
         },
         {
-          "command": "moot user update --user tom --name \"Tom\"",
+          "command": "moot user update --user daan --name \"Daan\"",
           "operation": "user.update",
           "input": {
-            "name": "Tom",
-            "user": "tom"
+            "name": "Daan",
+            "user": "daan"
           },
           "error": {
             "code": "forbidden",
@@ -5788,11 +5672,11 @@
           }
         },
         {
-          "command": "moot user update --user workshop-bot --handle tom",
+          "command": "moot user update --user deploys-bot --handle daan",
           "operation": "user.update",
           "input": {
-            "handle": "tom",
-            "user": "workshop-bot"
+            "handle": "daan",
+            "user": "deploys-bot"
           },
           "error": {
             "code": "conflict",
@@ -5829,7 +5713,7 @@
             "prove": null,
             "about": {
               "action": "Change somebody’s role",
-              "workspace": "Harbour Bikes",
+              "workspace": "Stroopwafel Software",
               "lines": [
                 "@priya, “Priya Nair”: from member to admin"
               ],
@@ -5846,13 +5730,13 @@
             "handle": "priya",
             "name": "Priya Nair",
             "role": "admin",
-            "status": "At the workshop",
-            "avatar_url": "/harbour-bikes/files/3/me.png",
+            "status": "In the office",
+            "avatar_url": "/stroopwafel/files/3/me.png",
             "created_at": 1747405800000,
             "deactivated_at": null
           },
           "events": {
-            "harbour-bikes": [
+            "stroopwafel": [
               {
                 "seq": 780,
                 "type": "user.updated",
@@ -5864,8 +5748,8 @@
                     "handle": "priya",
                     "name": "Priya Nair",
                     "role": "admin",
-                    "status": "At the workshop",
-                    "avatar_url": "/harbour-bikes/files/3/me.png",
+                    "status": "In the office",
+                    "avatar_url": "/stroopwafel/files/3/me.png",
                     "created_at": 1747405800000,
                     "deactivated_at": null
                   }
@@ -5897,10 +5781,10 @@
           }
         },
         {
-          "command": "moot user set-role mia member",
+          "command": "moot user set-role sanne member",
           "operation": "user.set_role",
           "input": {
-            "user": "mia",
+            "user": "sanne",
             "role": "member"
           },
           "error": {
@@ -5937,7 +5821,7 @@
             "prove": null,
             "about": {
               "action": "Take somebody out of the workspace",
-              "workspace": "Harbour Bikes",
+              "workspace": "Stroopwafel Software",
               "lines": [
                 "@priya, “Priya Nair”",
                 "Open invite links stop working, so make new ones. Bots whose token they made, and webhooks they made, stop until an admin makes new ones.",
@@ -5955,13 +5839,13 @@
             "handle": "priya",
             "name": "Priya Nair",
             "role": "admin",
-            "status": "At the workshop",
-            "avatar_url": "/harbour-bikes/files/3/me.png",
+            "status": "In the office",
+            "avatar_url": "/stroopwafel/files/3/me.png",
             "created_at": 1747405800000,
             "deactivated_at": 1773325800000
           },
           "events": {
-            "harbour-bikes": [
+            "stroopwafel": [
               {
                 "seq": 781,
                 "type": "user.deactivated",
@@ -5973,8 +5857,8 @@
                     "handle": "priya",
                     "name": "Priya Nair",
                     "role": "admin",
-                    "status": "At the workshop",
-                    "avatar_url": "/harbour-bikes/files/3/me.png",
+                    "status": "In the office",
+                    "avatar_url": "/stroopwafel/files/3/me.png",
                     "created_at": 1747405800000,
                     "deactivated_at": 1773325800000
                   }
@@ -6005,10 +5889,10 @@
           }
         },
         {
-          "command": "moot user deactivate mia",
+          "command": "moot user deactivate sanne",
           "operation": "user.deactivate",
           "input": {
-            "user": "mia"
+            "user": "sanne"
           },
           "error": {
             "code": "conflict",
@@ -6039,13 +5923,13 @@
             "handle": "priya",
             "name": "Priya Nair",
             "role": "member",
-            "status": "At the workshop",
-            "avatar_url": "/harbour-bikes/files/3/me.png",
+            "status": "In the office",
+            "avatar_url": "/stroopwafel/files/3/me.png",
             "created_at": 1747405800000,
             "deactivated_at": null
           },
           "events": {
-            "harbour-bikes": [
+            "stroopwafel": [
               {
                 "seq": 782,
                 "type": "user.updated",
@@ -6057,8 +5941,8 @@
                     "handle": "priya",
                     "name": "Priya Nair",
                     "role": "member",
-                    "status": "At the workshop",
-                    "avatar_url": "/harbour-bikes/files/3/me.png",
+                    "status": "In the office",
+                    "avatar_url": "/stroopwafel/files/3/me.png",
                     "created_at": 1747405800000,
                     "deactivated_at": null
                   }
@@ -6149,7 +6033,7 @@
             "prove": null,
             "about": {
               "action": "Create a link that lets people in",
-              "workspace": "Harbour Bikes",
+              "workspace": "Stroopwafel Software",
               "lines": [
                 "10 people, for 7 days"
               ],
@@ -6169,7 +6053,7 @@
               "max_uses": 10,
               "uses": 0
             },
-            "url": "https://chat.example.com/harbour-bikes/invite#not-a-real-invite"
+            "url": "https://chat.example.com/stroopwafel/invite#not-a-real-invite"
           }
         },
         {
@@ -6190,7 +6074,7 @@
             "prove": null,
             "about": {
               "action": "Create a link that lets people in",
-              "workspace": "Harbour Bikes",
+              "workspace": "Stroopwafel Software",
               "lines": [
                 "1 person, for 1 day"
               ],
@@ -6210,7 +6094,7 @@
               "max_uses": 1,
               "uses": 0
             },
-            "url": "https://chat.example.com/harbour-bikes/invite#not-a-real-invite"
+            "url": "https://chat.example.com/stroopwafel/invite#not-a-real-invite"
           }
         }
       ],
@@ -6235,7 +6119,7 @@
             "prove": null,
             "about": {
               "action": "Revoke an invite, so that nobody can join with it",
-              "workspace": "Harbour Bikes",
+              "workspace": "Stroopwafel Software",
               "lines": [
                 "made by @priya, 0 of 1 used, works until 13 March"
               ],
@@ -6273,20 +6157,20 @@
     "workspace.update": {
       "examples": [
         {
-          "command": "moot workspace update --name \"Harbour Cycles\"",
+          "command": "moot workspace update --name \"Stroopwafel Apps\"",
           "operation": "workspace.update",
           "input": {
-            "name": "Harbour Cycles"
+            "name": "Stroopwafel Apps"
           },
           "output": {
             "id": 1,
-            "address": "harbour-bikes",
-            "name": "Harbour Cycles",
+            "address": "stroopwafel",
+            "name": "Stroopwafel Apps",
             "general_channel_id": 1,
             "created_at": 1747405800000
           },
           "events": {
-            "harbour-bikes": [
+            "stroopwafel": [
               {
                 "seq": 777,
                 "type": "workspace.updated",
@@ -6294,8 +6178,8 @@
                 "data": {
                   "workspace": {
                     "id": 1,
-                    "address": "harbour-bikes",
-                    "name": "Harbour Cycles",
+                    "address": "stroopwafel",
+                    "name": "Stroopwafel Apps",
                     "general_channel_id": 1,
                     "created_at": 1747405800000
                   }
@@ -6330,7 +6214,7 @@
               {
                 "id": 2,
                 "user_id": 1,
-                "name": "stock-count script",
+                "name": "daily report",
                 "may": "read",
                 "manage_until": null,
                 "created_by": 1,
@@ -6392,10 +6276,10 @@
           }
         },
         {
-          "command": "moot token list --user tom",
+          "command": "moot token list --user daan",
           "operation": "token.list",
           "input": {
-            "user": "tom"
+            "user": "daan"
           },
           "error": {
             "code": "forbidden",
@@ -6431,9 +6315,9 @@
             "prove": null,
             "about": {
               "action": "Create an access token",
-              "workspace": "Harbour Bikes",
+              "workspace": "Stroopwafel Software",
               "lines": [
-                "“laptop”, for @mia, may write"
+                "“laptop”, for @sanne, may write"
               ],
               "input": {
                 "name": "laptop",
@@ -6478,9 +6362,9 @@
             "prove": null,
             "about": {
               "action": "Create an access token",
-              "workspace": "Harbour Bikes",
+              "workspace": "Stroopwafel Software",
               "lines": [
-                "“clean-up”, for @mia, may manage until 13 March"
+                "“clean-up”, for @sanne, may manage until 13 March"
               ],
               "input": {
                 "name": "clean-up",
@@ -6508,10 +6392,10 @@
           }
         },
         {
-          "command": "moot token create stock-count --may read",
+          "command": "moot token create daily-report --may read",
           "operation": "token.create",
           "input": {
-            "name": "stock-count",
+            "name": "daily-report",
             "may": "read"
           },
           "asks": {
@@ -6525,12 +6409,12 @@
             "prove": null,
             "about": {
               "action": "Create an access token",
-              "workspace": "Harbour Bikes",
+              "workspace": "Stroopwafel Software",
               "lines": [
-                "“stock-count”, for @mia, may read"
+                "“daily-report”, for @sanne, may read"
               ],
               "input": {
-                "name": "stock-count",
+                "name": "daily-report",
                 "user": 1,
                 "may": "read"
               }
@@ -6541,7 +6425,7 @@
             "token": {
               "id": 7,
               "user_id": 1,
-              "name": "stock-count",
+              "name": "daily-report",
               "may": "read",
               "manage_until": null,
               "created_by": 1,
@@ -6576,11 +6460,11 @@
           }
         },
         {
-          "command": "moot token create laptop --user tom",
+          "command": "moot token create laptop --user daan",
           "operation": "token.create",
           "input": {
             "name": "laptop",
-            "user": "tom"
+            "user": "daan"
           },
           "error": {
             "code": "forbidden",
@@ -6616,9 +6500,9 @@
             "prove": null,
             "about": {
               "action": "Revoke an access token",
-              "workspace": "Harbour Bikes",
+              "workspace": "Stroopwafel Software",
               "lines": [
-                "“clean-up”, of @mia, last used 20 hours ago"
+                "“clean-up”, of @sanne, last used 20 hours ago"
               ],
               "input": {
                 "token_id": 3
@@ -6662,7 +6546,7 @@
               {
                 "id": 1,
                 "kind": "incoming",
-                "name": "Workshop bot",
+                "name": "Deploys",
                 "channel_id": 5,
                 "user_id": 12,
                 "host": null,
@@ -6677,10 +6561,10 @@
               {
                 "id": 2,
                 "kind": "outgoing",
-                "name": "status.harbour-bikes.example",
+                "name": "status.stroopwafel.example",
                 "channel_id": null,
                 "user_id": null,
-                "host": "status.harbour-bikes.example",
+                "host": "status.stroopwafel.example",
                 "created_by": 2,
                 "created_at": 1769869800000,
                 "arrived_at": null,
@@ -6720,7 +6604,7 @@
             "prove": null,
             "about": {
               "action": "Create a webhook",
-              "workspace": "Harbour Bikes",
+              "workspace": "Stroopwafel Software",
               "lines": [
                 "“Deploys”, into #deploys"
               ],
@@ -6748,11 +6632,11 @@
               "waiting": 0,
               "last_hour": 0
             },
-            "post_url": "https://chat.example.com/harbour-bikes/hooks/not-a-real-token",
+            "post_url": "https://chat.example.com/stroopwafel/hooks/not-a-real-token",
             "secret": null
           },
           "events": {
-            "harbour-bikes": [
+            "stroopwafel": [
               {
                 "seq": 777,
                 "type": "user.created",
@@ -6830,7 +6714,7 @@
             "prove": null,
             "about": {
               "action": "Create a webhook",
-              "workspace": "Harbour Bikes",
+              "workspace": "Stroopwafel Software",
               "lines": [
                 "“status.example.com”, to status.example.com. It gets what is written in public channels."
               ],
@@ -6886,16 +6770,16 @@
           }
         },
         {
-          "command": "moot webhook create incoming --name Deploys --channel photography",
+          "command": "moot webhook create incoming --name Deploys --channel design",
           "operation": "webhook.create",
           "input": {
             "kind": "incoming",
             "name": "Deploys",
-            "channel": "photography"
+            "channel": "design"
           },
           "error": {
             "code": "forbidden",
-            "message": "Join #photography first.",
+            "message": "Join #design first.",
             "field": null,
             "retry_after": null,
             "open_url": null,
@@ -6907,16 +6791,16 @@
           }
         },
         {
-          "command": "moot webhook create incoming --name Deploys --channel summer-fair-2025",
+          "command": "moot webhook create incoming --name Deploys --channel hackathon-2025",
           "operation": "webhook.create",
           "input": {
             "kind": "incoming",
             "name": "Deploys",
-            "channel": "summer-fair-2025"
+            "channel": "hackathon-2025"
           },
           "error": {
             "code": "conflict",
-            "message": "#summer-fair-2025 is archived.",
+            "message": "#hackathon-2025 is archived.",
             "field": null,
             "retry_after": null,
             "open_url": null,
@@ -6948,7 +6832,7 @@
             "prove": null,
             "about": {
               "action": "Delete a webhook",
-              "workspace": "Harbour Bikes",
+              "workspace": "Stroopwafel Software",
               "lines": [
                 "“Deploys”, into #deploys"
               ],
@@ -6960,7 +6844,7 @@
           },
           "output": {},
           "events": {
-            "harbour-bikes": [
+            "stroopwafel": [
               {
                 "seq": 780,
                 "type": "user.deactivated",
@@ -7016,11 +6900,11 @@
               "user": {
                 "id": 1,
                 "kind": "human",
-                "handle": "mia",
-                "name": "Mia Larsen",
+                "handle": "sanne",
+                "name": "Sanne de Vries",
                 "role": "owner",
                 "status": "",
-                "avatar_url": "/harbour-bikes/files/1/me.png",
+                "avatar_url": "/stroopwafel/files/1/me.png",
                 "created_at": 1747405800000,
                 "deactivated_at": null
               },
@@ -7028,8 +6912,8 @@
             },
             "workspace": {
               "id": 1,
-              "address": "harbour-bikes",
-              "name": "Harbour Bikes",
+              "address": "stroopwafel",
+              "name": "Stroopwafel Software",
               "general_channel_id": 1,
               "created_at": 1747405800000
             },
@@ -7037,22 +6921,22 @@
               {
                 "id": 1,
                 "kind": "human",
-                "handle": "mia",
-                "name": "Mia Larsen",
+                "handle": "sanne",
+                "name": "Sanne de Vries",
                 "role": "owner",
                 "status": "",
-                "avatar_url": "/harbour-bikes/files/1/me.png",
+                "avatar_url": "/stroopwafel/files/1/me.png",
                 "created_at": 1747405800000,
                 "deactivated_at": null
               },
               {
                 "id": 2,
                 "kind": "human",
-                "handle": "tom",
-                "name": "Tom Becker",
+                "handle": "daan",
+                "name": "Daan Visser",
                 "role": "admin",
                 "status": "",
-                "avatar_url": "/harbour-bikes/files/2/me.png",
+                "avatar_url": "/stroopwafel/files/2/me.png",
                 "created_at": 1747405800000,
                 "deactivated_at": null
               },
@@ -7062,19 +6946,19 @@
                 "handle": "priya",
                 "name": "Priya Nair",
                 "role": "member",
-                "status": "At the workshop",
-                "avatar_url": "/harbour-bikes/files/3/me.png",
+                "status": "In the office",
+                "avatar_url": "/stroopwafel/files/3/me.png",
                 "created_at": 1747405800000,
                 "deactivated_at": null
               },
               {
                 "id": 4,
                 "kind": "human",
-                "handle": "jonas",
-                "name": "Jonas Weber",
+                "handle": "bram",
+                "name": "Bram Jansen",
                 "role": "member",
                 "status": "",
-                "avatar_url": "/harbour-bikes/files/4/me.png",
+                "avatar_url": "/stroopwafel/files/4/me.png",
                 "created_at": 1747405800000,
                 "deactivated_at": null
               },
@@ -7103,8 +6987,8 @@
               {
                 "id": 7,
                 "kind": "human",
-                "handle": "lucia",
-                "name": "Lucía Fernández",
+                "handle": "fleur",
+                "name": "Fleur Daniëls",
                 "role": "member",
                 "status": "",
                 "avatar_url": null,
@@ -7136,8 +7020,8 @@
               {
                 "id": 10,
                 "kind": "human",
-                "handle": "maximiliane-hohenberg",
-                "name": "Maximiliane von Hohenberg-Lichtenstein",
+                "handle": "jeroen-van-oldenbarnevelt",
+                "name": "Jeroen van Oldenbarnevelt-Hoogendoorn",
                 "role": "member",
                 "status": "",
                 "avatar_url": null,
@@ -7148,7 +7032,7 @@
                 "id": 11,
                 "kind": "human",
                 "handle": "noor",
-                "name": "Noor de Vries",
+                "name": "Noor el Amrani",
                 "role": "member",
                 "status": "",
                 "avatar_url": null,
@@ -7158,8 +7042,8 @@
               {
                 "id": 12,
                 "kind": "bot",
-                "handle": "workshop-bot",
-                "name": "Workshop bot",
+                "handle": "deploys-bot",
+                "name": "Deploys",
                 "role": "member",
                 "status": "",
                 "avatar_url": null,
@@ -7172,7 +7056,7 @@
                 "id": 1,
                 "kind": "public",
                 "name": "general",
-                "topic": "Who is where, deliveries and visitors. News for everyone at Harbour Bikes.",
+                "topic": "Who is where, new versions and visitors. News for everyone at Stroopwafel Software.",
                 "created_by": 1,
                 "created_at": 1747405800000,
                 "archived_at": null,
@@ -7193,8 +7077,8 @@
               {
                 "id": 2,
                 "kind": "public",
-                "name": "workshop",
-                "topic": "What is on the stand, and photos of it",
+                "name": "platform",
+                "topic": "What the app runs on: servers, database and tests",
                 "created_by": 2,
                 "created_at": 1748269800000,
                 "archived_at": null,
@@ -7216,13 +7100,13 @@
                 "id": 3,
                 "kind": "public",
                 "name": "website",
-                "topic": "The shop’s pages, prices and texts",
+                "topic": "Our pages, prices and texts",
                 "created_by": 2,
                 "created_at": 1749133800000,
                 "archived_at": null,
                 "member_count": 5,
                 "member_ids": null,
-                "last_message_id": 551,
+                "last_message_id": 552,
                 "last_message_at": 1773324960000,
                 "me": {
                   "channel_id": 3,
@@ -7231,14 +7115,14 @@
                   "unread_count": 3,
                   "mention_count": 1,
                   "unread_thread_ids": [],
-                  "counted_to": 551
+                  "counted_to": 552
                 }
               },
               {
                 "id": 4,
                 "kind": "public",
-                "name": "summer-fair-2025",
-                "topic": "Our stand at the summer fair",
+                "name": "hackathon-2025",
+                "topic": "Two days to build what isn’t on our plan",
                 "created_by": 3,
                 "created_at": 1749997800000,
                 "archived_at": 1756045800000,
@@ -7282,7 +7166,7 @@
                 "id": 6,
                 "kind": "public",
                 "name": "random",
-                "topic": "Anything that has nothing to do with bikes",
+                "topic": "Anything that has nothing to do with work",
                 "created_by": 1,
                 "created_at": 1753453800000,
                 "archived_at": null,
@@ -7292,7 +7176,7 @@
                 "last_message_at": 1773320280000,
                 "me": {
                   "channel_id": 6,
-                  "last_read_id": 345,
+                  "last_read_id": 347,
                   "notify": "none",
                   "unread_count": 6,
                   "mention_count": 0,
@@ -7303,8 +7187,8 @@
               {
                 "id": 8,
                 "kind": "public",
-                "name": "customer-support-and-warranty-claims-europe-2026",
-                "topic": "Claims, returns and spare parts",
+                "name": "customer-support-and-refund-requests-europe-2026",
+                "topic": "Refunds, and questions that need more than one of us",
                 "created_by": 7,
                 "created_at": 1767277800000,
                 "archived_at": null,
@@ -7357,7 +7241,7 @@
                   1,
                   2
                 ],
-                "last_message_id": 548,
+                "last_message_id": 549,
                 "last_message_at": 1773324840000,
                 "me": {
                   "channel_id": 10,
@@ -7366,7 +7250,7 @@
                   "unread_count": 1,
                   "mention_count": 1,
                   "unread_thread_ids": [],
-                  "counted_to": 548
+                  "counted_to": 549
                 }
               },
               {
@@ -7512,11 +7396,11 @@
                   "message": {
                     "id": 559,
                     "channel_id": 1,
-                    "user_id": 6,
-                    "text": "The scarf stays. Noor would want to know.",
+                    "user_id": 9,
+                    "text": "the names, Sam’s button and the totals. I need Omar’s index for the totals",
                     "thread_id": 542,
                     "nonce": null,
-                    "created_at": 1773325440000,
+                    "created_at": 1773325380000,
                     "edited_at": null,
                     "deleted_at": null,
                     "reply_count": 0,
@@ -7527,23 +7411,23 @@
                     "named_user_ids": [],
                     "for_user_ids": [
                       1,
+                      2,
                       3,
                       4,
-                      5,
+                      6,
                       7,
                       8,
-                      9,
                       10
                     ]
                   },
                   "thread": {
                     "id": 542,
                     "reply_count": 13,
-                    "last_reply_at": 1773325440000,
+                    "last_reply_at": 1773325380000,
                     "reply_user_ids": [
-                      6,
                       9,
-                      1
+                      1,
+                      4
                     ]
                   }
                 }
@@ -7557,7 +7441,7 @@
                     "id": 560,
                     "channel_id": 1,
                     "user_id": 2,
-                    "text": "Helmets, please. Both of you.",
+                    "text": "Then I’ll take out the retry, so we notice if it ever comes back.",
                     "thread_id": null,
                     "nonce": null,
                     "created_at": 1773325440000,
@@ -7583,7 +7467,7 @@
                     "id": 561,
                     "channel_id": 1,
                     "user_id": 2,
-                    "text": "The lamp is in the van. I’m bringing it in five minutes.",
+                    "text": "I’m reviewing 482 now, so you can use it this afternoon.",
                     "thread_id": 542,
                     "nonce": null,
                     "created_at": 1773325500000,
@@ -7599,7 +7483,6 @@
                       1,
                       3,
                       4,
-                      5,
                       6,
                       7,
                       8,
@@ -7613,8 +7496,8 @@
                     "last_reply_at": 1773325500000,
                     "reply_user_ids": [
                       2,
-                      6,
-                      9
+                      9,
+                      1
                     ]
                   }
                 }
@@ -7790,14 +7673,14 @@
           }
         },
         {
-          "command": "moot typing start photography",
+          "command": "moot typing start design",
           "operation": "typing.start",
           "input": {
-            "channel": "photography"
+            "channel": "design"
           },
           "error": {
             "code": "forbidden",
-            "message": "Join #photography first.",
+            "message": "Join #design first.",
             "field": null,
             "retry_after": null,
             "open_url": null,
@@ -7809,14 +7692,14 @@
           }
         },
         {
-          "command": "moot typing start summer-fair-2025",
+          "command": "moot typing start hackathon-2025",
           "operation": "typing.start",
           "input": {
-            "channel": "summer-fair-2025"
+            "channel": "hackathon-2025"
           },
           "error": {
             "code": "conflict",
-            "message": "#summer-fair-2025 is archived.",
+            "message": "#hackathon-2025 is archived.",
             "field": null,
             "retry_after": null,
             "open_url": null,
@@ -7846,7 +7729,7 @@
             "prove": null,
             "about": {
               "action": "Send notifications to a browser",
-              "workspace": "Harbour Bikes",
+              "workspace": "Stroopwafel Software",
               "lines": [
                 "To the browser in which you say yes."
               ],

@@ -13,13 +13,13 @@ const pick = async (page: Page, name: string, item: string) => {
 const nothingHere = (page: Page) => page.getByRole("heading", { name: "This page doesn’t exist" });
 
 test("E5-02 roles @webkit", async ({ server }) => {
-  const mia = await server.setup(), ben = await server.join("ben", "Ben Okafor"), cara = await server.join("cara", "Cara Diaz");
-  const page = await mia.open("/settings/people"), his = await ben.open("/settings/people"), hers = await cara.open("/settings/workspace");
+  const sanne = await server.setup(), ben = await server.join("ben", "Ben Okafor"), cara = await server.join("cara", "Cara Diaz");
+  const page = await sanne.open("/settings/people"), his = await ben.open("/settings/people"), hers = await cara.open("/settings/workspace");
   await expect(nothingHere(hers)).toBeVisible();
   // A member sees who is there, and can write to them. Nobody has anything to press at themselves.
   const more = his.getByRole("button", { name: /^More about/ }), link = his.getByRole("navigation", { name: "Settings" }).getByRole("link", { name: "Workspace" });
-  await expect(rowOf(his, "Mia Larsen")).toContainText("Owner");
-  await expect(rowOf(his, "Mia Larsen").getByRole("button")).toHaveText(["Message"]);
+  await expect(rowOf(his, "Sanne de Vries")).toContainText("Owner");
+  await expect(rowOf(his, "Sanne de Vries").getByRole("button")).toHaveText(["Message"]);
   await expect(rowOf(his, "Ben Okafor").getByRole("button")).toHaveCount(0);
   await expect(more).toHaveCount(0);
   await expect(link).toHaveCount(0);
@@ -59,23 +59,23 @@ test("E5-02 roles @webkit", async ({ server }) => {
   await expect(link).toHaveCount(0);
   await expect(nothingHere(hers)).toBeVisible();
 
-  await expect(mia.api("user.set_role", { user: "mia", role: "member" })).rejects.toThrow("Make someone else an owner first.");
+  await expect(sanne.api("user.set_role", { user: "sanne", role: "member" })).rejects.toThrow("Make someone else an owner first.");
   await pick(page, "Cara Diaz", "Make owner");
   const equal = page.getByRole("alertdialog", { name: "Make Cara Diaz an owner?" });
   await expect(equal).toContainText("An owner can do everything you can, also change your role or deactivate you.");
   await equal.getByRole("button", { name: "Make owner" }).click();
   await expect(rowOf(page, "Cara Diaz")).toContainText("Owner");
-  await cara.api("user.set_role", { user: "mia", role: "member" });
+  await cara.api("user.set_role", { user: "sanne", role: "member" });
   await expect(page.getByRole("button", { name: /^More about/ })).toHaveCount(0);
 });
 
 test("E5-03 a deactivated user @webkit", async ({ server, page: stranger, expectErrors }) => {
-  const mia = await server.setup();
-  await mia.api("workspace.create", { name: "Other", address: "other" });
+  const sanne = await server.setup();
+  await sanne.api("workspace.create", { name: "Other", address: "other" });
   // He comes in here with a link that others can use too.
-  const invite = await mia.api("invite.create", {}), ben = await server.join("ben", "Ben Okafor", "/other");
+  const invite = await sanne.api("invite.create", {}), ben = await server.join("ben", "Ben Okafor", "/other");
   await ben.api("invite.join", { url: invite.url });
-  const page = await mia.open("/c/general"), here = await ben.open("/c/general"), there = await ben.open(`${server.url}/other/c/general`);
+  const page = await sanne.open("/c/general"), here = await ben.open("/c/general"), there = await ben.open(`${server.url}/other/c/general`);
   await send(here, "I was here");
   await expect(message(page, "I was here")).toBeVisible();
   await expect(page.getByRole("button", { name: "2 people" })).toBeVisible();
@@ -84,7 +84,7 @@ test("E5-03 a deactivated user @webkit", async ({ server, page: stranger, expect
   await page.keyboard.press("ControlOrMeta+k");
   await page.keyboard.type("People");
   await page.getByRole("option", { name: "People", exact: true }).click();
-  mia.expectErrors(/400/); // what it would do is asked for first
+  sanne.expectErrors(/400/); // what it would do is asked for first
   await pick(page, "Ben Okafor", "Deactivate");
   const ask = page.getByRole("alertdialog", { name: "Deactivate Ben Okafor?" });
   await expect(ask).toContainText("They can’t open Test until you reactivate them.");
@@ -132,11 +132,11 @@ test("E5-03 a deactivated user @webkit", async ({ server, page: stranger, expect
 });
 
 test("E7-19 a workspace is deleted, and comes back", async ({ server, browser }) => {
-  const mia = await server.setup(), ben = await server.join("ben", "Ben Okafor");
-  await mia.api("workspace.create", { name: "Other", address: "other" });
-  await ben.api("invite.join", { url: (await mia.in("/other")("invite.create", {})).url });
+  const sanne = await server.setup(), ben = await server.join("ben", "Ben Okafor");
+  await sanne.api("workspace.create", { name: "Other", address: "other" });
+  await ben.api("invite.join", { url: (await sanne.in("/other")("invite.create", {})).url });
   const context = await browser.newContext(), page = await context.newPage(), his = await ben.open(`${server.url}/other/c/general`);
-  await passkeys(page, mia);
+  await passkeys(page, sanne);
   await page.goto(`${server.url}/login`);
   await page.getByRole("button", { name: "Sign in with a passkey" }).click();
   await expect(page.getByRole("list", { name: "Your workspaces" }).getByRole("link")).toHaveCount(2);
@@ -156,7 +156,7 @@ test("E7-19 a workspace is deleted, and comes back", async ({ server, browser })
   await pick(page, "Other", "Delete");
   await ask.getByRole("button", { name: "Delete" }).click();
   await page.getByRole("alertdialog", { name: "Use your passkey again" }).getByRole("button", { name: "Use passkey" }).click();
-  await expect(rowOf(page, "Other", "Deleted")).toContainText(/\/other · Deleted by @mia · Gone on \d/);
+  await expect(rowOf(page, "Other", "Deleted")).toContainText(/\/other · Deleted by @sanne · Gone on \d/);
   await expect(rowOf(page, "Other", "Workspaces")).toHaveCount(0);
 
   // His page is over at once. At `/` he reads what happened, and until when it can come back.
@@ -165,7 +165,7 @@ test("E7-19 a workspace is deleted, and comes back", async ({ server, browser })
   await his.getByRole("button", { name: "Go to your workspaces" }).click();
   await expect(his).toHaveURL(`${server.url}/`);
   const list = his.getByRole("list", { name: "Your workspaces" });
-  await expect(list).toContainText(/Other was deleted by @mia\. A server admin can restore it until \d/);
+  await expect(list).toContainText(/Other was deleted by @sanne\. A server admin can restore it until \d/);
   await expect(list.getByRole("link")).toHaveCount(1); // only the one that is open
   // The same for whoever had another one open last, and follows an old link. `/` by itself leads on.
   await list.getByRole("link").click();
@@ -173,7 +173,7 @@ test("E7-19 a workspace is deleted, and comes back", async ({ server, browser })
   await his.goto(`${server.url}/other/c/general`);
   await expect(his.getByText("The address may be wrong, you were taken out of it, or it was deleted.")).toBeVisible();
   await his.getByRole("button", { name: "Go to your workspaces" }).click();
-  await expect(list).toContainText("Other was deleted by @mia.");
+  await expect(list).toContainText("Other was deleted by @sanne.");
   await his.goto("about:blank"); // else it is a reload of the list
   await his.goto(`${server.url}/`);
   await expect(his).toHaveURL(/\/test\/c\//);
@@ -191,7 +191,7 @@ test("E7-19 a workspace is deleted, and comes back", async ({ server, browser })
 });
 
 test("the last workspace can go", async ({ server }) => {
-  const mia = await server.setup(), page = await mia.open("/");
+  const sanne = await server.setup(), page = await sanne.open("/");
   await expect(page).toHaveURL(/\/test\//);
   await page.goto(`${server.url}/server/workspaces`);
   await pick(page, "Test", "Delete");
@@ -200,7 +200,7 @@ test("the last workspace can go", async ({ server }) => {
   await expect(rowOf(page, "Test", "Deleted")).toBeVisible();
   await page.goto(`${server.url}/`);
   await expect(page.getByRole("heading", { name: "You’re in no workspace" })).toBeVisible();
-  await expect(page.getByRole("main")).toContainText("Test was deleted by @mia.");
+  await expect(page.getByRole("main")).toContainText("Test was deleted by @sanne.");
 
   // From there she can bring it back.
   await page.getByRole("button", { name: "Server settings" }).click();
@@ -222,16 +222,16 @@ test("the last workspace can go", async ({ server }) => {
 });
 
 test("the people on a phone", async ({ server }) => {
-  const mia = await server.setup();
+  const sanne = await server.setup();
   await server.join("ben", "Ben Okafor");
-  const page = await mia.open("/settings", { size: "phone" });
+  const page = await sanne.open("/settings", { size: "phone" });
   await page.getByRole("main").getByRole("link", { name: /^People/ }).tap();
   const field = page.getByRole("textbox", { name: "Find someone" });
   await field.fill("zzz");
   await expect(page.getByText("Nobody matches “zzz”")).toBeVisible();
   await field.fill("@be");
   await expect(rowOf(page, "Ben Okafor")).toBeVisible();
-  await expect(rowOf(page, "Mia Larsen")).toHaveCount(0);
+  await expect(rowOf(page, "Sanne de Vries")).toHaveCount(0);
   await page.getByRole("button", { name: "More about Ben Okafor" }).tap();
   await page.getByRole("menuitem", { name: "Message" }).tap();
   await send(page, "Hello");
@@ -282,7 +282,7 @@ test("a double click signs one device out, and not the next one too", async ({ s
 });
 
 test("on a phone, People below the workspaces comes after them, and does not move", async ({ server }) => {
-  const mia = await server.setup(), page = await mia.open("about:blank", { size: "phone" }), main = page.getByRole("main");
+  const sanne = await server.setup(), page = await sanne.open("about:blank", { size: "phone" }), main = page.getByRole("main");
   let go = () => {};
   const held = new Promise<void>((then) => { go = then; });
   await page.route("**/api/v1/workspace.list", async (route) => { await held; await route.continue(); });

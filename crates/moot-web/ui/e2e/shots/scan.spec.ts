@@ -17,11 +17,11 @@ const GUARD = '<span aria-hidden="true" tabindex="0" data-base-ui-focus-guard st
 /** An open list as Base UI makes it: a stop before and after it hands the focus on to the list. */
 const LIST = `${GUARD}<div role="listbox" aria-label="Role" tabindex="0" style="background:var(--surface)"><div role="option" aria-selected="true" style="padding:6px 12px">Member</div></div>${GUARD}
   <script>for (const stop of document.querySelectorAll("[data-base-ui-focus-guard]")) stop.addEventListener("focus", () => document.querySelector("[role=listbox]").focus());</script>`;
-const LONG = "customer-support-and-warranty-claims-europe-2026";
+const LONG = "customer-support-and-refund-requests-europe-2026";
 /** A page that does not scroll: what is below the window cannot be reached. */
 const STILL = "<style>body{height:100vh;overflow:hidden}</style>";
 /** What a dialog lies over cannot be reached before that is closed, also what is below the window. */
-const BEHIND = `${STILL}<div aria-hidden="true"><h1>Channels</h1><div style="height:1200px"></div><h2>Archived</h2><p>summer-fair-2025</p></div>`;
+const BEHIND = `${STILL}<div aria-hidden="true"><h1>Channels</h1><div style="height:1200px"></div><h2>Archived</h2><p>hackathon-2025</p></div>`;
 const DOTS = "width:120px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;";
 const PIXEL = "data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7";
 /** A conversation with every part whose left edge counts. `text` moves the text, `line` the day line. */
@@ -29,8 +29,8 @@ const conversation = ({ text = 0, line = 0 } = {}) => `
   <header data-slot="page-header" style="box-sizing:border-box;height:52px;padding:0 20px"><h1>general</h1></header>
   <div role="separator" style="margin:0 20px 0 ${20 + line}px;border-top:1px solid var(--border)"></div>
   <article data-slot="message" style="padding:0 20px"><div style="margin-left:48px">
-    <b data-slot="message-author" style="display:block">Tom Becker</b>
-    <p data-slot="message-text" style="margin-left:${text}px">The new rack is in.</p></div></article>
+    <b data-slot="message-author" style="display:block">Daan Visser</b>
+    <p data-slot="message-text" style="margin-left:${text}px">Version 2.4 is live.</p></div></article>
   <div data-slot="composer" style="margin:0 20px;border:1px solid var(--border-strong);border-radius:8px">Message</div>`;
 
 const SAMPLES: Record<Exclude<Check, "console">, Sample> = {
@@ -128,7 +128,7 @@ const SAMPLES: Record<Exclude<Check, "console">, Sample> = {
       `<ul><li>${button("More")} ${button("More")}</li></ul>`,
       `${button("More")}<ul><li>${button("More")}</li></ul>`,
     ],
-    good: [`<ul><li>Mia ${button("More")}</li><li>Tom ${button("More")}</li></ul>`],
+    good: [`<ul><li>Sanne ${button("More")}</li><li>Daan ${button("More")}</li></ul>`],
   },
   clipped: {
     bad: [`<div style="position:relative;height:40px;overflow:hidden"><div role="menu" aria-label="More" style="position:absolute;top:0"><div role="menuitem" tabindex="0" style="padding:6px">Copy</div><div role="menuitem" tabindex="0" style="padding:6px">Edit</div></div></div>`],
@@ -175,8 +175,8 @@ const SAMPLES: Record<Exclude<Check, "console">, Sample> = {
   small: { bad: [`<p style="font-size:10px">Tiny</p>`], good: [`<p style="font:500 11px/16px 'Inter Variable'">Bot</p>`] },
   zoom: {
     size: "phone",
-    bad: [`<input aria-label="Name" value="Mia" style="font:400 14px/20px 'Inter Variable';height:44px">`],
-    good: [`<input aria-label="Name" value="Mia" style="height:44px">`],
+    bad: [`<input aria-label="Name" value="Sanne" style="font:400 14px/20px 'Inter Variable';height:44px">`],
+    good: [`<input aria-label="Name" value="Sanne" style="height:44px">`],
   },
   broken: {
     bad: [
@@ -189,7 +189,7 @@ const SAMPLES: Record<Exclude<Check, "console">, Sample> = {
       `<select aria-label="Channel" style="height:32px;font:inherit;color:inherit;background:none"><option value="1">undefined</option></select>`,
     ],
     good: [
-      `<p>Tom</p><img src="${PIXEL}" width="40" height="40" alt="The new rack">`,
+      `<p>Daan</p><img src="${PIXEL}" width="40" height="40" alt="The new rack">`,
       `<p>Nullable, undefined-behaviour</p><p data-slot="message-text">It says null and NaN, why?</p>`,
       `<div data-slot="composer" style="border:1px solid var(--control);border-radius:8px"><textarea aria-label="Message" style="border:0;outline:none">Is it null?</textarea></div>`,
     ],
@@ -218,7 +218,7 @@ const SAMPLES: Record<Exclude<Check, "console">, Sample> = {
     ],
     good: [
       `${button("Send")} ${button("Cancel")}`,
-      `<style>input:focus-visible{outline:none}label:focus-within{outline:2px solid var(--accent)}</style><label style="display:inline-block">Name <input value="Mia"></label>`,
+      `<style>input:focus-visible{outline:none}label:focus-within{outline:2px solid var(--accent)}</style><label style="display:inline-block">Name <input value="Sanne"></label>`,
       dialog(button("Create", "margin:8px")),
       `<div style="overflow:hidden;padding:4px">${button("Send")}</div>`,
       `<style>button:focus-visible{outline-offset:-2px}</style>${button("Send", "position:fixed;left:0;top:80px")}`,
@@ -250,7 +250,7 @@ const SAMPLES: Record<Exclude<Check, "console">, Sample> = {
     ],
     good: [
       `<p>Read <b>and unread</b>, <code style="font:400 13px/20px ui-monospace,monospace">moot serve</code></p>`,
-      `<span data-slot="avatar" style="font:500 13px/36px 'Inter Variable'">ML</span><p data-slot="message-emoji" style="font-size:28px;line-height:36px">🎉</p>`,
+      `<span data-slot="avatar" style="font:500 13px/36px 'Inter Variable'">SV</span><p data-slot="message-emoji" style="font-size:28px;line-height:36px">🎉</p>`,
     ],
   },
   token: {
@@ -265,7 +265,7 @@ const SAMPLES: Record<Exclude<Check, "console">, Sample> = {
     ],
     good: [
       `<p style="background:var(--selected);border:1px solid var(--border);border-radius:6px;box-shadow:0 2px 8px var(--shadow-color)">Tokens</p>`,
-      `<span data-slot="avatar" style="display:inline-block;width:36px;font-weight:500;background:#6E56B5;color:#fff;border-radius:22%">ML</span>`,
+      `<span data-slot="avatar" style="display:inline-block;width:36px;font-weight:500;background:#6E56B5;color:#fff;border-radius:22%">SV</span>`,
       `<span style="background:var(--accent-fill);color:var(--accent-text);border-radius:9999px;padding:0 8px;font-weight:500">3</span>`,
     ],
   },

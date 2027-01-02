@@ -4,7 +4,7 @@ import { highlight } from './highlight.js';
 
 const people = {
   sanne: ['Sanne de Vries', 'face-sanne.png'], daan: ['Daan Visser', 'face-daan.png'], priya: ['Priya Nair', 'face-priya.png'], bram: ['Bram Jansen', 'face-bram.png'],
-  fleur: ['Fleur Bakker', '#9a4570', 'FB'], lee: ['Lee', '#2c7a58', 'LE'],
+  fleur: ['Fleur Daniëls', '#9a4570', 'FD'], lee: ['Lee', '#2c7a58', 'LE'],
   deploys: ['Deploys', '#4d5059', 'DE', true], issues: ['Issue bot', '#4d5059', 'IB', true], helper: ['Claude', '#6a4fb0', 'CL', true], oncall: ['On-call bot', '#a8522f', 'OB', true],
 };
 // Steps in order. cmd: typed on the left. out: appears on the left. tool: an agent's call. post: a message in moot. ask: the question in the browser.

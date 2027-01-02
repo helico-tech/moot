@@ -47,7 +47,7 @@ async fn the_metrics_page_after_four_requests() {
     for (op, body, status) in [
         ("server.info", json!({}), 200),
         ("server.info", json!({}), 200),
-        ("auth.demo", json!({"handle":"mia"}), 200),
+        ("auth.demo", json!({"handle":"sanne"}), 200),
         ("account.show", json!({}), 401),
     ] {
         let response = post(&chat, op, "", body.to_string()).await;

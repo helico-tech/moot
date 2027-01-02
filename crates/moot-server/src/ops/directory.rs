@@ -189,7 +189,7 @@ pub fn by_name<T>(mut items: Vec<T>, name: impl Fn(&T) -> (&String, i64)) -> Lis
 pub fn invite_link(address: Option<&str>, host: Option<&str>, link: &str) -> Result<(Url, String, String), ApiError> {
     let wrong = |text: String| invalid(text).at("url");
     let not_one =
-        || wrong("This is no invite link. One looks like https://chat.example.com/harbour-bikes/invite#…".into());
+        || wrong("This is no invite link. One looks like https://chat.example.com/stroopwafel/invite#…".into());
     let url =
         Url::parse(link.trim()).ok().filter(|url| matches!(url.scheme(), "http" | "https")).ok_or_else(not_one)?;
     // Host and port: TLS may end at a proxy in front.

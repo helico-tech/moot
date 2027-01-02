@@ -136,9 +136,12 @@ fn first_start_switches_are_only_for_serve_and_never_toml() {
     let home = tempfile::tempdir().unwrap();
     let home = home.path();
     for (flag, _) in FIRST_START {
-        for args in
-            [&["config"][..], &["setup-link"], &["sign-in-link", "mia"], &["serve", "--demo", "--addr", "127.0.0.1:0"]]
-        {
+        for args in [
+            &["config"][..],
+            &["setup-link"],
+            &["sign-in-link", "sanne"],
+            &["serve", "--demo", "--addr", "127.0.0.1:0"],
+        ] {
             let out = must_end(moot(home).args(args).arg(flag));
             let why = text(out.stderr);
             assert_eq!((out.status.code(), text(out.stdout).as_str()), (Some(2), ""), "{args:?}: {why}");
@@ -179,7 +182,7 @@ fn demo_and_links_ignore_even_invalid_first_start_variables() {
     let env = [("MOOT_POSTGRES_INIT", "not-a-real-flag"), ("MOOT_UPLOAD_INIT", "0")];
     let log = Server::start_ready(home.path(), &["--demo"], &env).stop_and_read();
     assert!(!log.contains("not-a-real-flag"));
-    for args in [&["setup-link"][..], &["sign-in-link", "mia"]] {
+    for args in [&["setup-link"][..], &["sign-in-link", "sanne"]] {
         let (code, page, why) = run_in(moot(home.path()).args(args).args(["--data", "data"]), &env);
         assert_eq!((code, page.as_str()), (Some(4), ""), "{why}");
         assert!(why.contains("There is no moot in") && !why.contains("not-a-real-flag"), "{why}");
@@ -503,7 +506,7 @@ fn demo_rejects_explicit_storage_and_login_settings() {
         ("--uploads", "local"),
         ("--s3-region", "eu-west-1"),
         ("--azure-sas-token-file", "missing"),
-        ("--oidc-name", "Harbour ID"),
+        ("--oidc-name", "Stroopwafel ID"),
         ("--oidc-client-secret-file", "missing"),
     ] {
         let out = must_end(moot(home.path()).args(["serve", "--demo", "--addr", "127.0.0.1:0", flag, value]));
@@ -526,7 +529,7 @@ async fn links_use_the_database_without_loading_upload_secrets_or_initializing()
         run_in(&mut command, &[("MOOT_UPLOAD_INIT", "1"), ("MOOT_POSTGRES_INIT", "1")])
     };
     let setup = &["setup-link"][..];
-    let sign_in = &["sign-in-link", "mia"][..];
+    let sign_in = &["sign-in-link", "sanne"][..];
     for args in [setup, sign_in] {
         let (code, stdout, why) = link(args);
         assert_eq!((code, stdout.as_str()), (Some(4), ""), "{why}");

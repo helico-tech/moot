@@ -3,7 +3,7 @@ const icon = '<img src="/apple-touch-icon.png" width="44" height="44" alt="">';
 const share = '<svg viewBox="0 0 20 20" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 12V2.5M6.8 5.5 10 2.5l3.2 3M6 8.5H4.5v9h11v-9H14"/></svg>';
 const down = '<svg viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 6v6M7.5 9.8 10 12.3l2.5-2.5M6.5 17h7M3 3.5h14v10.5H3z"/></svg>';
 const talk = '<div class="talk"><b># general</b><i></i><i></i><i></i><i></i></div>';
-const banner = `<div class="banner">${icon}<span><b>Fleur Bakker in #general</b>@sanne could you read the release notes?</span></div>`;
+const banner = `<div class="banner">${icon}<span><b>Fleur Daniëls in #general</b>@sanne could you read the release notes?</span></div>`;
 const rows = (list, press) => `<ul class="sheet">${list.map(t => `<li${t === press ? ' data-allow' : ''}>${t}</li>`).join('')}</ul>`;
 const home = `<div class="home">${'<i></i>'.repeat(7)}<span data-allow>${icon}moot</span></div>`;
 const url = (extra = '') => `<div class="url"><span>chat.example.com</span>${extra}</div>`;

@@ -1211,13 +1211,13 @@ async fn two_workspaces_do_not_mix() {
 #[tokio::test]
 async fn the_demo_sends_nothing() {
     let s = TestServer::with(Options { demo: true, ..Default::default() }).await;
-    let (_, _, mia) = s.nobody().sign_in("auth.demo", json!({"handle": "mia"})).await;
-    let mia = mia.at("harbour-bikes");
+    let (_, _, sanne) = s.nobody().sign_in("auth.demo", json!({"handle": "sanne"})).await;
+    let sanne = sanne.at("stroopwafel");
     let mut there = Receiver::start().await;
-    outgoing(&mia, &there.url).await;
-    send(&mia, json!("general"), "Hello").await;
+    outgoing(&sanne, &there.url).await;
+    send(&sanne, json!("general"), "Hello").await;
     assert!(there.is_quiet().await);
-    let list = mia.call("webhook.list", nothing()).await;
+    let list = sanne.call("webhook.list", nothing()).await;
     let shown: Vec<_> = list["items"].as_array().unwrap().iter().map(|w| w["kind"].as_str().unwrap()).collect();
     assert_eq!(shown, ["incoming", "outgoing", "outgoing"]);
 }

@@ -341,40 +341,40 @@ mod tests {
     use crate::{Clock, Settings, ops};
     use serde_json::json;
 
-    /// Mia steps down between the first requester check and the browser's preview.
+    /// Sanne steps down between the first requester check and the browser's preview.
     #[tokio::test]
     async fn a_role_change_that_ends_management_cannot_answer_the_tokens_question() {
         let clock = Clock::stopped_at(Clock::default().now());
         let server = crate::demo::server(Settings { clock, ..Default::default() }).await.unwrap();
-        let app = server.at("harbour-bikes");
+        let app = server.at("stroopwafel");
         let (now, workspace) = (server.clock.now(), app.id);
-        let mia = server.accounts.read(move |tx| store::session(tx, &[1; 32], now)).await.unwrap().unwrap();
+        let sanne = server.accounts.read(move |tx| store::session(tx, &[1; 32], now)).await.unwrap().unwrap();
         let cx = |account, caller| Cx {
             asks: Asks { account, caller },
             address: Address::here(),
             browser: Browser::default(),
         };
-        let page = cx(Some(mia.clone()), None);
-        let as_mia = cx(Some(mia.clone()), auth::caller(&app, &mia).await.unwrap());
-        let hash = [3; 32]; // Mia’s management token in the demo.
+        let page = cx(Some(sanne.clone()), None);
+        let as_sanne = cx(Some(sanne.clone()), auth::caller(&app, &sanne).await.unwrap());
+        let hash = [3; 32]; // Sanne’s management token in the demo.
         let caller = app.store.read(move |tx| store::token_caller(tx, workspace, None, &hash, now)).await.unwrap();
         let mut program = cx(None, caller);
         program.browser.bearer = Some(hash);
 
         let op = ops::find("user.set_role").unwrap();
         let place = Place::Workspace(app.clone());
-        ops::call(&place, &as_mia, op, Ok(json!({"user": "tom", "role": "owner"}))).await.unwrap();
-        let input = json!({"user": "mia", "role": "admin"});
+        ops::call(&place, &as_sanne, op, Ok(json!({"user": "daan", "role": "owner"}))).await.unwrap();
+        let input = json!({"user": "sanne", "role": "admin"});
         let ask = async || {
             let asked = ops::call(&place, &program, op, Ok(input.clone())).await.unwrap_err();
             requester(&server, Some(&app), &program).asked(&op, &asked.question.unwrap()).unwrap()
         };
         let (showing, deciding, waiting, running) = (ask().await, ask().await, ask().await, ask().await);
-        let mut shown = approval::shown(&showing, &mia).unwrap();
-        let mut earlier = approval::shown(&deciding, &mia).unwrap();
-        let seen = review(&server, &page, &mia, &deciding, &mut earlier).await.unwrap().unwrap();
+        let mut shown = approval::shown(&showing, &sanne).unwrap();
+        let mut earlier = approval::shown(&deciding, &sanne).unwrap();
+        let seen = review(&server, &page, &sanne, &deciding, &mut earlier).await.unwrap().unwrap();
         // Losing just the browser does not retire the program's question.
-        let stale = SignedIn { hash: [0; 32], ..mia.clone() };
+        let stale = SignedIn { hash: [0; 32], ..sanne.clone() };
         let rejected = settle(&server, &page, stale, deciding.clone(), seen.clone()).await;
         assert_eq!(rejected.err(), Some(questions::page_over()));
         let competing = server.questions.by_link(&deciding.link, &deciding.uid, now).unwrap();
@@ -385,29 +385,29 @@ mod tests {
         server.questions.begin(&running, now).unwrap();
 
         server.clock.advance(std::time::Duration::from_secs(60));
-        ops::call(&place, &as_mia, op, Ok(input)).await.unwrap();
-        let reviewed = review(&server, &page, &mia, &showing, &mut shown).await;
-        let decided = settle(&server, &page, mia.clone(), deciding.clone(), seen.clone()).await;
+        ops::call(&place, &as_sanne, op, Ok(input)).await.unwrap();
+        let reviewed = review(&server, &page, &sanne, &showing, &mut shown).await;
+        let decided = settle(&server, &page, sanne.clone(), deciding.clone(), seen.clone()).await;
         assert_eq!((reviewed.err(), decided.err()), (Some(questions::page_over()), Some(questions::page_over())));
 
         // Restoring the original preview does not restore the grant. One competing press
         // has the same question and another has not tried to claim its question yet.
-        let tom = server
+        let daan = server
             .accounts
             .write(move |tx, _| {
-                let id = store::account_with(tx, "tom")?.unwrap();
+                let id = store::account_with(tx, "daan")?.unwrap();
                 store::add_session(tx, id, &[42; 32], None, "test", now)?;
                 store::session(tx, &[42; 32], now)
             })
             .await
             .unwrap()
             .unwrap();
-        let as_tom = cx(Some(tom.clone()), auth::caller(&app, &tom).await.unwrap());
-        ops::call(&place, &as_tom, op, Ok(json!({"user": "mia", "role": "owner"}))).await.unwrap();
-        let other = settle(&server, &page, mia.clone(), competing, seen.clone()).await;
-        let first = settle(&server, &page, mia.clone(), waiting.clone(), seen).await;
+        let as_daan = cx(Some(daan.clone()), auth::caller(&app, &daan).await.unwrap());
+        ops::call(&place, &as_daan, op, Ok(json!({"user": "sanne", "role": "owner"}))).await.unwrap();
+        let other = settle(&server, &page, sanne.clone(), competing, seen.clone()).await;
+        let first = settle(&server, &page, sanne.clone(), waiting.clone(), seen).await;
         assert_eq!((other.err(), first.err()), (Some(questions::page_over()), Some(questions::page_over())));
-        assert_eq!(auth::caller(&app, &mia).await.unwrap().unwrap().role, moot_api::Role::Owner);
+        assert_eq!(auth::caller(&app, &sanne).await.unwrap().unwrap().role, moot_api::Role::Owner);
         let current = |q: &Question| server.questions.by_link(&q.link, &q.uid, server.clock.now());
         for question in [&showing, &deciding, &waiting] {
             assert!(current(question).is_none());

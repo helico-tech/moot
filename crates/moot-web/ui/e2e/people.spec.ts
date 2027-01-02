@@ -1,6 +1,6 @@
 import type { Page } from "@playwright/test";
 import { expect, test } from "./fixtures";
-import { MIA, Person, PRIYA, TOM, signIn } from "./person";
+import { SANNE, Person, PRIYA, DAAN, signIn } from "./person";
 
 // Who is here (ui.md, 5.8), and the settings of the workspace (5.13).
 
@@ -17,7 +17,7 @@ test.describe("the people of a channel", () => {
 
   test("open beside it, who is there first and then by name, and are found by a name or a handle", async ({ page, server, browser }) => {
     // The native demo keeps these two online. On the Worker they need real connections.
-    const online = server.worker ? [new Person(browser, server, PRIYA), new Person(browser, server, TOM)] : [];
+    const online = server.worker ? [new Person(browser, server, PRIYA), new Person(browser, server, DAAN)] : [];
     for (const person of online) await expect(chat(await person.open("/"))).toBeVisible();
     await page.goto("/");
     const people = button(page, "11 people"), find = pane(page).getByRole("textbox", { name: "Find someone" });
@@ -28,14 +28,14 @@ test.describe("the people of a channel", () => {
     await expect(people).toHaveAttribute("aria-expanded", "true");
     // Noor is deactivated, so she is not among them.
     await expect(names(page)).toHaveText([
-      "Mia Larsen", "Priya Nair", "Tom Becker",
-      "Aiko Tanaka 田中愛子", "Jonas Weber", "Lee", "Lucía Fernández", "Maximiliane von Hohenberg-Lichtenstein", "Sam O'Neill", "Workshop bot", "عمر حداد",
+      "Daan Visser", "Priya Nair", "Sanne de Vries",
+      "Aiko Tanaka 田中愛子", "Bram Jansen", "Deploys", "Fleur Daniëls", "Jeroen van Oldenbarnevelt-Hoogendoorn", "Lee", "Sam O'Neill", "عمر حداد",
     ]);
-    await expect(pane(page).getByRole("listitem").filter({ hasText: "Workshop bot" })).toContainText("Bot@workshop-bot");
+    await expect(pane(page).getByRole("listitem").filter({ hasText: "Deploys" })).toContainText("Bot@deploys-bot");
     const [chatBox, paneBox] = [await chat(page).boundingBox(), await pane(page).boundingBox()];
     expect([chatBox!.x + chatBox!.width, paneBox!.width]).toEqual([paneBox!.x, 400]);
 
-    for (const [typed, found] of [["LUCIA", ["Lucía Fernández"]], ["@omar", ["عمر حداد"]], [" be ", ["Tom Becker", "Jonas Weber", "Maximiliane von Hohenberg-Lichtenstein"]]] as const) {
+    for (const [typed, found] of [["DANIELS", ["Fleur Daniëls"]], ["@omar", ["عمر حداد"]], [" de ", ["Sanne de Vries", "Deploys", "Jeroen van Oldenbarnevelt-Hoogendoorn"]]] as const) {
       await find.fill(typed);
       await expect(names(page)).toHaveText([...found]);
     }
@@ -87,7 +87,7 @@ test.describe("the people of a channel", () => {
     await people.click();
 
     // An Esc that closes a menu leaves them open.
-    await page.getByRole("button", { name: "Harbour Bikes" }).click();
+    await page.getByRole("button", { name: "Stroopwafel Software" }).click();
     await expect(page.getByRole("menu")).toBeVisible();
     await page.keyboard.press("Escape");
     await expect(page.getByRole("menu")).toHaveCount(0);
@@ -134,7 +134,7 @@ test.describe("the people of a channel", () => {
     await button(page, "general, 11 people").click();
     await button(page, "Back to #general").click();
     await page.goBack();
-    await expect(page.getByRole("main", { name: "Harbour Bikes" })).toBeVisible();
+    await expect(page.getByRole("main", { name: "Stroopwafel Software" })).toBeVisible();
   });
 
   test("that do not come: say so, and try again", async ({ page, expectErrors }) => {
@@ -152,50 +152,50 @@ test.describe("the people of a channel", () => {
 });
 
 test.describe("the workspace", () => {
-  let mia: Person, priya: Person;
-  test.beforeEach(({ browser, server }) => { mia = new Person(browser, server, MIA); priya = new Person(browser, server, PRIYA); });
+  let sanne: Person, priya: Person;
+  test.beforeEach(({ browser, server }) => { sanne = new Person(browser, server, SANNE); priya = new Person(browser, server, PRIYA); });
   test.afterEach(async () => {
-    for (const person of [mia, priya]) {
+    for (const person of [sanne, priya]) {
       expect(person.watch.take(), `what went wrong in the browser of ${person.handle}`).toEqual([]);
       await person.close();
     }
   });
 
   test("gets another name from an admin, and everyone sees it at once", async () => {
-    const page = await mia.open("/"), other = await priya.open("/");
-    await expect(other.getByRole("button", { name: "Harbour Bikes" })).toBeVisible();
+    const page = await sanne.open("/"), other = await priya.open("/");
+    await expect(other.getByRole("button", { name: "Stroopwafel Software" })).toBeVisible();
     await button(page, "Settings").click();
     await page.getByRole("link", { name: "Workspace" }).click();
-    await expect(page).toHaveTitle("(2) Workspace · Harbour Bikes");
+    await expect(page).toHaveTitle("(2) Workspace · Stroopwafel Software");
     await expect(page.getByRole("link", { name: "Workspace" })).toHaveAttribute("aria-current", "page");
     const name = page.getByRole("textbox", { name: "Name" }), save = button(page, "Save changes");
     await expect(name).toBeFocused();
-    await expect(name).toHaveValue("Harbour Bikes");
+    await expect(name).toHaveValue("Stroopwafel Software");
     await expect(page.getByRole("link", { name: "Documentation" })).toHaveAttribute("rel", "noopener noreferrer");
 
     await name.fill("  ");
     await save.click();
     await expect(name).toHaveAccessibleDescription("Enter a name.");
     await expect(name).toBeFocused();
-    mia.expectErrors(/400/);
+    sanne.expectErrors(/400/);
     await name.fill("é".repeat(81));
     await save.click();
     await expect(name).toHaveAccessibleDescription("Use at most 80 characters.");
 
-    await name.fill("  Harbour   Cargo Bikes ");
+    await name.fill("  Stroopwafel   Invoice Software ");
     await name.press("Enter");
     await expect(page.getByText("Saved.")).toBeVisible();
-    await expect(name).toHaveValue("Harbour Cargo Bikes");
-    await expect(page).toHaveTitle("(2) Workspace · Harbour Cargo Bikes");
-    await expect(button(other, "Harbour Cargo Bikes")).toBeVisible();
-    await expect(other).toHaveTitle("#general · Harbour Cargo Bikes");
+    await expect(name).toHaveValue("Stroopwafel Invoice Software");
+    await expect(page).toHaveTitle("(2) Workspace · Stroopwafel Invoice Software");
+    await expect(button(other, "Stroopwafel Invoice Software")).toBeVisible();
+    await expect(other).toHaveTitle("#general · Stroopwafel Invoice Software");
 
     // It can be saved again. And what nobody has typed in changes along with the name.
-    await name.fill("Harbour Bikes");
+    await name.fill("Stroopwafel Software");
     await save.click();
-    await expect(other.getByRole("button", { name: "Harbour Bikes" })).toBeVisible();
-    await mia.api("workspace.update", { name: "Harbour Bikes & Co" });
-    await expect(name).toHaveValue("Harbour Bikes & Co");
+    await expect(other.getByRole("button", { name: "Stroopwafel Software" })).toBeVisible();
+    await sanne.api("workspace.update", { name: "Stroopwafel Software & Co" });
+    await expect(name).toHaveValue("Stroopwafel Software & Co");
   });
 
   test("has no page for who is not an admin", async () => {
@@ -209,9 +209,9 @@ test.describe("the workspace", () => {
   });
 
   test("is one step further on a phone, and back", async () => {
-    const page = await mia.open("/settings", { size: "phone" }), workspace = page.getByRole("link", { name: "Workspace Harbour Bikes", exact: true });
+    const page = await sanne.open("/settings", { size: "phone" }), workspace = page.getByRole("link", { name: "Workspace Stroopwafel Software", exact: true });
     await workspace.click();
-    await expect(page.getByRole("main", { name: "Workspace" }).getByRole("textbox", { name: "Name" })).toHaveValue("Harbour Bikes");
+    await expect(page.getByRole("main", { name: "Workspace" }).getByRole("textbox", { name: "Name" })).toHaveValue("Stroopwafel Software");
     await button(page, "Back to settings").click();
     await expect(workspace).toBeVisible();
     await page.goForward(); // the arrow went back, as the browser does

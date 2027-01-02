@@ -14,11 +14,11 @@ export type Size = keyof typeof SIZES;
 /** Without a passkey it is somebody of the demo team: they need none. */
 export type Who = { handle: string; passkey?: Passkey };
 /** The owner of the demo team. */
-export const MIA: Who = { handle: "mia" };
+export const SANNE: Who = { handle: "sanne" };
 /** One of its members, who runs nothing. */
 export const PRIYA: Who = { handle: "priya" };
 /** Another one. */
-export const TOM: Who = { handle: "tom" };
+export const DAAN: Who = { handle: "daan" };
 /** She is only in the other workspace of the demo, the rowing club. */
 export const VERA: Who = { handle: "vera" };
 /** She was in it once, and is in no workspace now. */
@@ -55,7 +55,7 @@ async function letIn<A>({ handle, passkey }: Who, server: Server, post: (op: Op,
 }
 
 /** Signs this browser in, over the API. */
-export async function signIn(context: BrowserContext, server: Server, who = MIA) {
+export async function signIn(context: BrowserContext, server: Server, who = SANNE) {
   await letIn(who, server, async (op, data) => {
     const answer = await context.request.post(`${server.url}/api/v1/${op}`, { data, headers: { origin: server.url } });
     if (!answer.ok()) throw new Error(`${who.handle} cannot sign in: ${await answer.text()}`);
@@ -113,7 +113,7 @@ export class Person implements Who {
   /** Calls an operation as this person, without a browser. */
   readonly api: ReturnType<typeof callerOf>;
 
-  /** The same in another workspace: `mia.in("/other")("message.send", …)`. */
+  /** The same in another workspace: `sanne.in("/other")("message.send", …)`. */
   in(workspace: string) { return callerOf(this.#server, this, this.#cookie, workspace); }
 
   constructor(browser: Browser | undefined, server: Server, who: Who, cookie?: string) {

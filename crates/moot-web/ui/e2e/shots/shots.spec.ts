@@ -29,8 +29,16 @@ async function settled(page: Page, { busy, rest }: Pick<Screen, "busy" | "rest">
   if (!busy) await expect(page.locator("[aria-busy=true]")).toHaveCount(0);
   await page.evaluate(async () => {
     const near = (img: HTMLImageElement) => {
-      const { top, bottom } = img.getBoundingClientRect();
-      return img.loading !== "lazy" || (bottom > 0 && top < innerHeight);
+      if (img.loading !== "lazy") return true;
+      // One that is scrolled out of its list, under the header, does not load either.
+      let { top, bottom } = img.getBoundingClientRect();
+      [top, bottom] = [Math.max(top, 0), Math.min(bottom, innerHeight)];
+      for (let up = img.parentElement; up; up = up.parentElement) {
+        if (getComputedStyle(up).overflowY === "visible") continue;
+        const box = up.getBoundingClientRect();
+        [top, bottom] = [Math.max(top, box.top), Math.min(bottom, box.bottom)];
+      }
+      return top < bottom;
     };
     await document.fonts.ready;
     await Promise.all([...document.images].filter((img) => near(img) && !img.complete).map((img) => new Promise((done) => { img.onload = img.onerror = done; })));

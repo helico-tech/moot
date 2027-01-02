@@ -3,7 +3,7 @@ import { createServer, type IncomingMessage, type ServerResponse } from "node:ht
 import type { AddressInfo } from "node:net";
 import { httpsPage } from "./server";
 
-/* A small login provider, "Harbour ID". What it says wrong is tested in Rust: crates/moot-server/tests/it/provider.rs. */
+/* A small login provider, "Stroopwafel ID". What it says wrong is tested in Rust: crates/moot-server/tests/it/provider.rs. */
 
 const SECRET = "not-a-real-secret";
 const base64 = (data: string | Buffer) => Buffer.from(data).toString("base64url");
@@ -45,7 +45,7 @@ export async function loginProvider(people: string[]) {
       });
       links.push([back({ error: "access_denied" }), "No"]);
       res.setHeader("content-type", "text/html");
-      res.end(`<!doctype html><html lang="en"><title>Harbour ID</title><link rel="icon" href="data:,"><h1>Harbour ID</h1>${links.map(([to, text]) => `<p><a href="${to!.replaceAll("&", "&amp;")}">${text}</a></p>`).join("")}`);
+      res.end(`<!doctype html><html lang="en"><title>Stroopwafel ID</title><link rel="icon" href="data:,"><h1>Stroopwafel ID</h1>${links.map(([to, text]) => `<p><a href="${to!.replaceAll("&", "&amp;")}">${text}</a></p>`).join("")}`);
     },
     "/token": ({ code, code_verifier, redirect_uri }, { headers }, res) => {
       const one = given.get(code!), client = `Basic ${Buffer.from(`moot:${SECRET}`).toString("base64")}`;
@@ -72,7 +72,7 @@ export async function loginProvider(people: string[]) {
   url = process.env.MOOT_E2E_WORKER ? "https://id.example" : loopback;
   return {
     /** What moot is told of it. */
-    env: { MOOT_OIDC_ISSUER: loopback, MOOT_OIDC_CLIENT_ID: "moot", MOOT_OIDC_CLIENT_SECRET: SECRET, MOOT_OIDC_NAME: "Harbour ID" },
+    env: { MOOT_OIDC_ISSUER: loopback, MOOT_OIDC_CLIENT_ID: "moot", MOOT_OIDC_CLIENT_SECRET: SECRET, MOOT_OIDC_NAME: "Stroopwafel ID" },
     secrets,
     visits,
     /** Its clock stands still, at the time that moot has. */

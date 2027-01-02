@@ -6,11 +6,11 @@ import { Server, type Serve } from "./server";
 import { teamOf } from "./worker-team";
 
 export type TestServer = Server & {
-  /** Makes the workspace "Test", at `/test`, and gives its owner, Mia, in `#general`. */
+  /** Makes the workspace "Test", at `/test`, and gives its owner, Sanne, in `#general`. */
   setup: () => Promise<Person>;
-  /** Somebody new in `#general`, whom Mia has invited: `join("ben", "Ben Okafor")`. After `setup`. Or in the `#general` of another workspace, `/other`. */
+  /** Somebody new in `#general`, whom Sanne has invited: `join("ben", "Ben Okafor")`. After `setup`. Or in the `#general` of another workspace, `/other`. */
   join: (handle: string, name: string, workspace?: string) => Promise<Person>;
-  /** Everybody so far, Mia first. */
+  /** Everybody so far, Sanne first. */
   people: Person[];
 };
 
@@ -35,12 +35,12 @@ export async function hosted(serve: Serve, browser?: Browser): Promise<TestServe
     people.push(person);
     return person;
   };
-  const setup = async () => enter("setup", await server.setupToken(), { handle: "mia", name: "Mia Larsen" },
-    { workspace_name: serve.kind === "team" ? "Harbour Bikes" : "Test", workspace_address: server.workspace.slice(1) });
+  const setup = async () => enter("setup", await server.setupToken(), { handle: "sanne", name: "Sanne de Vries" },
+    { workspace_name: serve.kind === "team" ? "Stroopwafel Software" : "Test", workspace_address: server.workspace.slice(1) });
   const join = async (handle: string, name: string, workspace = server.workspace) => {
-    const [mia] = people;
-    if (!mia) throw new Error("join: nobody has set it up");
-    const { url } = await mia.in(workspace)("invite.create", { max_uses: 1 });
+    const [sanne] = people;
+    if (!sanne) throw new Error("join: nobody has set it up");
+    const { url } = await sanne.in(workspace)("invite.create", { max_uses: 1 });
     return enter("invite", new URL(url).hash.slice(1), { handle, name }, {}, workspace);
   };
   if (server.worker) server.link = async (account) => (await people[0]!.api("account.sign_in_link", { account })).url;

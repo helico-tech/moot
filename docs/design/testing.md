@@ -158,7 +158,7 @@ Each is one test. The failure message says what to do.
 | `every_row_is_a_tool` | `tools/list` at both addresses, asked with rmcp's own client: `/mcp` has the rows of the server, `/<workspace>/mcp` those of a workspace and `server_info`. The input schema of each against that of the document, the hints against the words of the row, the instructions against contract.md, section 1 |
 | `the_steps_are_these` | the steps against the list in contract.md, section 1. None is a tool, and each names an operation or a page that is there |
 | `every_row_is_a_command` (in `crates/moot`) | the clap tree without the short forms and what is made by hand against the table, both ways. The arguments of each against the fields of its input: the name, the kind, the default and the maximum. The commands made by hand against the list in contract.md. `debug_assert()` on the whole tree |
-| `every_example_works` (in `crates/moot`) | types each `$` and `!` line of the table at the demo, as Mia, with a clock that stands still and `MOOT_URL` as `https://chat.example.com`, and compares what came of it with `docs/api-examples.json`, byte for byte. Each noun has a demo of its own, with a login provider, which `moot serve --demo` does not have, and Mia is connected to it before the example of `provider.disconnect`: first all its errors, which change nothing, and then the examples in the order of the rows, `message.send` before the others, because they are about the message that it sends. It says yes where a row asks, and wants the question and the answer of each. Four have no answer, and the test names them: `workspace.restore`, and the three rows that only a browser can do. Every stored type of event has to be there. When a message more in the demo moves an id, the failure says the new one. With `UPDATE_EXAMPLES=1` it does everything twice, wants the same twice, and writes the file: that is what `just gen` calls |
+| `every_example_works` (in `crates/moot`) | types each `$` and `!` line of the table at the demo, as Sanne, with a clock that stands still and `MOOT_URL` as `https://chat.example.com`, and compares what came of it with `docs/api-examples.json`, byte for byte. Each noun has a demo of its own, with a login provider, which `moot serve --demo` does not have, and Sanne is connected to it before the example of `provider.disconnect`: first all its errors, which change nothing, and then the examples in the order of the rows, `message.send` before the others, because they are about the message that it sends. It says yes where a row asks, and wants the question and the answer of each. Four have no answer, and the test names them: `workspace.restore`, and the three rows that only a browser can do. Every stored type of event has to be there. When a message more in the demo moves an id, the failure says the new one. With `UPDATE_EXAMPLES=1` it does everything twice, wants the same twice, and writes the file: that is what `just gen` calls |
 | `every_short_example_works` (in `crates/moot`) | the same for the short forms, without a file |
 | every call of a test that fails | the client of `TestServer` wants the code in the row of the operation, as one of its own (`!`) or as one that follows from the row: contract.md, section 1, "The texts" |
 | `every_text_has_the_form` (in `crates/moot-api`) | contract.md, section 1, "The texts", for each row, each noun and each field of an input. Each field of an answer and of an event, each parameter and each header has a text too: whole sentences, at most 160 characters. That of a list of values says what a client does with one that it does not know |
@@ -337,12 +337,12 @@ every *value* of a field: whoever adds one looks for that.
 process on a temporary folder.
 
 ```ts
-const mia = await server.setup();                       // API: workspace "Test" at /test, owner Mia, #general
-const ben = await server.join("ben", "Ben Okafor");     // API: invite.create as Mia, then invite.start and invite.finish
+const sanne = await server.setup();                       // API: workspace "Test" at /test, owner Sanne, #general
+const ben = await server.join("ben", "Ben Okafor");     // API: invite.create as Sanne, then invite.start and invite.finish
 const page = await ben.open("/");                       // a page of /test in Ben's browser context
 const tab  = await ben.open("/");                       // a second tab of the same browser
 const phone = await ben.open("/", { size: "phone" });   // 390×844, touch, another device, signed in
-await mia.api("message.send", { channel: general, text: "hi" });   // as Mia, over HTTP
+await sanne.api("message.send", { channel: general, text: "hi" });   // as Sanne, over HTTP
 ```
 
 | Member | Does |
@@ -441,21 +441,21 @@ pages of the kit.
 
 | Id | Steps | Asserts |
 |---|---|---|
-| E1-01 invite to first message | Mia makes an invite and copies it; Ben, in a clean browser, opens it, picks name and handle, makes a passkey, writes in `#general` | the copied text is the link; the page names the workspace and Mia; Mia sees Ben in the people list and his message, live |
+| E1-01 invite to first message | Sanne makes an invite and copies it; Ben, in a clean browser, opens it, picks name and handle, makes a passkey, writes in `#general` | the copied text is the link; the page names the workspace and Sanne; Sanne sees Ben in the people list and his message, live |
 | E1-02 `@clock` expired, used up, revoked invite | restart two days later and open a one-day invite; open a one-use invite twice; revoke one and open it | each says which it is and to ask for a new one; no form; no user made |
-| E1-03 taken handle | Ben joins as `mia` | the error sits at the field; the other fields keep their text |
-| E1-04 W a message arrives without reloading | Mia and Ben both have `#general` open; each sends three | both show six, in the same order, once each |
-| E1-05 unread | Ben is in `#random`; Mia posts twice in `#general`; Ben opens it, then goes back | `#general` is marked unread live; a "New" line sits above the first new message; the mark is gone after |
+| E1-03 taken handle | Ben joins as `sanne` | the error sits at the field; the other fields keep their text |
+| E1-04 W a message arrives without reloading | Sanne and Ben both have `#general` open; each sends three | both show six, in the same order, once each |
+| E1-05 unread | Ben is in `#random`; Sanne posts twice in `#general`; Ben opens it, then goes back | `#general` is marked unread live; a "New" line sits above the first new message; the mark is gone after |
 | E1-06 two tabs for one person | Ben has two tabs; reads in one; sends in one; signs out in one | the unread mark clears in the other; the message shows once in both; the other tab goes to sign in |
-| E1-07 public channel | Mia makes `#plans`; Ben browses channels and joins | it is in Ben's list live; Mia's member list has Ben |
-| E1-08 private channel | Mia makes private `#money`; adds Ben; Cara looks; Mia removes Ben while he reads it | Cara never sees the name in browse, search or the switcher; Ben gets it live; on removal it closes, says why, and its address says "not found" |
-| E1-09 rename, topic, archive | Mia changes each while Ben has the channel open; unarchives | live; archived shows a note in place of the message box; the box returns |
-| E1-10 edit and delete | Mia edits with the Up key, then deletes another message | Ben sees "edited" and the removal, live; Ben has no edit or delete on Mia's messages |
+| E1-07 public channel | Sanne makes `#plans`; Ben browses channels and joins | it is in Ben's list live; Sanne's member list has Ben |
+| E1-08 private channel | Sanne makes private `#money`; adds Ben; Cara looks; Sanne removes Ben while he reads it | Cara never sees the name in browse, search or the switcher; Ben gets it live; on removal it closes, says why, and its address says "not found" |
+| E1-09 rename, topic, archive | Sanne changes each while Ben has the channel open; unarchives | live; archived shows a note in place of the message box; the box returns |
+| E1-10 edit and delete | Sanne edits with the Up key, then deletes another message | Ben sees "edited" and the removal, live; Ben has no edit or delete on Sanne's messages |
 | E1-11 Markdown and hostile text | send each supported mark, then each string of 9.2 | marks render; hostile strings show as typed; `window.pwned` is undefined |
-| E1-12 long history | 300 messages by API; open; scroll up to the first; Ben sends while Mia is scrolled up | opens at the newest; older pages load; the first visible message moves less than 2 px on each load; a "new messages" button appears and the view does not jump |
-| E1-13 W reconnect after a restart | Ben has the page open; the server stops; Ben sends "wait for me"; the server starts; Mia posts three before Ben's page is back | Ben's text is still there and marked not sent, with "Try again"; Try again sends it once; Mia's three show in order, once each; no reload |
-| E1-14 `@clock` a very old tab | Ben's page goes offline; Mia posts 3; the server stops and starts 31 days later; Ben's page comes back online | Mia's 3 messages show with no reload (the stream answered `reset`); Ben is still signed in |
-| E1-15 silent connection | the relay stops passing Ben's bytes; Mia sends; `page.clock.runFor` moves his browser's time; the relay goes on | nothing shows at 30 s; "Reconnecting" shows after 35 s of silence and the 3 s of ui.md 5.14; the message appears after |
+| E1-12 long history | 300 messages by API; open; scroll up to the first; Ben sends while Sanne is scrolled up | opens at the newest; older pages load; the first visible message moves less than 2 px on each load; a "new messages" button appears and the view does not jump |
+| E1-13 W reconnect after a restart | Ben has the page open; the server stops; Ben sends "wait for me"; the server starts; Sanne posts three before Ben's page is back | Ben's text is still there and marked not sent, with "Try again"; Try again sends it once; Sanne's three show in order, once each; no reload |
+| E1-14 `@clock` a very old tab | Ben's page goes offline; Sanne posts 3; the server stops and starts 31 days later; Ben's page comes back online | Sanne's 3 messages show with no reload (the stream answered `reset`); Ben is still signed in |
+| E1-15 silent connection | the relay stops passing Ben's bytes; Sanne sends; `page.clock.runFor` moves his browser's time; the relay goes on | nothing shows at 30 s; "Reconnecting" shows after 35 s of silence and the 3 s of ui.md 5.14; the message appears after |
 | E1-16 W phone | list, channel, send, back | one pane at a time; the message box stays in view; the browser's Back does the same as the app's |
 | E1-17 W keyboard only | open `/`, signed in; Mod+K to `#random`; send; make a channel; Esc | no mouse; focus returns to the message box after each dialog |
 | E1-18 too long, empty | paste one character over the limit; send spaces | says how many characters too long, keeps the text; nothing is sent |
@@ -466,14 +466,14 @@ E1-20 was about plain HTTP on a network. M2.5 takes it away: E7-10 says what hap
 
 | Id | Steps | Asserts |
 |---|---|---|
-| E2-01 thread | Mia replies to Ben's message; Ben opens the thread; Mia replies again; Ben reloads | the reply count is live; the second reply arrives in the open thread; the address reopens it |
-| E2-02 reactions | Mia, Ben and Cara add the same emoji; Ben takes his off | the count goes 1, 2, 3, 2 on all pages; my own is marked; the names are readable |
-| E2-03 mention | Mia types `@be`, picks Ben with Enter, sends; Cara has the same channel | Ben's channel shows a mention badge, Cara's only unread; `@ben` inside a code block gives no badge |
-| E2-04 W direct message | Mia opens Ben from the people list and writes; opens it again; Mia starts one with Ben and Cara | it appears for Ben live; the same conversation the second time; Cara never sees the first |
-| E2-05 typing | Mia types; stops; types and sends | Ben sees "Mia is typing"; it goes away by itself, and at once on send |
-| E2-06 presence | Ben closes his only page; opens it | Mia sees away, then active |
-| E2-07 notify levels | Ben sets `#general` to mentions, then none; Mia posts and mentions; Ben has a second tab | badges follow the rules in contract.md; the second tab shows the new level |
-| E2-08 deleted root | Mia deletes a message with replies while Ben reads the thread | a "message deleted" line stays; the replies stay |
+| E2-01 thread | Sanne replies to Ben's message; Ben opens the thread; Sanne replies again; Ben reloads | the reply count is live; the second reply arrives in the open thread; the address reopens it |
+| E2-02 reactions | Sanne, Ben and Cara add the same emoji; Ben takes his off | the count goes 1, 2, 3, 2 on all pages; my own is marked; the names are readable |
+| E2-03 mention | Sanne types `@be`, picks Ben with Enter, sends; Cara has the same channel | Ben's channel shows a mention badge, Cara's only unread; `@ben` inside a code block gives no badge |
+| E2-04 W direct message | Sanne opens Ben from the people list and writes; opens it again; Sanne starts one with Ben and Cara | it appears for Ben live; the same conversation the second time; Cara never sees the first |
+| E2-05 typing | Sanne types; stops; types and sends | Ben sees "Sanne is typing"; it goes away by itself, and at once on send |
+| E2-06 presence | Ben closes his only page; opens it | Sanne sees away, then active |
+| E2-07 notify levels | Ben sets `#general` to mentions, then none; Sanne posts and mentions; Ben has a second tab | badges follow the rules in contract.md; the second tab shows the new level |
+| E2-08 deleted root | Sanne deletes a message with replies while Ben reads the thread | a "message deleted" line stays; the replies stay |
 | E2-09 W phone thread | open a thread, reply, Back | full screen; returns to the same place in the channel (within 2 px) |
 | E2-10 keyboard only | move to a message, react, open its thread, reply, Esc | works; focus returns to that message |
 
@@ -488,28 +488,28 @@ E1-20 was about plain HTTP on a network. M2.5 takes it away: E7-10 says what hap
 | E3-05 private file | Cara opens the address of a file in `#money`; Ben opens it, leaves the channel, opens it again | Cara gets "not found"; Ben too after leaving |
 | E3-06 search | search a word; narrow by channel, person and date; open a result | results show the word marked; the result opens in its place in the conversation, marked |
 | E3-07 search keeps secrets | Cara searches a word that is only in `#money`; then `"`, `NEAR(`, `*` | no result and no hint that there is one; no error |
-| E3-08 delete a file | Mia deletes her file | Ben sees it go, live; its address says "not found" |
+| E3-08 delete a file | Sanne deletes her file | Ben sees it go, live; its address says "not found" |
 | E3-09 phone and keyboard | search on a phone; search, move through results and open one with keys only | works in both |
 
 **E4: `e2e/agents.spec.ts`**
 
 | Id | Steps | Asserts |
 |---|---|---|
-| E4-01 CLI and browser | Ben makes a token in settings; `moot login`; `moot send`; `moot watch --mentions`; Mia mentions Ben | the token shows once and never again; Mia sees the message live; `watch` prints one line |
-| E4-02 bot | Mia makes a bot and a token; the bot posts | marked as a bot; Ben's settings have no bots page |
+| E4-01 CLI and browser | Ben makes a token in settings; `moot login`; `moot send`; `moot watch --mentions`; Sanne mentions Ben | the token shows once and never again; Sanne sees the message live; `watch` prints one line |
+| E4-02 bot | Sanne makes a bot and a token; the bot posts | marked as a bot; Ben's settings have no bots page |
 | E4-03 incoming webhook | make one; `POST {"text":"built"}`; delete it; post again | shows live under the webhook's name; the second post gets 404 |
-| E4-04 outgoing webhook | the test runs a small HTTP server; Mia posts | the event arrives; its signature checks out; when the receiver is down, chat is not slowed |
-| E4-05 MCP | a script lists channels and sends through `/mcp` | Mia sees the message live, under the token's owner |
+| E4-04 outgoing webhook | the test runs a small HTTP server; Sanne posts | the event arrives; its signature checks out; when the receiver is down, chat is not slowed |
+| E4-05 MCP | a script lists channels and sends through `/mcp` | Sanne sees the message live, under the token's owner |
 | E4-06 revoked token | revoke while `moot watch` runs | `watch` ends with exit code 3 |
-| E4-07 a bot changes | Mia gives a bot another name, picture and status, deactivates it, and brings it back; Ben looks at its profile | he sees each of them live; its token stops at once; after Reactivate it needs a new one |
+| E4-07 a bot changes | Sanne gives a bot another name, picture and status, deactivates it, and brings it back; Ben looks at its profile | he sees each of them live; its token stops at once; after Reactivate it needs a new one |
 
 **E5: `e2e/admin.spec.ts`, `notify.spec.ts`**
 
 | Id | Steps | Asserts |
 |---|---|---|
-| E5-01 profile | Ben changes name, picture and status | live for Mia, on old messages too |
-| E5-02 roles | Mia makes Ben an admin, then a member; Cara opens the admin address | Ben's admin pages come and go live; Cara gets "not found"; over the API, the last owner cannot step down (409) |
-| E5-03 a deactivated user | Mia deactivates Ben, who is in two workspaces, while he has a page of each open | that of this workspace shows the page of ui.md, 5.14, and its button leads to the other, which goes on; the invite he joined with, opened signed out, says that it was cancelled; his messages stay, marked; `@ben` is no longer offered; reactivating lets him in |
+| E5-01 profile | Ben changes name, picture and status | live for Sanne, on old messages too |
+| E5-02 roles | Sanne makes Ben an admin, then a member; Cara opens the admin address | Ben's admin pages come and go live; Cara gets "not found"; over the API, the last owner cannot step down (409) |
+| E5-03 a deactivated user | Sanne deactivates Ben, who is in two workspaces, while he has a page of each open | that of this workspace shows the page of ui.md, 5.14, and its button leads to the other, which goes on; the invite he joined with, opened signed out, says that it was cancelled; his messages stay, marked; `@ben` is no longer offered; reactivating lets him in |
 | E5-05 sessions | Ben is signed in on two browsers; ends the other | that browser goes to sign in |
 | E5-07 push | allow notifications; turn push on; deliver a push to the service worker with the DevTools command `ServiceWorker.deliverPushMessage` | `push.keep` was called; `getNotifications()` has one that names the person and channel and carries the message's address. This test allows service workers, and replaces `PushManager.prototype.subscribe`, because the real one needs the browser maker's push service. The made-up endpoint is `https://fcm.googleapis.com/fcm/send/test`, and nobody writes to Ben, so the server sends nothing. To know that the push arrived, wrap `registration.showNotification` in the worker and wait for the call |
 | E5-08 push for one workspace | Ben is in two; he turns push on in one | the other says off; the browser has a subscription with the scope of the first only; signing out takes it away, and the notifications that are still shown |
@@ -519,7 +519,7 @@ E1-20 was about plain HTTP on a network. M2.5 takes it away: E7-10 says what hap
 
 | Id | Steps | Asserts |
 |---|---|---|
-| E6-01 W a day | Mia on a desktop, Ben on a phone, Cara with keys only: 40 steps across every feature | all three end with the same messages, counts and unread marks as a fresh `client.boot` |
+| E6-01 W a day | Sanne on a desktop, Ben on a phone, Cara with keys only: 40 steps across every feature | all three end with the same messages, counts and unread marks as a fresh `client.boot` |
 | E6-03 upgrade | start the last released binary, chat, stop; start this one on the folder | all there; a tab that was open all along reconnects, can still send, and opens the emoji picker and Settings |
 | E6-04 twenty people | four browsers, one on a phone, and sixteen programs with live streams in one channel; each sends five | all 100 in the same order, once each, on every page and every program stream |
 
@@ -530,25 +530,25 @@ The local [Worker stream checks](../../scripts/check-streams.mjs) also send the 
 
 | Id | Steps | Asserts |
 |---|---|---|
-| E7-01 W two workspaces | Mia makes "Other" from the menu; writes in both; switches back and forth | each has its own channels, people and drafts; the address says where one is; one comes back to the conversation one had there; Back works |
-| E7-02 something new elsewhere | Mia is in both and reads "Test"; Ben, who is in "Other" only, writes to her there | the dot shows when her tab is shown again and in a minute at most; the menu has the pill at "Other"; it goes when she has read it |
-| E7-03 W join with an account | Ben, signed in, opens an invite of "Other" and presses Join | he types no name and makes no second account; Mia sees him live |
-| E7-04 W signing out | Mia has a page of each workspace open and signs out in one | both go to sign in, at once |
+| E7-01 W two workspaces | Sanne makes "Other" from the menu; writes in both; switches back and forth | each has its own channels, people and drafts; the address says where one is; one comes back to the conversation one had there; Back works |
+| E7-02 something new elsewhere | Sanne is in both and reads "Test"; Ben, who is in "Other" only, writes to her there | the dot shows when her tab is shown again and in a minute at most; the menu has the pill at "Other"; it goes when she has read it |
+| E7-03 W join with an account | Ben, signed in, opens an invite of "Other" and presses Join | he types no name and makes no second account; Sanne sees him live |
+| E7-04 W signing out | Sanne has a page of each workspace open and signs out in one | both go to sign in, at once |
 | E7-05 the wrong workspace | Ben, who is only in "Test", opens `/other/c/1`, then `/nothing/` | word for word the same page, with a way to his workspaces |
 | E7-07 a second device | Ben makes a link in Account; opens it in another browser; makes a passkey there; signs out and in with it; removes the first passkey | the link works once; Account lists two, named after browser and system; the browser of the removed one is signed out |
 | E7-08 the last passkey, and a fresh one | Ben has one passkey; 11 minutes later (`@clock`) he presses Add a device | the last one has no Remove; "Use your passkey again" comes first, and Cancel makes no link |
-| E7-09 lost everything | Mia, a server admin, makes Tom a server admin; he makes "Other", Ben joins it, and she takes the role away again; then she makes a link for Ben in the server's settings, and Tom, the owner of "Other", looks for such a thing | Ben gets in and makes a passkey; Tom finds none, and the operation refuses him |
+| E7-09 lost everything | Sanne, a server admin, makes Daan a server admin; he makes "Other", Ben joins it, and she takes the role away again; then she makes a link for Ben in the server's settings, and Daan, the owner of "Other", looks for such a thing | Ben gets in and makes a passkey; Daan finds none, and the operation refuses him |
 | E7-10 where passkeys cannot work | open a link at `http://127.0.0.1:<port>`; then `/login`, `/setup#…` and an invite on `server.lanUrl`; then the same at `http://moot.localhost:<port>`, which is secure and not moot's address; then with `PublicKeyCredential` taken away | the first lands on `localhost` with its token; the others say what is needed and how to get it, and use no link up |
 | E7-11 the demo | `/login` of the demo: go in as Priya; the same page on a server with a data folder | she is in; the other has no such list |
 | E7-12 an invite, signed out | Cara has an account: she opens an invite of "Other", signs in with her passkey, joins | the page came back to the invite after signing in; she makes no second account |
-| E7-13 a login provider | the test runs a small provider at another name; Cara opens an invite and presses "Sign in with Harbour ID"; signs out; signs in with it on `/login`; 11 minutes later (`@clock`) she presses "Make a passkey here"; then disconnects the provider; signs out and tries it again | she types only her name and handle; she is sent there first and comes back to the page; the passkey is made; after Disconnect the page says that no account is connected |
+| E7-13 a login provider | the test runs a small provider at another name; Cara opens an invite and presses "Sign in with Stroopwafel ID"; signs out; signs in with it on `/login`; 11 minutes later (`@clock`) she presses "Make a passkey here"; then disconnects the provider; signs out and tries it again | she types only her name and handle; she is sent there first and comes back to the page; the passkey is made; after Disconnect the page says that no account is connected |
 | E7-14 connecting one | Ben has a passkey: he connects in Account, signs out, comes in with it. Dan, who has no account, presses it on `/login`. A server without the settings | Ben is Ben; Dan is told that he needs an invite, and gets in nowhere; the other server has no such button, on `/login`, on an invite or in Account |
-| E7-15 what a token may do | Tom, an admin, makes one that can manage for 1 day, and one that can write; with each a program deletes a message of Mia | the list says until when; the first asks for `sure`, and does it; the second is told where to make another one |
-| E7-16 a person says yes | a program with a token of Mia that may manage asks for a webhook into `#general`; Mia opens the link, signs in, and presses Allow | the page says who asks for what, and "Done."; the program gets the address and posts with it; the secret is nowhere on the page |
+| E7-15 what a token may do | Daan, an admin, makes one that can manage for 1 day, and one that can write; with each a program deletes a message of Sanne | the list says until when; the first asks for `sure`, and does it; the second is told where to make another one |
+| E7-16 a person says yes | a program with a token of Sanne that may manage asks for a webhook into `#general`; Sanne opens the link, signs in, and presses Allow | the page says who asks for what, and "Done."; the program gets the address and posts with it; the secret is nowhere on the page |
 | E7-17 and says no | the same, and she presses Enter | "Nothing happened."; the program hears that somebody said no; there is no webhook |
-| E7-18 a token of the server | Ben, who is no server admin, comes to `/account/tokens` from Settings, Access tokens; makes one; `moot login` at the server; `moot account update --handle`; `moot workspace list`; revokes it | his new handle is on Mia's page live; the list is refused, "Only a server admin can do this."; after Revoke the next command says to sign in again |
-| E7-19 a workspace is deleted, and comes back | Mia deletes "Other" at `/server/workspaces`, with her passkey, while Ben has it open; then she restores it | Ben's page says that there is no workspace here for him, and `/` who deleted it and until when it can come back; after Restore he opens it, and every message is there |
-| E7-20 what only the command line could | Mia puts a bell back to "As in my settings"; searches between two days; makes an outgoing webhook with a name; opens notes to herself, from New message and from her own profile; makes an invite for 3 days and 2 people; turns notifications off on all her devices | each is as `moot` shows it; her other browser, which had them on, is off when moot opens there |
+| E7-18 a token of the server | Ben, who is no server admin, comes to `/account/tokens` from Settings, Access tokens; makes one; `moot login` at the server; `moot account update --handle`; `moot workspace list`; revokes it | his new handle is on Sanne's page live; the list is refused, "Only a server admin can do this."; after Revoke the next command says to sign in again |
+| E7-19 a workspace is deleted, and comes back | Sanne deletes "Other" at `/server/workspaces`, with her passkey, while Ben has it open; then she restores it | Ben's page says that there is no workspace here for him, and `/` who deleted it and until when it can come back; after Restore he opens it, and every message is there |
+| E7-20 what only the command line could | Sanne puts a bell back to "As in my settings"; searches between two days; makes an outgoing webhook with a name; opens notes to herself, from New message and from her own profile; makes an invite for 3 days and 2 people; turns notifications off on all her devices | each is as `moot` shows it; her other browser, which had them on, is off when moot opens there |
 
 `e2e/places.spec.ts` has E7-20, and one step for each row or field that no other test comes by. The check of 4.1 needs them.
 
@@ -580,62 +580,62 @@ It has two workspaces, so that the switcher can be seen.
 
 - It is made by **calling the operations** as those people, with the clock set back. So it cannot hold
   a state that the product cannot make. Only the people are written straight into the stores. They have no real passkey: one signs
-  in with `auth.demo`. Mia has two rows of made-up ones, for the page that lists them.
+  in with `auth.demo`. Sanne has two rows of made-up ones, for the page that lists them.
 - Nothing is random. Texts are written by hand, in a fixed order.
 - It makes no request to anyone: outgoing webhooks and Web Push are stored and shown, but never sent.
 - It prints `Open http://localhost:<port> and pick somebody.` There one goes in as any of them.
 
-**The team: Harbour Bikes**, at `/harbour-bikes`, a workshop that builds cargo bikes. The accounts are those of the first eleven.
+**The team: Stroopwafel Software**, at `/stroopwafel`, a company that makes an app for invoices. The accounts are those of the first eleven.
 
 | Handle | Name | Why |
 |---|---|---|
-| `mia` | Mia Larsen | the owner, and the server admin; screenshots are hers unless the catalogue says so |
-| `tom` | Tom Becker | admin, active |
-| `priya` | Priya Nair | active, with a status: "At the workshop" |
-| `jonas` | Jonas Weber | away |
+| `sanne` | Sanne de Vries | the owner, and the server admin; screenshots are hers unless the catalogue says so |
+| `daan` | Daan Visser | admin, active |
+| `priya` | Priya Nair | active, with a status: "In the office" |
+| `bram` | Bram Jansen | away |
 | `aiko` | Aiko Tanaka 田中愛子 | Japanese text |
 | `sam` | Sam O'Neill | an apostrophe |
-| `lucia` | Lucía Fernández | accents |
+| `fleur` | Fleur Daniëls | accents |
 | `omar` | عمر حداد | a right-to-left name |
 | `lee` | Lee | one word |
-| `maximiliane-hohenberg` | Maximiliane von Hohenberg-Lichtenstein | long |
-| `noor` | Noor de Vries | deactivated; her messages remain |
-| `workshop-bot` | Workshop bot | the bot of the incoming webhook into `#deploys` |
+| `jeroen-van-oldenbarnevelt` | Jeroen van Oldenbarnevelt-Hoogendoorn | long |
+| `noor` | Noor el Amrani | deactivated; her messages remain |
+| `deploys-bot` | Deploys | the bot of the incoming webhook into `#deploys` |
 
-Mia, Tom, Priya and Jonas have a picture (drawn); the others have initials.
+Sanne, Daan, Priya and Bram have a picture (drawn); the others have initials.
 
 | Channel | Holds |
 |---|---|
 | `general` | with a topic; the long conversation: 240 messages over nine days, see below |
-| `workshop` | photos: one wide, one tall, one very wide (4000×300), four in one message |
-| `website` | 3 unread, 1 mention of Mia; a code block of 20 lines with one of 140 characters |
+| `platform` | pictures: one wide, one tall, one very wide (4000×300), four in one message |
+| `website` | 3 unread, 1 mention of Sanne; a code block of 20 lines with one of 140 characters |
 | `deploys` | 128 unread from the bot: bold and no pill; opens at the "New" line. (The `99+` pill is in `kit/lists`) |
 | `random` | notify level none, with new messages; everyone and the bot are in it |
-| `customer-support-and-warranty-claims-europe-2026` | a long name |
+| `customer-support-and-refund-requests-europe-2026` | a long name |
 | `ideas` | empty |
-| `money` | private: Mia, Tom, Lucía |
-| `summer-fair-2025` | archived |
-| `photography` | Mia is not in it; for browsing |
+| `money` | private: Sanne, Daan, Fleur |
+| `hackathon-2025` | archived |
+| `design` | Sanne is not in it; for browsing |
 
 | Direct messages | Holds |
 |---|---|
-| Tom | 1 unread, a PDF, a ZIP and a sound file |
-| Priya and Jonas | three people |
-| Maximiliane | a long name, a file with a name of 120 characters |
+| Daan | 1 unread, a PDF, a ZIP and a sound file |
+| Priya and Bram | three people |
+| Jeroen | a long name, a file with a name of 120 characters |
 | Noor | from before she was deactivated |
 
-Also: one outgoing webhook; 2 tokens and 3 sessions of Mia; 2 open invites, one made by Priya; and at least 5 messages
-with the word "frame" in 3 channels, a thread and a direct message; two of them by Tom in the last 30 days.
+Also: one outgoing webhook; 2 tokens and 3 sessions of Sanne; 2 open invites, one made by Priya; and at least 5 messages
+with the word "export" in 3 channels, a thread and a direct message; two of them by Daan in the last 30 days.
 
 `general` contains, in its newest 60 messages: several in a row by one person; a day line; every
 supported mark; a link of 300 characters; a message of only emoji; one of 3 000 characters; one in
-Japanese and one in Arabic; an edited one; a deleted one whose thread remains; a mention of Mia and
-one of Tom; one with 12 different reactions, two of them Mia's; `<script>alert(1)</script>` as text; a
-thread with 14 replies, on a message by Mia, and one with a single reply; a message by Noor.
+Japanese and one in Arabic; an edited one; a deleted one whose thread remains; a mention of Sanne and
+one of Daan; one with 12 different reactions, two of them Sanne's; `<script>alert(1)</script>` as text; a
+thread with 14 replies, on a message by Sanne, and one with a single reply; a message by Noor.
 
-**Canal Rowing Club**, at `/canal-rowing`: Vera Lindqvist (`vera`, its owner, in no other workspace), Tom, a member, and Mia, a
-member, with another name there: "Mia (cox)". `general` with 12 messages and one mention of Mia, and `boats` with 3 unread. So the
-switcher has a pill, and Priya, who is only in Harbour Bikes, has no switcher.
+**Canal Rowing Club**, at `/canal-rowing`: Vera Lindqvist (`vera`, its owner, in no other workspace), Daan, a member, and Sanne, a
+member, with another name there: "Sanne (cox)". `general` with 12 messages and one mention of Sanne, and `boats` with 3 unread. So the
+switcher has a pill, and Priya, who is only in Stroopwafel Software, has no switcher.
 
 **Time.** Every message is an offset back from the clock at start ("3 days and 5 h 18 min ago"). With
 the real clock, the demo looks recent. For screenshots, `MOOT_TEST_NOW=1773325800000` (Thursday
@@ -656,7 +656,7 @@ built. A unit test compares the two (section 3).
 
 ```ts
 export const screens: Screen[] = [
-  { id: "conversation/long", path: "/c/general" },             // of /harbour-bikes; `at: "server"` for a page of the server
+  { id: "conversation/long", path: "/c/general" },             // of /stroopwafel; `at: "server"` for a page of the server
   { id: "conversation/reconnecting", path: "/c/general",
     reach: async (page, server) => { await page.waitForLoadState("networkidle"); await server.stop(); await expect(page.getByText("Reconnecting")).toBeVisible(); },
     allow: [/ERR_CONNECTION_REFUSED/] },
@@ -669,7 +669,7 @@ The camera's browser has no service workers, but for a screen with `workers: tru
 | Matter | Rule |
 |---|---|
 | Server | each screen and size gets its own new `moot serve --demo` (or an empty one), because opening a channel changes what is unread |
-| Getting there | sign in over the API (on the demo team as Mia, unless the entry says `as`; `as: "nobody"` stays signed out), open `path`, wait until it is settled, then `reach` clicks and types as a person would. Never by setting state inside the app |
+| Getting there | sign in over the API (on the demo team as Sanne, unless the entry says `as`; `as: "nobody"` stays signed out), open `path`, wait until it is settled, then `reach` clicks and types as a person would. Never by setting state inside the app |
 | States that need a fault, or an answer that the demo cannot give | `page.route` (slow, 500, that answer), `server.stop()`. Loading states hold the answer back until the picture is taken. A state that needs seconds to pass uses `page.clock.runFor` |
 | Sizes | `desktop` 1440×900 at 1× (at `SHOT_SCALE` when it is set, which only `just site` does), `phone` 390×844 at 2× with touch |
 | Themes | the state is reached once per size; light is taken, then `page.emulateMedia` flips to dark in place |
@@ -841,13 +841,13 @@ The instruction, in full:
 | 2 First run, invited | M1 | open an invite on a phone, join, understand where you are, answer someone |
 | 3 Keyboard only | M0 | no mouse at all: everything mission 5 does, plus the switcher, every menu and every dialog. Always know where the focus is |
 | 4 Sizes | M0 | drag the width from 320 to 1920 px and back in steps of 40, with text in the message box, a thread open and a dialog open. Nothing is lost, jumps or overlaps; heights of 500 and 1200 px too |
-| 5 A normal morning | M1 | as Mia on the demo: catch up on unread, answer, react, start a thread, write to someone, find an old message, share a photo |
+| 5 A normal morning | M1 | as Sanne on the demo: catch up on unread, answer, react, start a thread, write to someone, find an old message, share a photo |
 | 6 Slow network | M1 | 400 ms delay and 50 KB/s (`Network.emulateNetworkConditions`): is it clear what is happening? |
 | 7 Failing network | M1 | go offline while typing; send; have `message.send` answer 500; restart the server. Errors in plain words, no lost text, it recovers by itself |
 | 8 Two people | M1 | two browsers, fast back and forth; one scrolled up; one in a thread |
 | 9 Wrong turns | M0 | Back, reload and Esc at every layer; double clicks; old links; empty forms |
 | 10 Too much | M1 | paste 5 000 characters; 20 lines of code; ten files; a very long name |
-| 12 Two teams | M2.5 | as Mia on the demo: find out what is new in the other workspace, answer there, come back; make a third workspace; get your phone signed in |
+| 12 Two teams | M2.5 | as Sanne on the demo: find out what is new in the other workspace, answer there, come back; make a third workspace; get your phone signed in |
 | 11 Agents | M5 | make a token and get the CLI and an MCP client talking, using only what the screen says |
 
 A mission skips the steps whose features are not built yet. The answer uses the same `findings`, each
@@ -1076,7 +1076,7 @@ looked up in the wrong place finds something.
 | joining A with the handle of A's bot | the person has their handle, the bot has another; the bot's tokens still work |
 | an address such as `api`, `Api`, `..`, `%2e%2e`, `a%2fb`, one of 33 characters | refused by `workspace.create`; as a path 404; no folder is made |
 | an answer of a passkey with another challenge, origin, port, host name or signature; without user verification; an old answer again; one attempt used twice; one of `auth.start` given to `passkey.finish` | refused, and the attempt is gone |
-| a passkey of Ben with the user id of Mia | 401 |
+| a passkey of Ben with the user id of Sanne | 401 |
 | `passkey.finish` in another session than its `start` | refused |
 | a credential that is registered already, for another account | `conflict` |
 | `passkey.start` and every row with `passkey`, 11 minutes after the last passkey | `needs_person`, `prove` is `passkey`, and no `open_url` |
@@ -1099,7 +1099,7 @@ looked up in the wrong place finds something.
 
 ### 9.7 Questions
 
-`signing_in.rs` has these in the module `questions`. A question is one that a token of Mia asked, which may manage ([contract.md](contract.md#a-person-says-yes)).
+`signing_in.rs` has these in the module `questions`. A question is one that a token of Sanne asked, which may manage ([contract.md](contract.md#a-person-says-yes)).
 
 | Try | Must happen |
 |---|---|

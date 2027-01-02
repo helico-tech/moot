@@ -232,27 +232,27 @@ mod demo {
     #[tokio::test]
     async fn works() {
         let s = TestServer::with(Options { demo: true, ..Default::default() }).await;
-        let nobody = s.nobody().at("harbour-bikes");
+        let nobody = s.nobody().at("stroopwafel");
         // Whoever can be picked is somebody, and in a workspace. Noor has left, and Vera is only at the other one.
         let people = nobody.call("server.info", nothing()).await["demo"].clone();
-        assert_eq!(people[0], json!({"id": 1, "handle": "mia", "name": "Mia Larsen", "role": "owner"}));
+        assert_eq!(people[0], json!({"id": 1, "handle": "sanne", "name": "Sanne de Vries", "role": "owner"}));
         assert_eq!(people.as_array().unwrap().len(), 11);
         for person in people.as_array().unwrap() {
             let (account, _, client) = nobody.sign_in("auth.demo", json!({"handle": person["handle"]})).await;
             assert_eq!(account["name"], person["name"]);
-            let client = client.at(if account["handle"] == "vera" { "canal-rowing" } else { "harbour-bikes" });
+            let client = client.at(if account["handle"] == "vera" { "canal-rowing" } else { "stroopwafel" });
             let user = client.call("client.boot", nothing()).await["me"]["user"].clone();
             assert_eq!((&user["id"], &user["handle"]), (&person["id"], &person["handle"]));
         }
         // Nobody can show the passkeys there are, so every session is fresh.
-        let (_, _, mia) = nobody.sign_in("auth.demo", json!({"handle": "@Mia"})).await;
+        let (_, _, sanne) = nobody.sign_in("auth.demo", json!({"handle": "@Sanne"})).await;
         s.clock().advance(Duration::from_secs(3600));
-        mia.call("account.sign_in_link", json!({"account": "tom"})).await;
-        let (_, _, mia) = crate::signing_in::another(&mia, "One").await;
+        sanne.call("account.sign_in_link", json!({"account": "daan"})).await;
+        let (_, _, sanne) = crate::signing_in::another(&sanne, "One").await;
         s.clock().advance(Duration::from_secs(3600));
-        mia.call("passkey.start", nothing()).await;
+        sanne.call("passkey.start", nothing()).await;
         // Nor do they work at another address there.
-        assert_eq!(nobody.with("host", "127.0.0.1").fails("auth.demo", json!({"handle": "mia"})).await.status, 400);
+        assert_eq!(nobody.with("host", "127.0.0.1").fails("auth.demo", json!({"handle": "sanne"})).await.status, 400);
     }
 
     #[tokio::test]
@@ -264,10 +264,10 @@ mod demo {
             (404, "not_found", "There is nobody called @nemo.")
         );
         // The bot has no account.
-        assert_eq!(s.nobody().fails("auth.demo", json!({"handle": "workshop-bot"})).await.status, 404);
+        assert_eq!(s.nobody().fails("auth.demo", json!({"handle": "deploys-bot"})).await.status, 404);
         let e = s.nobody().fails("auth.demo", json!({"handle": "no handle"})).await;
         assert_eq!((e.status, e.field.as_deref()), (400, Some("handle")));
-        for wrong in [nothing(), json!({"handle": 1}), json!({"handle": "mia", "name": "x"})] {
+        for wrong in [nothing(), json!({"handle": 1}), json!({"handle": "sanne", "name": "x"})] {
             assert_eq!(s.nobody().fails("auth.demo", wrong).await.code, "invalid");
         }
     }

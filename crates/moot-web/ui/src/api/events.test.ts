@@ -18,11 +18,11 @@ const channel = (id: number, name: string, member_count = 1): Schema<"Channel"> 
 });
 const direct = (id: number, member_ids: number[]): Schema<"Channel"> => ({ ...channel(id, "", member_ids.length), kind: "dm", name: null, member_ids });
 
-const mia = user(1, "Mia"), ben = user(2, "Ben");
+const sanne = user(1, "Sanne"), ben = user(2, "Ben");
 const start: Boot = {
-  me: { user: mia, notify: "mentions" },
+  me: { user: sanne, notify: "mentions" },
   workspace: { name: "Test", id: 1, address: "test", general_channel_id: 1, created_at: 1 },
-  users: [mia],
+  users: [sanne],
   channels: [{ ...channel(1, "general"), me: place(1, 5) }],
   active_user_ids: [], seq: 5, version: "1.0.0", max_message: 8000, max_upload: 1,
 };
@@ -35,7 +35,7 @@ function after(...events: Event[]) {
   return { boot: qc.getQueryData<Boot>(BOOT)! };
 }
 
-const workspace = { ...start.workspace, name: "Harbour Bikes" };
+const workspace = { ...start.workspace, name: "Stroopwafel Software" };
 const joined = (channel: Schema<"Channel">, user_id: number): Event => ({ seq: 6, at: 1, type: "member.joined", data: { channel, user_id, by_user_id: user_id } });
 const left = (channel: Schema<"Channel">, user_id: number): Event => ({ seq: 6, at: 1, type: "member.left", data: { channel, user_id, by_user_id: user_id } });
 const changed = (type: "channel.updated" | "channel.archived" | "channel.unarchived", channel: Schema<"Channel">): Event => ({ seq: 6, at: 1, type, data: { channel } });
@@ -45,11 +45,11 @@ const heard = (notify: Schema<"Notify">, membership: Schema<"Membership"> | null
 
 const EVENTS: Record<string, { event: Event; boot: Partial<Boot> }> = {
   "a workspace with a new name": { event: { seq: 6, at: 1, type: "workspace.updated", data: { workspace } }, boot: { workspace } },
-  "a new person": { event: { seq: 6, at: 1, type: "user.created", data: { user: ben } }, boot: { users: [mia, ben] } },
-  "somebody with another handle": { event: { seq: 6, at: 1, type: "user.updated", data: { user: { ...ben, handle: "benno" } } }, boot: { users: [mia, { ...ben, handle: "benno" }] } },
-  "somebody who is deactivated": { event: { seq: 6, at: 1, type: "user.deactivated", data: { user: { ...ben, deactivated_at: 9 } } }, boot: { users: [mia, { ...ben, deactivated_at: 9 }] } },
-  "me, as an admin": { event: { seq: 6, at: 1, type: "user.updated", data: { user: { ...mia, role: "admin" } } }, boot: { users: [{ ...mia, role: "admin" }], me: { ...start.me, user: { ...mia, role: "admin" } } } },
-  "me, with another handle": { event: { seq: 6, at: 1, type: "user.updated", data: { user: { ...mia, handle: "maria" } } }, boot: { users: [{ ...mia, handle: "maria" }], me: { ...start.me, user: { ...mia, handle: "maria" } } } },
+  "a new person": { event: { seq: 6, at: 1, type: "user.created", data: { user: ben } }, boot: { users: [sanne, ben] } },
+  "somebody with another handle": { event: { seq: 6, at: 1, type: "user.updated", data: { user: { ...ben, handle: "benno" } } }, boot: { users: [sanne, { ...ben, handle: "benno" }] } },
+  "somebody who is deactivated": { event: { seq: 6, at: 1, type: "user.deactivated", data: { user: { ...ben, deactivated_at: 9 } } }, boot: { users: [sanne, { ...ben, deactivated_at: 9 }] } },
+  "me, as an admin": { event: { seq: 6, at: 1, type: "user.updated", data: { user: { ...sanne, role: "admin" } } }, boot: { users: [{ ...sanne, role: "admin" }], me: { ...start.me, user: { ...sanne, role: "admin" } } } },
+  "me, with another handle": { event: { seq: 6, at: 1, type: "user.updated", data: { user: { ...sanne, handle: "maria" } } }, boot: { users: [{ ...sanne, handle: "maria" }], me: { ...start.me, user: { ...sanne, handle: "maria" } } } },
   "a channel that somebody made": { event: { seq: 6, at: 1, type: "channel.created", data: { channel: channel(2, "random") } }, boot: {} },
   "somebody who joins my channel": { event: joined(channel(1, "general", 2), 2), boot: { channels: [{ ...channel(1, "general", 2), me: place(1, 5) }] } },
   "somebody who joins another one": { event: joined(channel(2, "random", 2), 2), boot: {} },
@@ -161,7 +161,7 @@ test("who is deactivated or let in again counts in my channels as the server say
     answers.push((count) => answer(Response.json({ items: [channel(1, "general", count)], count: 1, next_cursor: null })));
   })));
   const count = () => qc.getQueryData<Boot>(BOOT)!.channels[0]!.member_count, asked = (times: number) => vi.waitFor(() => expect(answers.length).toBe(times));
-  qc.setQueryData<Boot>(BOOT, { ...start, users: [mia, ben], channels: [{ ...channel(1, "general", 2), me: place(1, 5) }] });
+  qc.setQueryData<Boot>(BOOT, { ...start, users: [sanne, ben], channels: [{ ...channel(1, "general", 2), me: place(1, 5) }] });
   qc.setQueryData([...MEMBERS, 1], { items: [] });
   const out: Event = { seq: 6, at: 1, type: "user.deactivated", data: { user: gone } };
   applyEvent(qc, out);

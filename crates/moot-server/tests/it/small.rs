@@ -92,7 +92,7 @@ impl Small {
 
     /// What moot is told of it.
     pub fn settings(&self) -> Option<Provider> {
-        Some(Provider::new(&self.issuer, "moot", SECRET, "Harbour ID").unwrap())
+        Some(Provider::new(&self.issuer, "moot", SECRET, "Stroopwafel ID").unwrap())
     }
 
     fn serve(&self, method: &Method, uri: &Uri, headers: &HeaderMap, body: &str) -> (u16, String) {

@@ -11,7 +11,7 @@ const composer = (page: Page) => page.getByRole("group", { name: "Message #gener
 const bottom = async (of: Locator) => { const { y, height } = (await of.boundingBox())!; return y + height; };
 
 test("E5-09 install as an app", async ({ server }) => {
-  const mia = await server.setup(), page = await mia.open("/", { size: "phone" }), cdp = await page.context().newCDPSession(page);
+  const sanne = await server.setup(), page = await sanne.open("/", { size: "phone" }), cdp = await page.context().newCDPSession(page);
   const { url, errors, data } = await cdp.send("Page.getAppManifest");
   expect([url, errors]).toEqual([`${server.url}/manifest.webmanifest`, []]);
   const manifest = JSON.parse(data!) as { name: string; display: string; id: string; start_url: string; scope: string; icons: { src: string; sizes: string; purpose?: string }[] };
@@ -31,7 +31,7 @@ test("E5-09 install as an app", async ({ server }) => {
   expect(installabilityErrors.map(({ errorId }) => errorId).filter((id) => id !== "in-incognito")).toEqual([]);
 
   // It opens at `/`, in the workspace that one had last, and switching stays inside what is installed.
-  await mia.api("workspace.create", { name: "Other", address: "other" });
+  await sanne.api("workspace.create", { name: "Other", address: "other" });
   for (const [address, name] of [["other", "Other"], ["test", "Test"]] as const) {
     await page.goto(`${server.url}/${address}`);
     await expect(button(page, name)).toBeVisible();
@@ -48,15 +48,15 @@ const keyboard = (page: Page, covers: number, pushed = 0, scale = 1) => page.eva
   visualViewport!.dispatchEvent(new Event("resize"));
 }, [covers, pushed, scale] as const);
 
-async function talk(mia: Person) {
-  for (let n = 1; n <= 20; n++) await mia.api("message.send", { channel: 1, text: `number ${n}` });
+async function talk(sanne: Person) {
+  for (let n = 1; n <= 20; n++) await sanne.api("message.send", { channel: 1, text: `number ${n}` });
 }
 
 for (const [height, width, covers] of [[844, 390, 336], [568, 320, 253]] as const) {
   test(`with the keyboard open the composer sits on it, and the newest message is in view: ${width} × ${height} @webkit`, async ({ server }) => {
-    const mia = await server.setup();
-    await talk(mia);
-    const page = await mia.open("/c/1", { size: "phone" }), list = page.getByRole("log");
+    const sanne = await server.setup();
+    await talk(sanne);
+    const page = await sanne.open("/c/1", { size: "phone" }), list = page.getByRole("log");
     await page.setViewportSize({ width, height });
     const sits = async (at: number) => {
       // No keyboard closes and opens again between two pictures of the screen. The list would then hear of neither.
@@ -92,7 +92,7 @@ for (const [height, width, covers] of [[844, 390, 336], [568, 320, 253]] as cons
     await keyboard(page, 0);
 
     // The same in a thread, and a sheet stands on the keyboard with its field in view.
-    await mia.api("message.send", { channel: 1, text: "a reply", thread_id: 20 });
+    await sanne.api("message.send", { channel: 1, text: "a reply", thread_id: 20 });
     await page.goto("/c/1/t/20");
     const pane = page.getByRole("complementary"), write = pane.getByRole("group", { name: "Reply" });
     await expect(texts(page).last()).toHaveText("a reply");
@@ -125,7 +125,7 @@ for (const [height, width, covers] of [[844, 390, 336], [568, 320, 253]] as cons
   });
 
   test(`open, write, thread, picture, search and settings on a phone: ${width} × ${height} @webkit`, async ({ server }) => {
-    const mia = await server.setup(), page = await mia.open("/", { size: "phone" });
+    const sanne = await server.setup(), page = await sanne.open("/", { size: "phone" });
     await page.setViewportSize({ width, height });
     const fits = async () => expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
     await page.getByRole("link", { name: "general" }).tap();
@@ -135,8 +135,8 @@ for (const [height, width, covers] of [[844, 390, 336], [568, 320, 253]] as cons
     await fits();
 
     // It is on the page before the server has it.
-    await expect.poll(async () => (await mia.api("message.list", { channel: 1 })).items.map(({ id }) => id)).toContain(1);
-    await mia.api("message.send", { channel: 1, text: "An answer", thread_id: 1 });
+    await expect.poll(async () => (await sanne.api("message.list", { channel: 1 })).items.map(({ id }) => id)).toContain(1);
+    await sanne.api("message.send", { channel: 1, text: "An answer", thread_id: 1 });
     await page.getByRole("button", { name: /^1 reply/ }).tap();
     const pane = page.getByRole("complementary");
     await pane.getByRole("textbox").fill("In a thread");
@@ -146,8 +146,8 @@ for (const [height, width, covers] of [[844, 390, 336], [568, 320, 253]] as cons
     await button(page, "Back to #general").tap();
     await expect(pane).toHaveCount(0);
 
-    const lake = picture("lake.png", 1200, 900), { id } = await mia.upload(lake.name, lake.mimeType, new Uint8Array(lake.buffer), "width=1200&height=900");
-    await mia.api("message.send", { channel: 1, text: "The lake", file_ids: [id] });
+    const lake = picture("lake.png", 1200, 900), { id } = await sanne.upload(lake.name, lake.mimeType, new Uint8Array(lake.buffer), "width=1200&height=900");
+    await sanne.api("message.send", { channel: 1, text: "The lake", file_ids: [id] });
     const small = button(page, "Open lake.png");
     await expect(small).toBeInViewport({ ratio: 1 });
     await fits();
@@ -186,7 +186,7 @@ for (const [height, width, covers] of [[844, 390, 336], [568, 320, 253]] as cons
 }
 
 test("on its side, beside the keyboard, a dialog scrolls as a whole and shows the field that has the focus @webkit", async ({ server }) => {
-  const mia = await server.setup(), page = await mia.open("/c/1", { size: "phone" });
+  const sanne = await server.setup(), page = await sanne.open("/c/1", { size: "phone" });
   await page.setViewportSize({ width: 844, height: 390 });
   await button(page, "New channel").tap();
   const dialog = page.getByRole("dialog", { name: "New channel" }), create = dialog.getByRole("button", { name: "Create channel" });
@@ -214,7 +214,7 @@ test("on its side, beside the keyboard, a dialog scrolls as a whole and shows th
 });
 
 test("text fields are 16 px on a phone on its side too, so that iOS does not zoom", async ({ server }) => {
-  const mia = await server.setup(), page = await mia.open("/c/1", { size: "phone" }), size = (field: Locator) => field.evaluate((el) => getComputedStyle(el).fontSize);
+  const sanne = await server.setup(), page = await sanne.open("/c/1", { size: "phone" }), size = (field: Locator) => field.evaluate((el) => getComputedStyle(el).fontSize);
   await page.setViewportSize({ width: 844, height: 390 });
   expect(await size(box(page))).toBe("16px");
   await page.goto("/settings/profile");
@@ -223,8 +223,8 @@ test("text fields are 16 px on a phone on its side too, so that iOS does not zoo
 });
 
 test("the arrow of Profile leads back to where one came from", async ({ server }) => {
-  const mia = await server.setup(), page = await mia.open("/", { size: "phone" });
-  await button(page, "Mia Larsen").tap();
+  const sanne = await server.setup(), page = await sanne.open("/", { size: "phone" });
+  await button(page, "Sanne de Vries").tap();
   await page.getByRole("menuitem", { name: "Set a status" }).tap();
   await page.getByRole("textbox", { name: "Status" }).fill("At the oven");
   await button(page, "Save changes").tap();
@@ -245,19 +245,19 @@ test("the arrow of Profile leads back to where one came from", async ({ server }
 });
 
 test("on a phone a status shows where one looks who is there", async ({ server }) => {
-  const mia = await server.setup(), ben = await server.join("ben", "Ben Okafor");
+  const sanne = await server.setup(), ben = await server.join("ben", "Ben Okafor");
   await ben.api("user.update", { status: "At the market until noon" });
-  const { id } = await mia.api("dm.open", { users: ["ben"] }), page = await mia.open(`/c/${id}`, { size: "phone" });
+  const { id } = await sanne.api("dm.open", { users: ["ben"] }), page = await sanne.open(`/c/${id}`, { size: "phone" });
   await expect(page.getByRole("main").getByRole("heading", { level: 1 })).toContainText("At the market until noon");
   await page.goto("/c/1/people");
   await expect(page.getByRole("complementary").getByRole("listitem").filter({ hasText: "Ben Okafor" })).toContainText("@ben · At the market until noon");
 });
 
 test("on a phone what opens slides in from the right, and Back slides it out", async ({ server }) => {
-  const mia = await server.setup();
-  await mia.api("message.send", { channel: 1, text: "A question" });
-  await mia.api("message.send", { channel: 1, text: "An answer", thread_id: 1 });
-  const page = await mia.open("/", { size: "phone" });
+  const sanne = await server.setup();
+  await sanne.api("message.send", { channel: 1, text: "A question" });
+  await sanne.api("message.send", { channel: 1, text: "An answer", thread_id: 1 });
+  const page = await sanne.open("/", { size: "phone" });
   await page.addInitScript(() => {
     const slides: string[] = (window as unknown as { slides: string[] }).slides = [], start = document.startViewTransition.bind(document);
     document.startViewTransition = (change) => {
@@ -329,7 +329,7 @@ test("on a phone what opens slides in from the right, and Back slides it out", a
 });
 
 for (const open of ["Forward", "a tap"]) test(`Back before ${open} has drawn the conversation stops at the list`, async ({ server }) => {
-  const mia = await server.setup(), page = await mia.open("/", { size: "phone" });
+  const sanne = await server.setup(), page = await sanne.open("/", { size: "phone" });
   const general = page.getByRole("link", { name: "general" }), html = page.locator("html");
   await expect(general).toBeVisible();
   if (open === "Forward") {
@@ -362,7 +362,7 @@ for (const open of ["Forward", "a tap"]) test(`Back before ${open} has drawn the
 });
 
 test("a browser that cannot slide a page shows the next one at once", async ({ server }) => {
-  const mia = await server.setup(), page = await mia.open("/", { size: "phone" });
+  const sanne = await server.setup(), page = await sanne.open("/", { size: "phone" });
   await page.addInitScript(() => { delete (Document.prototype as Partial<Document>).startViewTransition; });
   await page.goto("/");
   await page.getByRole("link", { name: "general" }).tap();
@@ -373,9 +373,9 @@ test("a browser that cannot slide a page shows the next one at once", async ({ s
 });
 
 test("what comes in after somebody has left the page is not read, however long the browser takes to draw the next one", async ({ server }) => {
-  const mia = await server.setup(), ben = await server.join("ben", "Ben Okafor");
+  const sanne = await server.setup(), ben = await server.join("ben", "Ben Okafor");
   await ben.api("message.send", { channel: 1, text: "one" });
-  const page = await mia.open("/c/1", { size: "phone" }), unread = async () => (await mia.api("channel.show", { channel: 1 })).me?.unread_count;
+  const page = await sanne.open("/c/1", { size: "phone" }), unread = async () => (await sanne.api("channel.show", { channel: 1 })).me?.unread_count;
   await expect(message(page, "one")).toBeVisible();
   await expect.poll(unread).toBe(0);
   await page.evaluate(() => {

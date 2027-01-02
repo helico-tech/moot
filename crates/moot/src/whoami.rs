@@ -116,7 +116,7 @@ impl Login {
         })
     }
 
-    /// `@mia, Mia Larsen, may write`
+    /// `@sanne, Sanne de Vries, may write`
     fn line(&self) -> String {
         if let Some(problem) = &self.problem {
             return plain(problem);

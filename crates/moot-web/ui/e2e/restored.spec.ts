@@ -15,9 +15,9 @@ async function back(page: Page) {
 }
 
 test("Back to a page that the browser had kept loads it again", async ({ server }) => {
-  const mia = await server.setup(), page = await mia.open("about:blank");
-  await mia.api("workspace.create", { name: "Other", address: "other" });
-  mia.expectErrors(/WebSocket .* Page entered Back-Forward Cache/); // it ends the stream of a page that it keeps
+  const sanne = await server.setup(), page = await sanne.open("about:blank");
+  await sanne.api("workspace.create", { name: "Other", address: "other" });
+  sanne.expectErrors(/WebSocket .* Page entered Back-Forward Cache/); // it ends the stream of a page that it keeps
   await noteKept(page);
 
   // The dialog that made a workspace is over, and the new one is in the list.
@@ -42,8 +42,8 @@ test("Back to a page that the browser had kept loads it again", async ({ server 
 });
 
 test("while it loads again, a page shows its background and nothing of the old one", async ({ server }) => {
-  const mia = await server.setup(), page = await mia.open("about:blank"), list = page.getByRole("list", { name: "Workspaces" });
-  mia.expectErrors(/WebSocket .* Page entered Back-Forward Cache/);
+  const sanne = await server.setup(), page = await sanne.open("about:blank"), list = page.getByRole("list", { name: "Workspaces" });
+  sanne.expectErrors(/WebSocket .* Page entered Back-Forward Cache/);
   await page.emulateMedia({ colorScheme: "dark" }); // white is what a browser paints by itself
   await noteKept(page);
   // Playwright's own screenshot waits for the page that is on its way.

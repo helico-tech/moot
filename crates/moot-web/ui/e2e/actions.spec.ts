@@ -1,14 +1,14 @@
 import { expect, test } from "./fixtures";
 
 test("Who did what: both lists, by page and by person, and links in your own account", async ({ server }) => {
-  const mia = await server.setup(), ben = await server.join("ben", "Ben Okafor");
-  const page = await mia.open("/settings/profile"), member = await ben.open("/settings/profile");
+  const sanne = await server.setup(), ben = await server.join("ben", "Ben Okafor");
+  const page = await sanne.open("/settings/profile"), member = await ben.open("/settings/profile");
   await expect(member.getByRole("link", { name: "Who did what" })).toHaveCount(0);
   for (let i = 0; i < 20; i++) {
-    await mia.api("invite.create", {});
-    await mia.api("account.set_admin", { account: "ben", server_admin: i % 2 === 0 });
+    await sanne.api("invite.create", {});
+    await sanne.api("account.set_admin", { account: "ben", server_admin: i % 2 === 0 });
   }
-  await mia.api("account.sign_in_link", { account: "ben" });
+  await sanne.api("account.sign_in_link", { account: "ben" });
   if (!server.worker) await server.link("ben");
   await ben.api("account.sign_in_link", {});
   await ben.api("invite.create", {});
@@ -30,7 +30,7 @@ test("Who did what: both lists, by page and by person, and links in your own acc
     await expect(rows).toHaveCount(20);
   }
   await member.goto("/settings/account");
-  await expect(member.getByText("Made by Mia Larsen")).toBeVisible();
+  await expect(member.getByText("Made by Sanne de Vries")).toBeVisible();
   const command = member.getByText("Made on the server’s command line");
   if (server.worker) await expect(command).toHaveCount(0);
   else await expect(command).toBeVisible();

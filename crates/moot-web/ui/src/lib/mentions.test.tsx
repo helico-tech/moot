@@ -8,7 +8,7 @@ import { channelsIn, type Names, NamesContext } from "./mentions";
 const person = (id: number, name: string, deactivated_at: number | null = null) => ({ id, name, deactivated_at });
 const names: Names = {
   me: 1,
-  people: new Map([["mia", person(1, "Mia")], ["anna", person(2, "Anna")], ["ben", person(3, "Ben")], ["anna-lee", person(4, "Anna Lee")], ["anna.lee", person(5, "Another")], ["gus", person(6, "Gus", 9)]]),
+  people: new Map([["sanne", person(1, "Sanne")], ["anna", person(2, "Anna")], ["ben", person(3, "Ben")], ["anna-lee", person(4, "Anna Lee")], ["anna.lee", person(5, "Another")], ["gus", person(6, "Gus", 9)]]),
   channels: new Map([["general", 1], ["été-2025", 7], ["2nd_floor-", 8]]),
   everyone: true,
 };
@@ -40,18 +40,18 @@ test.each<[string, string[]]>([
 ])("in %j the names are %j", (text, found) => expect(chips(text)).toEqual(found));
 
 test("a name is a chip when the server says so", () => {
-  expect(chips("@anna and @ben, @mia and @gus", [2, 1, 6])).toEqual(["@anna", "@mia", "@gus"]);
+  expect(chips("@anna and @ben, @sanne and @gus", [2, 1, 6])).toEqual(["@anna", "@sanne", "@gus"]);
   expect(chips("@anna and @channel", [])).toEqual(["@channel"]);
   expect(html("@anna", [2])).toContain(`title="Anna"`);
   // While it is on its way: not somebody who has gone, and not yourself.
-  expect(chips("@anna, @mia and @gus")).toEqual(["@anna"]);
+  expect(chips("@anna, @sanne and @gus")).toEqual(["@anna"]);
   expect(chips("@channel", [], { everyone: false })).toEqual([]);
   expect(chips("[@anna](https://a.example)", [2])).toEqual([]);
 });
 
 test("a name leads to who that is, beside the conversation", () => {
   const to = (text: string) => Array.from(html(text, [1, 2], { here: "/c/5" }).matchAll(/href="([^"]*)"[^>]*data-slot="mention"|data-slot="mention"[^>]*href="([^"]*)"/g), ([, a, b]) => a ?? b);
-  expect(to("@anna and @mia, not @channel or @ben")).toEqual(["/c/5/u/2", "/c/5/u/1"]);
+  expect(to("@anna and @sanne, not @channel or @ben")).toEqual(["/c/5/u/2", "/c/5/u/1"]);
 });
 
 test("Tab goes past the links of a message that has not the stop of its list", () => {

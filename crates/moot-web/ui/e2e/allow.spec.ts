@@ -2,7 +2,7 @@ import type { Page } from "@playwright/test";
 import { pathOf as pathOfOp } from "../src/api/client";
 import { message } from "./chat";
 import { expect, passkeys, test, type TestServer } from "./fixtures";
-import { callerOf, MIA, type Person } from "./person";
+import { callerOf, SANNE, type Person } from "./person";
 import { pathOf, programOf, type Question } from "./program";
 import { loginProvider } from "./provider";
 import { fakePushService, subscribed } from "./push";
@@ -27,7 +27,7 @@ async function asksAs(server: TestServer, page: Page, op: "passkey.create" | "pr
 }
 
 test("E7-16 a person says yes", async ({ page, server, expectErrors }) => {
-  const mia = await server.setup(), { secret: token } = await mia.api("token.create", { name: "laptop", may: "manage", manage_days: 7 });
+  const sanne = await server.setup(), { secret: token } = await sanne.api("token.create", { name: "laptop", may: "manage", manage_days: 7 });
   expect((await server.cli(["login"], `${token}\n`)).code).toBe(0);
   // Nobody is at a terminal there: it says where, and how it goes on.
   const command = ["webhook", "create", "incoming", "--name", "Deploys", "--channel", "general"], asked = await server.cli(command);
@@ -38,7 +38,7 @@ test("E7-16 a person says yes", async ({ page, server, expectErrors }) => {
 
   // She is signed out: first that, and then she is where she was going. The secret stands in no address.
   expectErrors(/401/);
-  await passkeys(page, mia);
+  await passkeys(page, sanne);
   await page.goto(link);
   await expect(heading(page, "Sign in to moot")).toBeVisible();
   await button(page, "Sign in with a passkey").click();
@@ -77,8 +77,8 @@ test("E7-16 a person says yes", async ({ page, server, expectErrors }) => {
 });
 
 test("E7-17 and says no", async ({ server }) => {
-  const mia = await server.setup(), program = await programOf(server, mia.api), asked = await program.asks("webhook.create", WEBHOOK);
-  const page = await mia.open(pathOf(asked));
+  const sanne = await server.setup(), program = await programOf(server, sanne.api), asked = await program.asks("webhook.create", WEBHOOK);
+  const page = await sanne.open(pathOf(asked));
   await expect(heading(page, "laptop asks: Create a webhook")).toBeVisible();
   await expect(main(page)).toContainText("Asked just now over HTTP, from 203.0.113.9.");
   await expect(button(page, "No")).toBeFocused();
@@ -86,7 +86,7 @@ test("E7-17 and says no", async ({ server }) => {
   await expect(heading(page, "Nothing happened.")).toBeVisible();
   const { error } = await program.call("webhook.create", { ...WEBHOOK, question: asked.question });
   expect(error).toMatchObject({ code: "forbidden", message: "Somebody said no to this in the browser." });
-  expect((await mia.api("webhook.list", {})).items).toEqual([]);
+  expect((await sanne.api("webhook.list", {})).items).toEqual([]);
 
   // Ben is not asked anything by it, nor is anybody by a link that never was one.
   const ben = await server.join("ben", "Ben Okafor");
@@ -104,15 +104,15 @@ test("E7-17 and says no", async ({ server }) => {
   await expect(main(his)).toContainText("You’re signed in as Ben Okafor (@ben). Is the question for another account? Sign in with that one.");
   await his.goto(pathOf(next));
   await expect(main(his)).toContainText("You’re signed in as Ben Okafor (@ben). Is the question for another account? Sign in with that one.");
-  await passkeys(his, mia);
+  await passkeys(his, sanne);
   await button(his, "Sign out").click();
   await button(his, "Sign in with a passkey").click();
   await expect(heading(his, "laptop asks: Create a webhook")).toBeVisible();
 });
 
 test("what goes wrong on the page where one says yes", async ({ server }) => {
-  const mia = await server.setup(), program = await programOf(server, mia.api), { page, device } = await browserOf(mia);
-  await mia.api("channel.create", { name: "deploys" });
+  const sanne = await server.setup(), program = await programOf(server, sanne.api), { page, device } = await browserOf(sanne);
+  await sanne.api("channel.create", { name: "deploys" });
   const asked = await program.asks("webhook.create", { ...WEBHOOK, channel: "deploys" });
   await page.goto(pathOf(asked));
   await device.refuse();
@@ -125,9 +125,9 @@ test("what goes wrong on the page where one says yes", async ({ server }) => {
   await page.setViewportSize({ width: 844, height: 390 }); // a phone on its side: the notice pushes the buttons down
   await page.reload();
   await expect(button(page, "Allow")).toBeInViewport({ ratio: 1 });
-  const { items } = await mia.api("channel.list", {}), { id } = items.find(({ name }) => name === "deploys")!;
-  await mia.api("channel.update", { channel: id, name: "releases" });
-  mia.expectErrors(/409/, /502/);
+  const { items } = await sanne.api("channel.list", {}), { id } = items.find(({ name }) => name === "deploys")!;
+  await sanne.api("channel.update", { channel: id, name: "releases" });
+  sanne.expectErrors(/409/, /502/);
   await button(page, "Allow").click();
   await expect(page.getByRole("alert")).toHaveText("This changed since you looked. Look again.");
   // Above what is new. Another Enter is no yes to something that nobody has read.
@@ -135,10 +135,10 @@ test("what goes wrong on the page where one says yes", async ({ server }) => {
   for (const all of [page.getByRole("alert"), button(page, "No"), button(page, "Allow")]) await expect(all).toBeInViewport({ ratio: 1 });
   await expect(button(page, "No")).toBeFocused();
   await page.setViewportSize(size);
-  expect((await mia.api("webhook.list", {})).items).toEqual([]);
+  expect((await sanne.api("webhook.list", {})).items).toEqual([]);
 
   // It is refused by the time that she says yes, and the program hears that too.
-  await mia.api("channel.archive", { channel: id });
+  await sanne.api("channel.archive", { channel: id });
   await button(page, "Allow").click();
   await expect(heading(page, "That didn’t work.")).toBeVisible();
   const { error } = await program.call("webhook.create", { ...WEBHOOK, channel: "deploys", question: asked.question });
@@ -156,8 +156,8 @@ test("what goes wrong on the page where one says yes", async ({ server }) => {
 });
 
 test("a long name of a token stays a name", async ({ server }) => {
-  const mia = await server.setup(), name = `Allow this. ${"Your account is in danger! ".repeat(3)}`.slice(0, 80).trim();
-  const program = await programOf(server, mia.api, name), page = await mia.open(pathOf(await program.tool("token.create", { name: "nightly report" })));
+  const sanne = await server.setup(), name = `Allow this. ${"Your account is in danger! ".repeat(3)}`.slice(0, 80).trim();
+  const program = await programOf(server, sanne.api, name), page = await sanne.open(pathOf(await program.tool("token.create", { name: "nightly report" })));
   const cut = `${name.slice(0, 39)}…`;
   await expect(heading(page, `${cut} asks: Create an access token`)).toBeVisible();
   await expect(main(page).getByRole("strong")).toHaveText([cut]);
@@ -167,7 +167,7 @@ test("a long name of a token stays a name", async ({ server }) => {
 });
 
 test("a passkey that a program asked for is made on the page", async ({ server }) => {
-  const mia = await server.setup(), { page, device } = await browserOf(mia);
+  const sanne = await server.setup(), { page, device } = await browserOf(sanne);
   await page.goto("/settings/account");
   const asked = await asksAs(server, page, "passkey.create");
   await page.goto(pathOf(asked));
@@ -181,14 +181,14 @@ test("a passkey that a program asked for is made on the page", async ({ server }
   await device.forget();
   await button(page, "Make a passkey").click();
   await expect(heading(page, "Done.")).toBeVisible();
-  expect((await mia.api("passkey.list", {})).items).toHaveLength(2);
+  expect((await sanne.api("passkey.list", {})).items).toHaveLength(2);
 });
 
 test.describe("notifications that a program asked for", () => {
   test.use({ serviceWorkers: "allow" });
 
   test("are turned on on the page, for that workspace", async ({ server }) => {
-    const mia = await server.setup(), program = await programOf(server, mia.api), page = await mia.open("about:blank");
+    const sanne = await server.setup(), program = await programOf(server, sanne.api), page = await sanne.open("about:blank");
     await fakePushService(page);
     await page.context().grantPermissions(["notifications"]);
     // Also when they were on already: the program gets its answer.
@@ -207,7 +207,7 @@ test.describe("notifications that a program asked for", () => {
   });
 
   test("can be refused where the browser blocks them", async ({ server }) => {
-    const mia = await server.setup(), program = await programOf(server, mia.api), page = await mia.open("about:blank");
+    const sanne = await server.setup(), program = await programOf(server, sanne.api), page = await sanne.open("about:blank");
     await page.addInitScript(() => Object.defineProperty(Notification, "permission", { value: "denied" }));
     const asked = await program.asks("push.subscribe", {});
     await page.goto(pathOf(asked));
@@ -222,51 +222,51 @@ test.describe("notifications that a program asked for", () => {
 });
 
 test("somebody without a passkey shows at the login provider who they are, and connects one there", async ({ page, server, expectErrors }) => {
-  await using provider = await loginProvider(["cara", "mia"]);
+  await using provider = await loginProvider(["cara", "sanne"]);
   await server.restart(provider.env);
-  const mia = await server.setup(), { url } = await mia.api("invite.create", {});
+  const sanne = await server.setup(), { url } = await sanne.api("invite.create", {});
   expectErrors(/401/, /403/);
-  const say = async (page: Page, what: string) => { await expect(heading(page, "Harbour ID")).toBeVisible(); await page.getByRole("link", { name: what, exact: true }).click(); };
+  const say = async (page: Page, what: string) => { await expect(heading(page, "Stroopwafel ID")).toBeVisible(); await page.getByRole("link", { name: what, exact: true }).click(); };
   await page.goto(url);
   await page.getByRole("textbox", { name: "Your name" }).fill("Cara de Vries");
   await page.getByRole("textbox", { name: "Handle" }).fill("cara");
-  await button(page, "Sign in with Harbour ID").click();
+  await button(page, "Sign in with Stroopwafel ID").click();
   await say(page, "I am cara");
   await expect(page.getByRole("main", { name: "#general" })).toBeVisible();
 
   // Over the API, with the session of this browser.
   const api = async (op: "token.create", input: object) => (await (await page.request.post(server.url + pathOfOp(op, "/test"), { data: input, headers: { origin: server.url } })).json()) as { secret: string };
-  const program = await programOf(server, api as unknown as typeof mia.api), asked = await program.asks("token.create", { name: "nightly report" });
+  const program = await programOf(server, api as unknown as typeof sanne.api), asked = await program.asks("token.create", { name: "nightly report" });
   await page.goto(pathOf(asked));
   // On a phone the long one is two lines high, and No with it.
   const size = page.viewportSize()!, high = async (name: string) => (await button(page, name).boundingBox())!.height;
   await page.setViewportSize({ width: 390, height: 844 });
-  expect(await high("Sign in with Harbour ID")).toBeGreaterThan(44);
-  expect(await high("No")).toBe(await high("Sign in with Harbour ID"));
+  expect(await high("Sign in with Stroopwafel ID")).toBeGreaterThan(44);
+  expect(await high("No")).toBe(await high("Sign in with Stroopwafel ID"));
   await page.setViewportSize(size);
-  for (const who of ["No", "I am mia"]) {
-    await button(page, "Sign in with Harbour ID").click();
+  for (const who of ["No", "I am sanne"]) {
+    await button(page, "Sign in with Stroopwafel ID").click();
     await say(page, who);
-    await expect(page.getByRole("alert")).toHaveText(who === "No" ? "You did not sign in with Harbour ID." : "That is not the account at Harbour ID that you are connected with.");
+    await expect(page.getByRole("alert")).toHaveText(who === "No" ? "You did not sign in with Stroopwafel ID." : "That is not the account at Stroopwafel ID that you are connected with.");
   }
-  await button(page, "Sign in with Harbour ID").click();
+  await button(page, "Sign in with Stroopwafel ID").click();
   await say(page, "I am cara");
   await button(page, "Allow").click();
   await expect(heading(page, "Done.")).toBeVisible();
   expect((await program.call("token.create", { name: "nightly report", question: asked.question })).secret).toMatch(/^moot_/);
 
-  // Mia has a passkey, and connects her account there.
-  const { page: hers } = await browserOf(mia);
+  // Sanne has a passkey, and connects her account there.
+  const { page: hers } = await browserOf(sanne);
   await hers.goto("/settings/account");
   await hers.goto(pathOf(await asksAs(server, hers, "provider.connect")));
-  await expect(main(hers)).toContainText("Harbour ID");
+  await expect(main(hers)).toContainText("Stroopwafel ID");
   await button(hers, "Allow").click();
   await button(hers, "Connect").click();
-  await say(hers, "I am mia");
+  await say(hers, "I am sanne");
   await expect(heading(hers, "Done.")).toBeVisible();
   await expect(hers).toHaveURL(server.url + PAGE);
   await hers.goto("/settings/account");
-  await expect(hers.getByRole("region", { name: "Sign in with Harbour ID" })).toContainText("Your account is connected.");
+  await expect(hers.getByRole("region", { name: "Sign in with Stroopwafel ID" })).toContainText("Your account is connected.");
 });
 
 test.describe("in the demo", () => {
@@ -274,11 +274,11 @@ test.describe("in the demo", () => {
 
   test("nobody needs a passkey to say yes", async ({ page, server, expectErrors }) => {
     test.skip(!!server.worker, "Only --demo waives passkey approval.");
-    const program = await programOf(server, callerOf(server, MIA)), asked = await program.asks("invite.create", { days: 1 });
+    const program = await programOf(server, callerOf(server, SANNE)), asked = await program.asks("invite.create", { days: 1 });
     await page.addInitScript(() => Object.defineProperty(window, "PublicKeyCredential", { value: undefined }));
     expectErrors(/401/);
     await page.goto(pathOf(asked));
-    await page.getByRole("button", { name: /^Mia Larsen/ }).click();
+    await page.getByRole("button", { name: /^Sanne de Vries/ }).click();
     await expect(main(page)).toContainText("10 people, for 1 day");
     await button(page, "Allow").click();
     await expect(main(page)).toContainText("laptop gets the new invite link now. If it does not, revoke the new link.");
@@ -290,7 +290,7 @@ test.describe("E7-08 what gives power wants a fresh passkey @clock", () => {
   test.use({ serve: { env: { MOOT_TEST_NOW: String(NOW) } } });
 
   test("a role, a webhook, an invite and signing out another browser", async ({ server }) => {
-    const mia = await server.setup(), ben = await server.join("ben", "Ben Okafor"), { page, device } = await browserOf(mia);
+    const sanne = await server.setup(), ben = await server.join("ben", "Ben Okafor"), { page, device } = await browserOf(sanne);
     let now = NOW;
     /** Eleven minutes later, on this page. An open page would miss the server while it is away. */
     const later = async (path: string) => {
@@ -301,7 +301,7 @@ test.describe("E7-08 what gives power wants a fresh passkey @clock", () => {
       await page.clock.setFixedTime(now);
       await page.goto(path);
     };
-    mia.expectErrors(/403/);
+    sanne.expectErrors(/403/);
     const again = page.getByRole("alertdialog", { name: "Use your passkey again" });
     const cancel = async () => { await expect(again).toBeVisible(); await button(page, "Cancel").click(); await expect(again).toHaveCount(0); };
     const show = async () => { await expect(again).toBeVisible(); await button(page, "Use passkey").click(); await expect(again).toHaveCount(0); };

@@ -14,11 +14,11 @@ const channel = (id: number, name: string | null, more: Partial<Schema<"Channel"
   id, kind: "public", name, topic: "", created_by: 1, created_at: 1, archived_at: null, member_count: 2, member_ids: null, last_message_id: 5, last_message_at: 5,
   me: { channel_id: id, last_read_id: 5, notify: "default", unread_count: 0, mention_count: 0, unread_thread_ids: [], counted_to: 5 }, ...more,
 });
-const guest = user(1, "Mia", { role: "guest" }), robot = user(2, "Robo", { kind: "assistant" });
+const guest = user(1, "Sanne", { role: "guest" }), robot = user(2, "Robo", { kind: "assistant" });
 const loud = { ...channel(1, "x").me!, channel_id: 4, notify: "weekends", unread_count: 1 };
 const boot: Boot = {
   me: { user: guest, notify: "digest" },
-  workspace: { id: 1, address: "test", name: "Harbour Bikes", general_channel_id: 1, created_at: 1 },
+  workspace: { id: 1, address: "test", name: "Stroopwafel Software", general_channel_id: 1, created_at: 1 },
   users: [guest, robot],
   channels: [channel(1, "general"), channel(2, "on-air", { kind: "broadcast" }), channel(3, null, { kind: "huddle", member_ids: [1, 2] }), channel(4, "plans", { me: loud }), channel(5, null, { kind: "dm", member_ids: [1, 2] })],
   active_user_ids: [1, 2], seq: 5, version: "9.0.0", max_message: 8000, max_upload: 1,
@@ -53,7 +53,7 @@ test("a kind, a role, a level and a type of event that nobody knows here: the re
     </QueryClientProvider>,
   );
   const text = page.replace(/<[^>]*>/g, "|");
-  for (const shown of ["Harbour Bikes", "general", "off-air", "plans", "Robo", "Mia"]) expect(text).toContain(`|${shown}|`);
+  for (const shown of ["Stroopwafel Software", "general", "off-air", "plans", "Robo", "Sanne"]) expect(text).toContain(`|${shown}|`);
   expect(text).not.toMatch(/null|undefined/);
   // It is careful with what it does not know: nobody takes the channel for one that everybody can read, or a guest for an admin.
   expect(now.channels.map(isPrivate)).toEqual([false, true, true, false, false]);

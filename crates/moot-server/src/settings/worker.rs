@@ -246,7 +246,7 @@ fn server_reads_only_the_four_direct_login_variables() {
                 "MOOT_OIDC_ISSUER" => "https://id.example/tenant/",
                 "MOOT_OIDC_CLIENT_ID" => "moot",
                 "MOOT_OIDC_CLIENT_SECRET" => "/not-a-real-secret",
-                "MOOT_OIDC_NAME" => "  Harbour ID  ",
+                "MOOT_OIDC_NAME" => "  Stroopwafel ID  ",
                 _ => panic!("Not a direct login setting"),
             }
             .into(),
@@ -263,7 +263,7 @@ fn server_reads_only_the_four_direct_login_variables() {
     assert_eq!(login.issuer.as_str(), "https://id.example/tenant/");
     assert_eq!(login.client_id, "moot");
     assert!(login.secret.expose() == "/not-a-real-secret");
-    assert_eq!(login.name, "Harbour ID");
+    assert_eq!(login.name, "Stroopwafel ID");
     assert!(Login::read(|_| Ok(None)).unwrap().is_none());
     for omitted in names {
         assert!(Login::read(|name| Ok((name != omitted).then(|| "https://id.example".to_string()))).is_err());
