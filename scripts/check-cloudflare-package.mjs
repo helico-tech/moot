@@ -47,6 +47,14 @@ export function negativeChecks(files) {
     assert.throws(() => checkExports(names.filter(name => name !== missing)), /Missing production export/);
   }
   const broken = new Map(files);
+  const manifest = JSON.parse(files.get('package.json'));
+  for (const change of [pkg => pkg.devDependencies.wrangler = '99.0.0', pkg => delete pkg.overrides]) {
+    const pkg = structuredClone(manifest);
+    change(pkg);
+    broken.set('package.json', Buffer.from(JSON.stringify(pkg)));
+    assert.throws(() => verifyPackage(broken, files), /Unsupported Worker package/);
+  }
+  broken.set('package.json', files.get('package.json'));
   const lockFile = 'package-lock.json';
   broken.delete(lockFile);
   assert.throws(() => verifyPackage(broken, files), /Missing Worker package lock/);

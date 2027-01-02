@@ -82,16 +82,12 @@ moot never updates your copy by itself, and the button makes a second installati
 3. Download `moot-X.Y.Z-cloudflare.tar.gz` and open `SHA256SUMS` of the **same** release.
 4. In your repository make a new branch. Put the archive next to `release.txt`, without unpacking or renaming it. Replace everything in `release.txt` with the line
    of that archive from `SHA256SUMS`: 64 characters, two spaces and the name.
-5. Open a change request. Only those two files are in it, except for the one-time Wrangler update below. Merge it, and Cloudflare deploys it in about a minute. People stay signed in.
+5. Open a change request. Only those two files are in it, except for the one-time installer update below. Merge it, and Cloudflare deploys it in about a minute. People stay signed in.
 
 The deploy command checks the archive against the line first and deploys nothing when they differ. Leave both files where they are afterwards, and do not put
 `release.txt` back to `bundled`. Do not run `wrangler deploy` yourself: that skips the check.
 
-**If your copy still uses Wrangler 4.168.0**, update its installer in the same change request. The old installer refuses an archive with a different pin.
-
-1. Copy `tools/package.mjs` and `package-lock.json` from the official [moot Cloudflare release repository](https://github.com/helico-tech/moot-cloudflare) at the release tag you are installing. Do not copy tools from a downloaded archive.
-2. In your `package.json`, set `devDependencies.wrangler` to `"4.177.0"` and add `"overrides": { "ws": "8.23.4" }` at the top level. Keep the existing name and version.
-3. In `package-lock.json`, set `version` at the top level and in `packages[""]` to your existing `package.json` version, not the version you are upgrading to. Leave `wrangler.json`, including your bucket name, unchanged.
+**Once, for copies made from 0.11.0 only:** In the same change request, replace `tools/deploy.mjs`, `tools/package.mjs` and `tools/release.mjs` with the files from the release tag you are installing in the official [moot Cloudflare repository](https://github.com/helico-tech/moot-cloudflare), not from the archive. Keep your package files and settings. Later updates bring their own Wrangler.
 
 **Going back** to an older version in Cloudflare changes the code and not the data. An older version can refuse data that a newer one has changed. Only go back
 when the release notes say that it works.

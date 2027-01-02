@@ -66,7 +66,7 @@ function inputs(crates, version) {
   for (const name of ['README.md', 'wrangler.json']) files.set(name, readFileSync(`deploy/cloudflare/${name}`));
   for (const name of ['deploy.mjs', 'package.mjs', 'release.mjs']) files.set(`tools/${name}`, readFileSync(`deploy/cloudflare/${name}`));
   files.set('package.json', Buffer.from(JSON.stringify(metadata(version), null, 2) + '\n'));
-  const lock = checkLock(readFileSync('deploy/cloudflare/package-lock.json'), '0.0.0');
+  const lock = checkLock(readFileSync('deploy/cloudflare/package-lock.json'), metadata('0.0.0'));
   lock.version = lock.packages[''].version = version;
   files.set('package-lock.json', Buffer.from(JSON.stringify(lock, null, 2) + '\n'));
   files.set('.npmrc', Buffer.from('ignore-scripts=true\ninclude=dev\n'));

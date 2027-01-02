@@ -62,23 +62,26 @@ function newer(version, bundled) {
 
 // Only the checked-in command can deploy. A failed check or deploy never selects the old payload.
 export function withRelease(root, deploy) {
-  const bundled = checkMetadata(read(root, 'package.json', 4096), true);
-  const config = checkConfig(read(root, 'wrangler.json', 16384), true);
   const pin = read(root, 'release.txt', 256).toString('latin1').replace(/\r?\n$/, '');
-  if (pin === `bundled ${bundled}`) {
+  // When staging an archive, the root manifest only supplies the original release version.
+  const bundled = checkMetadata(read(root, 'package.json', 4096), {
+    installation: true, releasePins: !pin.startsWith('bundled '),
+  });
+  const config = checkConfig(read(root, 'wrangler.json', 16384), true);
+  if (pin === `bundled ${bundled.version}`) {
     assert.ok(!readdirSync(root).some(name => name.endsWith('.tar.gz')), 'Set release.txt for the uploaded archive');
     checkLock(read(root, 'package-lock.json', MiB), bundled);
-    return deploy(root);
+    return deploy(root, bundled.devDependencies.wrangler);
   }
   const match = /^([a-f0-9]{64})  (moot-([\d.]+)-cloudflare)\.tar\.gz$/.exec(pin);
   assert.ok(match && releaseVersion.test(match[3]), 'Expected exactly one Cloudflare line from SHA256SUMS in release.txt');
   const [, digest, name, version] = match;
-  assert.ok(newer(version, bundled), 'Expected a newer release');
+  assert.ok(newer(version, bundled.version), 'Expected a newer release');
   assert.ok(config.r2_buckets[0].bucket_name, 'Confirm the existing FILES bucket before upgrading');
   const bytes = read(root, `${name}.tar.gz`, 24 * MiB);
   assert.ok(createHash('sha256').update(bytes).digest('hex') === digest, 'Worker archive checksum mismatch');
   const files = unpack(bytes, name);
-  checkRelease(files, version);
+  const pkg = checkRelease(files, version);
 
   const stage = mkdtempSync(join(root, '.moot-'));
   try {
@@ -89,7 +92,7 @@ export function withRelease(root, deploy) {
       mkdirSync(dirname(target), { recursive: true });
       writeFileSync(target, data, { flag: 'wx' });
     }
-    return deploy(stage);
+    return deploy(stage, pkg.devDependencies.wrangler);
   } finally {
     rmSync(stage, { recursive: true, force: true });
   }

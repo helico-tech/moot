@@ -5,6 +5,7 @@ import { gunzipSync } from 'node:zlib';
 
 export const modules = ['worker.mjs', 'push.mjs', 'memory.mjs', 'storage.mjs', 'r2.mjs', 'streams.mjs',
   'presence.mjs', 'moot_cloudflare.js', 'moot_cloudflare_bg.wasm'];
+const packageName = 'moot-cloudflare';
 export const wrangler = '4.177.0';
 // Miniflare pins an older patch. Remove the override when Wrangler ships the fix.
 const ws = '8.23.4';
@@ -14,38 +15,58 @@ export const releaseVersion = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/;
 
 export function metadata(version) {
   assert.ok(typeof version === 'string' && releaseVersion.test(version), 'Expected a release version');
-  return { name: 'moot-cloudflare', version, private: true, type: 'module', license: 'MIT OR Apache-2.0',
+  return { name: packageName, version, private: true, type: 'module', license: 'MIT OR Apache-2.0',
     scripts: { deploy: 'node tools/deploy.mjs' }, devDependencies: { wrangler }, overrides: { ws } };
 }
 
 const installedName = name => typeof name === 'string' && /^[a-z0-9][a-z0-9-]*$/.test(name);
 
 // The button also gives the package the name that was chosen for the Worker.
-export function checkMetadata(bytes, installation = false) {
+export function checkMetadata(bytes, { installation = false, releasePins = false } = {}) {
   let pkg;
   try { pkg = JSON.parse(bytes); } catch { throw Error('Invalid Worker package JSON'); }
-  const expected = metadata(pkg.version);
+  const expected = metadata(pkg?.version);
   if (installation && installedName(pkg.name)) expected.name = pkg.name;
+  if (releasePins) {
+    const exact = value => typeof value === 'string' && releaseVersion.test(value);
+    const pin = pkg.devDependencies?.wrangler;
+    assert.ok(exact(pin), 'Expected an exact Wrangler version in Worker package');
+    expected.devDependencies = { wrangler: pin };
+    if (pkg.overrides === undefined) delete expected.overrides;
+    else {
+      assert.ok(pkg.overrides && typeof pkg.overrides === 'object' && !Array.isArray(pkg.overrides) &&
+        Object.entries(pkg.overrides).every(([name, version]) => /^(?:@[a-z0-9][a-z0-9._-]*\/)?[a-z0-9][a-z0-9._-]*$/.test(name) && exact(version)),
+        'Expected exact override versions in Worker package');
+      expected.overrides = pkg.overrides;
+    }
+  }
   assert.ok(same(pkg, expected), 'Unsupported Worker package');
-  return pkg.version;
+  return pkg;
 }
 
-export function checkLock(bytes, version) {
+export function checkLock(bytes, { version, license, devDependencies, overrides = {} }) {
   assert.ok(bytes, 'Missing Worker package lock');
   let lock;
   try { lock = JSON.parse(bytes); } catch { throw Error('Invalid Worker package lock'); }
-  const { name, license, devDependencies } = metadata(version);
+  const name = packageName; // The deployment button may rename the manifest, not the lock.
+  const mismatch = 'Worker package lock does not match package.json';
   assert.ok(lock?.lockfileVersion === 3 && lock.name === name && lock.version === version &&
     same(lock.packages?.[''], { name, version, license, devDependencies }) &&
-    lock.packages['node_modules/wrangler']?.version === wrangler && lock.packages['node_modules/ws']?.version === ws,
-  'Worker package lock does not match package.json');
+    lock.packages['node_modules/wrangler']?.version === devDependencies.wrangler, mismatch);
+  const missing = new Set(Object.keys(overrides));
   for (const [path, entry] of Object.entries(lock.packages)) {
     if (path === '') continue;
     assert.ok(typeof entry?.resolved === 'string' &&
       /^https:\/\/registry\.npmjs\.org\/[-\w@./]+\.tgz$/.test(entry.resolved), 'Expected the public npm registry');
     assert.ok(typeof entry.integrity === 'string' && /^sha512-[A-Za-z0-9+/]{86}==$/.test(entry.integrity),
       'Missing or invalid npm integrity hash');
+    const dependency = path.match(/(?:^|\/)node_modules\/((?:@[^/]+\/)?[^/]+)$/)?.[1];
+    if (dependency && Object.hasOwn(overrides, dependency)) {
+      assert.ok(entry.version === overrides[dependency], mismatch);
+      missing.delete(dependency);
+    }
   }
+  assert.equal(missing.size, 0, mismatch);
   return lock;
 }
 
@@ -116,9 +137,10 @@ function checkAssets(files) {
 }
 
 export function checkRelease(files, expectedVersion) {
-  const version = checkMetadata(files.get('package.json'));
+  const pkg = checkMetadata(files.get('package.json'), { releasePins: expectedVersion !== undefined });
+  const { version } = pkg;
   assert.ok(expectedVersion === undefined || version === expectedVersion, 'Expected a matching release');
-  checkLock(files.get('package-lock.json'), version);
+  checkLock(files.get('package-lock.json'), pkg);
   assert.ok(files.get('release.txt')?.toString() === `bundled ${version}\n`, 'Expected bundled release pin');
   checkConfig(files.get('wrangler.json'));
   checkExports(workerExports(files.get(wasm)));
@@ -127,4 +149,5 @@ export function checkRelease(files, expectedVersion) {
     if (/^[^/]+\.(?:m?js|wasm)$/.test(path)) assert.ok(modules.includes(path), 'Unsupported Worker module');
   }
   checkAssets(files);
+  return pkg;
 }

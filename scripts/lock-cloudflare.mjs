@@ -15,7 +15,7 @@ try {
   execFileSync('npm', ['install', '--package-lock-only', '--lockfile-version=3', '--ignore-scripts',
     '--no-audit', '--no-fund', '--registry=https://registry.npmjs.org/'], { cwd, stdio: 'inherit' });
   const bytes = readFileSync(lock);
-  checkLock(bytes, version);
+  checkLock(bytes, metadata(version));
   writeFileSync(template, bytes);
 } finally {
   rmSync(cwd, { recursive: true, force: true });

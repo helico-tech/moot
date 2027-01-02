@@ -165,7 +165,7 @@ The remaining host integrations must use that same boundary:
 - **Delivery (08):** check that the maker is still an active admin or owner before accepting an incoming webhook or
   sending an outgoing one, including retries. Use the committed event for delivery, never the approval request.
 
-**Installer.** The package pins Wrangler 4.177.0 and overrides Miniflare’s `ws` to 8.23.4. This is build tooling, not part of the deployed Worker. For copies still on Wrangler 4.168.0, follow the [one-time installer update](../../deploy/cloudflare/README.md#update) before deploying the new archive.
+**Installer.** The bundled package pins Wrangler 4.177.0 and overrides Miniflare’s `ws` to 8.23.4. An update archive chooses its own exact pins. The installer checks the archive against `release.txt` before reading those pins and checks that the lock agrees. This does not change whom you trust: anyone who can replace both the archive and the line already chooses the code that runs. Only copies made from 0.11.0 need the [one-time installer update](../../deploy/cloudflare/README.md#update).
 
 **Monitoring.** `/healthz/full` checks that the Server database can be written. With at most ten open workspaces, it checks their databases too. It does not check R2. See [health checks](../references/worker.md#health-checks).
 

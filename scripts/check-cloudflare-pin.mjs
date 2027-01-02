@@ -147,21 +147,74 @@ export function checkPin(temp, files, archive) {
     import fs from 'node:fs';
     const cli = 'node_modules/wrangler';
     fs.mkdirSync(cli + '/bin', { recursive: true });
-    fs.writeFileSync(cli + '/package.json', '${JSON.stringify({ name: 'wrangler', version: wrangler })}');
+    const lock = JSON.parse(fs.readFileSync('package-lock.json'));
+    const version = process.env.TEST_WRANGLER ?? lock.packages['node_modules/wrangler'].version;
+    fs.writeFileSync(cli + '/package.json', JSON.stringify({ name: 'wrangler', version }));
     fs.writeFileSync('install.json', JSON.stringify(process.argv.slice(2)));
     fs.writeFileSync(cli + '/bin/wrangler.js', \`
       const fs = require('node:fs');
       const json = name => JSON.parse(fs.readFileSync(name));
       console.log(JSON.stringify([process.argv.slice(2), json('install.json'), json('wrangler.json'),
-        json('package-lock.json').version, fs.existsSync('assets/stale.js'), fs.existsSync('assets/index.html')]));
+        json('package-lock.json').version, fs.existsSync('assets/stale.js'), fs.existsSync('assets/index.html'),
+        json('node_modules/wrangler/package.json').version]));
     \`);
   `, { mode: 0o755 });
   const command = JSON.parse(execFileSync(process.execPath, ['tools/deploy.mjs'], { cwd: root, env: { PATH: bin } }));
   assert.deepEqual(command, [['deploy', '--config', 'wrangler.json'],
-    ['ci', '--ignore-scripts', '--include=dev', '--no-audit', '--no-fund'], config, version, false, true]);
+    npmCi, config, version, false, true, wrangler]);
 
   const header = gunzipSync(bytes).subarray(0, 512);
   const file = (path, body) => entry(header, `${name}/${path}`, '0', body);
+  const alternate = '99.0.0'; // Synthetic pins: only the local recorder sees this archive.
+  const manifest = { ...metadata(version), devDependencies: { wrangler: alternate }, overrides: { ws: '98.0.0' } };
+  const alternateLock = JSON.parse(files.get('package-lock.json'));
+  alternateLock.packages[''].devDependencies.wrangler = alternate;
+  alternateLock.packages['node_modules/wrangler'].version = alternate;
+  alternateLock.packages['node_modules/ws'].version = manifest.overrides.ws;
+  function offer(pkg, lock, complete = false) {
+    const entries = complete ? new Map(files) : new Map();
+    entries.set('package.json', JSON.stringify(pkg));
+    entries.set('package-lock.json', JSON.stringify(lock));
+    const data = gzipSync(Buffer.concat([...entries].map(([path, body]) => file(path, body)).concat(Buffer.alloc(1024))));
+    writeFileSync(upload, data);
+    writeFileSync(pin, checksum(data));
+  }
+  const recorded = () => JSON.parse(execFileSync(process.execPath, ['tools/deploy.mjs'], { cwd: root, env: { PATH: bin } }));
+  const upgraded = [...command.slice(0, -1), alternate];
+  offer(manifest, alternateLock, true);
+  assert.deepEqual(recorded(), upgraded);
+  assert.throws(() => execFileSync(process.execPath, ['tools/deploy.mjs'], {
+    cwd: root, env: { PATH: bin, TEST_WRANGLER: wrangler }, stdio: 'pipe',
+  }), error => error.stderr.toString().includes('Expected the pinned Wrangler'));
+  // A 0.11.0 copy can keep its original manifest when selecting an archive, but not when deploying the bundle.
+  const old = { ...metadata('0.0.0'), ...named, devDependencies: { wrangler: '4.168.0' } };
+  delete old.overrides;
+  writeFileSync(join(root, 'package.json'), JSON.stringify(old));
+  writeFileSync(pin, 'bundled 0.0.0\n');
+  reject(/Unsupported Worker package/);
+  const { overrides, ...withoutOverrides } = manifest;
+  offer(withoutOverrides, alternateLock, true);
+  assert.deepEqual(recorded(), upgraded);
+  for (const spec of ['^4.177.0', 'git+https://example.com/tools.git', 'file:../tools']) {
+    offer({ ...manifest, devDependencies: { wrangler: spec } }, alternateLock);
+    reject(/package/);
+    offer({ ...manifest, overrides: { ws: spec } }, alternateLock);
+    reject(/package/);
+  }
+  for (const pkg of [
+    { ...manifest, devDependencies: { wrangler: alternate, miniflare: '5.0.0' } },
+    { ...manifest, scripts: { ...manifest.scripts, postinstall: 'unexpected' } },
+  ]) {
+    offer(pkg, alternateLock);
+    reject(/package/);
+  }
+  for (const path of ['node_modules/wrangler', 'node_modules/ws']) {
+    const wrong = structuredClone(alternateLock);
+    wrong.packages[path].version = '97.0.0';
+    offer(manifest, wrong);
+    reject(/does not match package.json/);
+  }
+
   const refuse = (entries, reason) => {
     const data = gzipSync(Buffer.concat([...entries, Buffer.alloc(1024)]));
     writeFileSync(upload, data);

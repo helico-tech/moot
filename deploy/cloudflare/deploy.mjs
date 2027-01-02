@@ -2,11 +2,11 @@ import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { npmCi, wrangler } from './package.mjs';
+import { npmCi } from './package.mjs';
 import { withRelease } from './release.mjs';
 
 const root = join(import.meta.dirname, '..');
-withRelease(root, cwd => {
+withRelease(root, (cwd, wrangler) => {
   // Workers Builds installs the bundled lock. A pinned release has its own lock.
   if (cwd !== root) execFileSync('npm', npmCi, { cwd, stdio: 'inherit' });
   const cli = join(cwd, 'node_modules/wrangler');

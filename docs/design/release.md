@@ -662,7 +662,7 @@ not the product site in section 9. Use the same version, tag and release workflo
 - **Step 8:** [release.yml](../../.github/workflows/release.yml) runs `just build-cloudflare` on the tag without
   publishing permission. It verifies the Worker entry point, precompiled Wasm, web assets, Wrangler configuration,
   package metadata and npm lock, empty secret prompts, licences and instructions. Refresh the deployment lock with
-  `node scripts/lock-cloudflare.mjs` and commit it with the Wrangler pin. Wrangler 4.177.0 needs the pinned `ws` 8.23.4 override for Miniflare; remove it when Wrangler ships the fix. The build uses that lock, not a fresh resolution. When a pin changes, test updating the trusted installer and then deploying a new archive from a copy with the old pin. A separate job checks the archive's SHA-256
+  `node scripts/lock-cloudflare.mjs` and commit it with the Wrangler pin. Wrangler 4.177.0 needs the pinned `ws` 8.23.4 override for Miniflare; remove it when Wrangler ships the fix. The build uses that lock, not a fresh resolution. When a pin changes, test deploying the new archive from a copy with the old pin. Only a copy made from 0.11.0 needs the one-time trusted installer update. A separate job checks the archive's SHA-256
   before unpacking it. Its Git tree must match `target/cloudflare/repository` byte for byte, including hidden files.
   The GitHub release checks the digest again and includes `moot-<version>-cloudflare.tar.gz` and its line in
   `SHA256SUMS` beside the three programs.
