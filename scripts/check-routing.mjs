@@ -3112,6 +3112,36 @@ async function credentialChanges(_, mf) {
   console.log('PASS: one lease for answers and file grants, real renewal during R2 PUT and logout during GET end old URLs');
 }
 
+async function restoreAtCapacity(server, call, create) {
+  const capacity = 32;
+  const reserved = ['north', 'south', 'west', 'east'];
+  assert.equal((await server.remove('bikes'))[0], 200);
+  const listed = async () => (await call('workspace.list', {})).items;
+  const open = (await listed()).filter(w => w.deleted_at == null).length;
+  for (let i = open; i < capacity - reserved.length; i++) {
+    // Isolate capacity from the creator's ten-per-hour rate limit.
+    if ((i - open) % 8 === 0) await server.bucket('creator', 11, 0);
+    await create(`filler-${i}`);
+  }
+  await server.bucket('creator', 11, 0);
+  await server.faultAt('before Probe');
+  for (const address of reserved) {
+    await create(address, 503);
+    assert.equal((await server.info(address)).ready, 0);
+  }
+  await call('workspace.restore', { address: 'bikes' }, admin, 409);
+  await server.faultAt(null);
+  assert.equal(await server.runRepair(), true);
+  await server.faultAt('before Reconcile');
+  await call('workspace.restore', { address: 'bikes' }, admin, 409);
+  await server.faultAt(null);
+  assert.equal((await listed()).length, capacity + 1);
+  assert.equal((await server.remove('north'))[0], 200);
+  await call('workspace.restore', { address: 'bikes' });
+  await call('bikes/channel.show', general);
+  console.log('PASS: pending work counts toward capacity; a refused restore does not touch the closed workspace');
+}
+
 export async function routing(run) {
   await run(channelGuards, 'channel-guards');
   await run(fileCookies, 'file-cookies');
@@ -3417,21 +3447,8 @@ export async function routing(run) {
     assert.ok((await create('harbour')).id > 2);
     console.log('PASS: delete, restore, grace after a clock jump, stale-object refusal, retry after purge, unrelated objects and files untouched');
 
-    // Seven active workspaces. Free one place and fill the four slots while one probe is uncertain.
-    assert.equal((await server.remove('bikes'))[0], 200);
-    await server.faultAt('before Probe');
-    for (const address of ['north', 'south', 'west', 'east']) await create(address, 503);
-    await server.faultAt(null);
-    assert.equal(await server.runRepair(), true);
-    await server.faultAt('before Reconcile');
-    await call('workspace.restore', { address: 'bikes' }, admin, 409);
-    await server.faultAt(null);
-    assert.equal((await call('workspace.list', {})).items.length, 11);
-    assert.equal((await server.remove('north'))[0], 200);
-    await call('workspace.restore', { address: 'bikes' });
-    await call('bikes/channel.show', general);
+    await restoreAtCapacity(server, call, create);
     assert.equal((await call('bikes/token.list', {})).items[0].last_hour, 0); // different generation
-    console.log('PASS: pending work counts toward capacity; a refused restore does not touch the closed workspace');
     const missing = await server.info('north');
     const orphan = `workspaces/${missing.id}/${missing.incarnation}/file`;
     await bucket.put(orphan, 'private');
@@ -5391,21 +5408,7 @@ export async function admission(run) {
     assert.ok((await create('harbour')).id > 2);
     console.log('PASS: delete, restore, grace after a clock jump, stale-object refusal, retry after purge, unrelated objects and files untouched');
 
-    await server.bucket('creator', 11, 0);
-    // Seven active workspaces. Free one place and fill the four slots while one probe is uncertain.
-    assert.equal((await server.remove('bikes'))[0], 200);
-    await server.faultAt('before Probe');
-    for (const address of ['north', 'south', 'west', 'east']) await create(address, 503);
-    await server.faultAt(null);
-    assert.equal(await server.runRepair(), true);
-    await server.faultAt('before Reconcile');
-    await call('workspace.restore', { address: 'bikes' }, admin, 409);
-    await server.faultAt(null);
-    assert.equal((await call('workspace.list', {})).items.length, 11);
-    assert.equal((await server.remove('north'))[0], 200);
-    await call('workspace.restore', { address: 'bikes' });
-    await call('bikes/channel.show', general);
-    console.log('PASS: pending work counts toward capacity; a refused restore does not touch the closed workspace');
+    await restoreAtCapacity(server, call, create);
     const missing = await server.info('north');
     const orphan = `workspaces/${missing.id}/${missing.incarnation}/file`;
     await bucket.put(orphan, 'private');

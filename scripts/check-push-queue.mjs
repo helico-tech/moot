@@ -13,12 +13,15 @@ const p256dh = browser.getPublicKey().toString('base64url'), auth = Buffer.alloc
 export const seed = (team, users = 1, count = 1, host = google) => team.browsers({ users, count, host, p256dh, auth });
 
 const state = async server => JSON.parse(await server.pushState());
+// A real alarm is consumed before its handler can rearm it. Only inspect the
+// physical alarm at rest, not while waiting for the handler to make progress.
+const progress = async server => JSON.parse(await server.pushState(false));
 const queue = async team => JSON.parse(await team.pushRows());
 
-async function until(server, test) {
+async function until(server, test, read = state) {
   const stop = Date.now() + 5000;
   while (Date.now() < stop) {
-    const current = await state(server);
+    const current = await read(server);
     if (test(current)) return current;
     await wait(10);
   }
@@ -359,8 +362,16 @@ export async function pushQueue(run) {
     const { id } = await create('clock');
     await seed(team(id), 2, 20);
     const repair = (await state(server)).alarm;
+    await server.holdNextAlarm();
     await server.pushMessage('clock', 'real-alarm');
-    const finished = await until(server, s => s.sent.length === 20 && s.due === 0 && s.running === 0);
+    const stop = Date.now() + 5000;
+    while (Date.now() < stop && !(await server.isHeld())) await wait(10);
+    assert.equal(await server.isHeld(), 1, 'real alarm did not enter');
+    try {
+      assert.deepEqual((await progress(server)).sent, []);
+    } finally { await server.release(); }
+    await until(server, s => s.sent.length === 20 && s.due === 0 && s.running === 0, progress);
+    const finished = await state(server);
     assert.equal(new Set(finished.sent.map(p => p.path)).size, 20);
     assert.equal(finished.alarm, repair);
     assert.equal((await queue(team(id))).rows.length, 0);

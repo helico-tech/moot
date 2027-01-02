@@ -105,6 +105,7 @@ export class CheckServer extends Server {
     this.tries = 0;
     this.limit('quota');
   }
+  holdNextAlarm() { this.holdAlarm = true; }
   alarmTries() { return this.tries; }
   giveUpAlarm() { this.tries = 0; return this.ctx.storage.deleteAlarm(); }
 
@@ -1344,12 +1345,14 @@ export class CheckServer extends Server {
   }
   // Check the physical alarm separately from the deadlines under test. Address and action
   // cleanup can win even when no session or delivery work remains.
-  async deliveryWake() {
+  async deliveryWake(verifyAlarm = true) {
     const { storage } = this.ctx;
     const at = name => storage.kv.get(name) ?? Infinity;
     const next = Math.min(at('repairAt'), at('accessAt'), at('liveAt'), at('pushAt'));
-    const alarm = await storage.getAlarm();
-    if ((alarm ?? Infinity) !== Math.min(next, at('cleanupAt'))) throw Error('Wrong combined Server wake');
+    if (verifyAlarm) {
+      const alarm = await storage.getAlarm();
+      if ((alarm ?? Infinity) !== Math.min(next, at('cleanupAt'))) throw Error('Wrong combined Server wake');
+    }
     return Number.isFinite(next) ? next : null;
   }
   async expiryState() {
@@ -1478,10 +1481,10 @@ export class CheckServer extends Server {
     const kv = this.ctx.storage.kv;
     return { wake: kv.get('pushAt') ?? null, saved: kv.get('push-totals') };
   }
-  async pushState() {
+  async pushState(verifyAlarm) {
     return JSON.stringify({ sent: this.sent, takes: this.takes, targets: this.targets,
       running: this.pushes.running.size, due: Number(this.db.push_wake() ?? 0n),
-      alarm: await this.deliveryWake(), aborted: !!this.aborted });
+      alarm: await this.deliveryWake(verifyAlarm), aborted: !!this.aborted });
   }
   syntheticClock(on) { this.synthetic = on; }
   async publicLimits(resumed) {
@@ -1822,6 +1825,10 @@ export class CheckServer extends Server {
       });
     }
     if (this.ctx.storage.kv.get('deliver-repair')) this.ctx.storage.kv.delete('deliver-repair');
+    if (this.holdAlarm) {
+      this.holdAlarm = false;
+      await this.hold();
+    }
     await super.alarm();
     this.deliveries++;
   }
