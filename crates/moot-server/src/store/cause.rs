@@ -71,6 +71,7 @@ mod tests {
     /// What every error that `store` can meet says. The marker stands for what somebody wrote.
     #[test]
     fn a_cause_has_nothing_of_anybody() {
+        let _turn = crate::log::disk::TURN.blocking_lock();
         const MARKER: &str = "PRIVATE";
         let db = Connection::open_in_memory().unwrap();
         db.execute_batch(
