@@ -2972,7 +2972,7 @@ too can send to an address in the server’s own network."
 - **The machine itself and those beside it are inside too, also with an address of the open internet.** With IPv6 every machine at home
   or in an office has one, and only the router keeps others out. moot asks the machine from which address of its own it would send to
   this one. When both begin with the same 48 bits (IPv6) or 24 bits (IPv4), it counts as inside. An address that the machine does not
-  know as its own, such as that of its router or of the host of its container, [is not seen](../../work/issues/addresses-that-moot-cannot-see.md).
+  know as its own, such as that of its router or of the host of its container, is not seen. [The host can block those addresses](release.md#keep-outgoing-webhooks-out-of-your-network).
 - **Link-local addresses are for nobody**, for there a cloud keeps its keys: "moot can’t send to an address that starts with 169.254 or fe80. Use another one."
 - **It is looked up at each delivery**, for a name can lead somewhere else tomorrow, and with the rights that the maker has then. The
   native server connects to an address that it has looked at, and to no other one of that name. It keeps no connection for the next event, and

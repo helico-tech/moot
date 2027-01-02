@@ -4,6 +4,8 @@ Copy [docker-compose.yml](docker-compose.yml) into a private folder outside Git.
 
 Compose substitutes these two names from the shell or `.env`. It does **not** pass `.env` to moot. The service sets `MOOT_URL` to `https://` plus `MOOT_HOST`. The image sets `MOOT_ADDR=0.0.0.0:8484` for Caddy and the health check and `MOOT_DATA=/data` for the volume. These override the file. An existing `env_file: [uploads.env]` **does** set process variables, which also override the file. Keep it private; `docker compose config` can print their contents.
 
+If the container can reach your host or network at its public addresses, follow the [outgoing firewall rule for webhooks](../../docs/design/release.md#keep-outgoing-webhooks-out-of-your-network).
+
 ## Choose storage before starting
 
 SQLite and local uploads need no file. For [other settings](../../docs/configuration.md), create `config.toml` beside the Compose file and uncomment its read-only mount at `/etc/moot/config.toml`. **Storage keys in TOML need moot 0.10 or later.** Here are the local defaults written out:

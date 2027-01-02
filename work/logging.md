@@ -497,7 +497,7 @@ Not chosen:
 - moot has to look after about 520 lines that a library would in part have. When somebody needs what it does not do, the ear and
   the table can pass their lines on to `tracing-subscriber`: nothing but `log.rs` changes.
 - The names of events, fields and metrics are part of what moot promises. A change stands in the CHANGELOG.
-- Homebrew's limit of 256 open files is gone (work/issues/open-files.md).
+- moot raises Homebrew's initial limit of 256 open files at startup.
 ```
 
 It also changes contract 1 (`moot logs`, `moot status --data`, the steps), contract 2 (`server.state`), contract 4 (the errors, the operations), contract 6 (wrong keys count), ui 5.13 and 5.14, release 8, hosting 4 (its line `kubectl logs moot-0` for the setup link, and the values), testing 2.7, 9 and 9.5, README (the setup link), and architecture.md, which lists the crates.

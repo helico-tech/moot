@@ -137,10 +137,11 @@ impl Watch<'_> {
             Ok(request) => request,
             Err(e) => return End::Stopped(Err(e)),
         };
+        let direct = |why| End::Lost(format!("{why} (moot watch does not use a proxy)"), None);
         let mut stream = match timeout(self.silence, connect_async(request)).await {
             Ok(Ok((stream, _))) => stream,
-            Ok(Err(e)) => return lost(e),
-            Err(_) => return End::Lost("no answer".into(), None),
+            Ok(Err(e)) => return direct(in_words(&e)),
+            Err(_) => return direct("no answer".into()),
         };
         self.opened = Some(Instant::now());
         loop {
@@ -313,7 +314,7 @@ mod tests {
         });
         let client = client(format!("http://{addr}/harbour-bikes"));
         let mut watch = watch(&client);
-        for says in ["the server went silent", "no answer", "the connection broke"] {
+        for says in ["the server went silent", "no answer (moot watch does not use a proxy)", "the connection broke"] {
             let end = timeout(Duration::from_secs(5), watch.follow()).await.expect("it waits for ever");
             assert!(matches!(&end, End::Lost(why, None) if why == says), "not {says}");
         }

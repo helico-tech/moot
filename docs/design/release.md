@@ -957,6 +957,12 @@ large as `max_upload`, set `X-Forwarded-Proto`, and add the visitor's address as
 on another machine, over a network where you trust every
 machine.
 
+### Keep outgoing webhooks out of your network
+
+moot blocks local destinations for workspace admins who are not server admins. It cannot recognize every public address you control. A router may answer at its public address from inside the network. A container may reach its host at a public address. A company tunnel may lead to another office’s public addresses.
+
+If these destinations are reachable from moot, add an outbound firewall rule: **deny traffic from the moot process or container to your own public IPv4 and IPv6 addresses and ranges, on every port.** Put it before rules that allow public traffic. Apply it where traffic leaves moot, before any address translation. A rule for incoming traffic to the host is not enough for containers. From the same network as moot, check that a connection to one of the blocked addresses fails and that an allowed receiver still works.
+
 ### A login provider
 
 People sign in with a passkey. If they have an account somewhere already, at Google, Microsoft, Keycloak, Authentik or whatever else
@@ -1030,6 +1036,7 @@ the old passkeys work again.
    anybody.
 10. When somebody leaves: first take server admin away from them in the server's settings, then deactivate them in each workspace.
     Also when you have a login provider and their account there is gone: moot does not hear of that.
+11. If your public addresses lead back inside your network, [block outgoing webhook traffic to them](#keep-outgoing-webhooks-out-of-your-network).
 
 ## 9. The product site
 

@@ -67,7 +67,6 @@ A finding outside a story becomes a file in `issues/` and a line here, in the pl
 | M4 | [The UX scan does not see a loading line that runs off the screen](issues/scan-skeletons.md) |
 | M5.3-05 | [Where the address is wrong, moot names only the variable](issues/address-names-the-variable.md) |
 | M5.3-09 | [`just speed` gives up when a row is just over its budget](issues/speed-just-over.md) |
-| M6-03 | [`moot watch` does not go through a proxy](issues/watch-through-a-proxy.md) |
 | M5-09 | [The commands below a new token cannot be copied with a button](issues/copy-the-commands.md) |
 | M5-09 | [The page where one says yes does not say until when](issues/allow-says-until-when.md) |
 | M5-09 | [On a phone the arrow of the tokens of the server does not go back to Settings](issues/tokens-back-to-settings.md) |
@@ -86,7 +85,6 @@ A finding outside a story becomes a file in `issues/` and a line here, in the pl
 | the next change to how the CLI connects | [Without the system's certificates the CLI says only "builder error"](issues/no-certificates.md) |
 | the next change that takes away or renames something in an answer | [A page from before an upgrade can meet answers that it cannot read](issues/old-page-new-answers.md) |
 | when somebody runs moot in such a network | [A server that reaches the internet only through a proxy cannot send webhooks](issues/webhooks-behind-a-proxy.md) |
-| M6-03 | [A webhook can reach an address that moot cannot see as its own](issues/addresses-that-moot-cannot-see.md) |
 | before adding remote storage to Helm | [Test secret mounts, workload identity and startup before widening the chart](issues/helm-remote-storage.md) |
 | the next change of `ops/allow.rs` | [A `null` with a question can hide the answer from a token that has ended](issues/null-with-a-question.md) |
 | M5.5-06 | [A folder that everybody can write in lets others replace the settings, and moot does not say so](issues/folder-of-the-settings.md) |

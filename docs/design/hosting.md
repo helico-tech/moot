@@ -20,6 +20,8 @@ These requirements are for the native binary. The Worker has [different requirem
 
 256 MB of memory is enough to start with.
 
+If your public addresses lead to services inside your network, [block outbound traffic from moot to them](release.md#keep-outgoing-webhooks-out-of-your-network).
+
 **It does not run on** Cloud Run, AWS App Runner, Fargate, Azure Container Apps, DigitalOcean App Platform, Vercel, Netlify and Deno
 Deploy. They have no disk that stays, or only a network share, or start a second copy when they like.
 

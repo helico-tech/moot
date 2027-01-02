@@ -8,6 +8,8 @@ What changed for people who use or host moot. Newest first.
 - Cloudflare health checks no longer report an outage just because more than ten workspaces are open. Above ten they check only the server database.
 - When a Cloudflare full health check fails, the log now says which step failed.
 - Cloudflare installs no longer show an npm warning about Wrangler’s WebSocket dependency. On an existing 0.11.0 installation, follow the [one-time installer update](deploy/cloudflare/README.md#update).
+- If `moot watch` cannot connect to the live stream, it now explains that the stream does not use a proxy.
+- If you host moot, the [host checklist](docs/design/release.md#checklist-for-a-host) explains how to block webhooks from reaching your own public addresses.
 - **moot on Cloudflare:** the page that makes a setup or rescue key [opens with one click](https://helico-tech.github.io/moot/key). You no longer have to download it first.
 - Fixed: on a phone, a press on the arrow back while a page was still loading could do nothing.
 
