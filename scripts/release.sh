@@ -251,8 +251,16 @@ fi
 
 # ---- 13. Deploy the site
 step "deploying the site"
-node site/build.mjs
-npx --yes wrangler@4 deploy --config site/wrangler.jsonc
+(
+  # A resumed release may have more commits on main. Publish only the tagged files.
+  snapshot="$(mktemp -d)"
+  trap 'rm -rf "$snapshot"' EXIT
+  repo="$(git rev-parse --absolute-git-dir)"
+  git archive "$commit" site Cargo.toml docs/openapi.json docs/openapi-released.json docs/api-examples.json | tar -xf - -C "$snapshot"
+  cd "$snapshot"
+  GIT_DIR="$repo" node site/build.mjs
+  npx --yes wrangler@4 deploy --config site/wrangler.jsonc
+)
 curl -fsS --retry 5 --retry-all-errors -o /dev/null https://moot.helico.app/
 
 # ---- 14. Record only what the released button actually installed.

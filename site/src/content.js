@@ -4,6 +4,8 @@ import { highlight } from './highlight.js';
 import { scene } from './scenes.js';
 import { monthly, free, table } from './costs.js';
 import { android, iphone, mac, windows } from './install.js';
+import { bot, commands, webhookExcerpt } from './guides.js';
+import { code as block, paragraph as prose, reference, section as part } from './reference.js';
 
 export const repo = 'https://github.com/helico-tech/moot';
 // On main this is the newest release: only the release script changes it.
@@ -11,6 +13,7 @@ const version = readFileSync(new URL('../../Cargo.toml', import.meta.url), 'utf8
 const blob = `${repo}/blob/main`, down = `${repo}/releases/download/v${version}/moot-${version}`;
 const cmd = (text, language = 'sh') => `<div class="cmd"><pre><code>${highlight(text.replaceAll('{version}', version), language)}</code></pre><button data-copy class="js">Copy</button></div>`;
 const code = (text, language) => `<div class="cmd plain"><pre><code>${highlight(text, language)}</code></pre></div>`;
+const drawing = html => ({ html, md: '' });
 export const to = (page, text) => `<a href="/${page}">${text}</a>`;
 export const shot = (file, alt, w, h, first) => `<picture><source media="(prefers-color-scheme: dark)" srcset="/img/${file}-dark.png"><img class="shot ${file}" src="/img/${file}-light.png" alt="${alt}" width="${w}" height="${h}"${first ? ' fetchpriority="high"' : ' loading="lazy"'}></picture>`;
 export const tabs = (name, list) => `<div class="tabs" data-tabs><div class="tablist js" role="group" aria-label="${name}">${list.map(([t], i) => `<button data-tab="${i}" aria-pressed="${!i}">${t}</button>`).join('')}</div>${list.map(([, html], i) => `<div data-panel="${i}"${i ? ' hidden' : ''}><p class="nojs"><b>${list[i][0]}</b></p>${html}</div>`).join('')}</div>`;
@@ -145,16 +148,18 @@ export const pages = {
     ],
   },
   bots: {
-    nav: 'Bots', title: 'Bots', topic: 'A program with a name and a place in the channel.',
-    sections: [
-      [null, scene('bot')],
-      ['Make one', '<p>An admin makes the bot under Settings, Bots, and copies its token. Then add the bot to a channel, or let it join a public one itself.</p>'],
-      ['The whole bot', `<p>It follows the events of your workspace over a WebSocket, and answers with a <code>POST</code>. This runs on Node 22 or newer, without a package. Any language that can do both works.</p>${cmd(readFileSync(new URL('./bot.mjs', import.meta.url), 'utf8').trim(), 'js')}`],
-      ['Run it', `<p>Save it as <code>bot.mjs</code>. The first line waits for the token, so it doesn’t stay in the history of your shell.</p>${cmd('read -rs MOOT_TOKEN && export MOOT_TOKEN\nMOOT_URL=https://chat.example.com/stroopwafel node bot.mjs')}<p>Now mention it in the channel.</p>`],
-      ['Miss nothing', '<p>Each event has a number, <code>seq</code>. Keep the highest one you have seen. When the connection breaks, connect again with it as <code>since</code>, and you get what you missed.</p><p>Does your program only run now and then? Ask <code>event.list</code> with the same number.</p>'],
-      ['From a shell script', `<p>The command line does the same work for you: it connects, connects again and prints one line of JSON for each message that is for the bot.</p>${cmd('moot login https://chat.example.com/stroopwafel\nmoot watch --mentions\nmoot send platform "Priya until 08:00, then Daan." --thread 563')}`],
-      ['What it may do', '<p>A bot starts in no channel. It joins public ones itself, and a person adds it to private ones. Its token can read, or read and write, never more.</p>'],
-    ],
+    nav: 'Bots',
+    ...reference('bots', 'Make a bot', 'A program with a name of its own, in your channels.', [
+      [null, [drawing(scene('bot'))]],
+      part('Give it a name', prose('An admin makes a bot under Settings, Bots. Choose a name and a handle, and give it a token that can write. Copy its token when moot shows it. Then add the bot to a channel, or let it join a public one itself.')),
+      part('The whole bot', prose('It follows workspace events over a WebSocket and answers with an HTTP call. This runs on Node 22 or newer, without a package. Save it as `bot.mjs`.'), block('js', bot)),
+      part('Run it', prose('Replace the address with your workspace’s. Paste the token on the first line and press Enter. Now mention the bot in its channel.'), block('sh', commands.runBot)),
+      part('Miss nothing', prose('This example stops listening when the connection ends. For a bot that stays up, see [how to resume from the last event](/api/stream).')),
+      part('From a shell script', prose('Sign in with the bot token:'), block('sh', commands.loginBot),
+        prose('Watch for messages that are for the bot:'), block('sh', commands.watchBot),
+        prose('In a second terminal, set `MOOT_MESSAGE_ID` to the message’s `data.message.id` and reply in its thread:'), block('sh', commands.replyAsBot)),
+      part('What it may do', prose('A bot starts in no channel. It joins public ones itself, and a person adds it to private ones. Its token can read, or read and write, never more.')),
+    ], { version, parent: false }),
   },
   agents: {
     nav: 'Agents', title: 'Agents and MCP', topic: 'Give an agent an account, and it can work with your team.',
@@ -168,14 +173,14 @@ export const pages = {
     ],
   },
   webhooks: {
-    nav: 'Webhooks', title: 'Webhooks', topic: 'Let other tools post in a channel, or tell them what happens.',
-    sections: [
-      ['Into moot', `<p>An incoming webhook is an address that posts in one channel. An admin makes it under Settings, Webhooks.</p>${scene('hook')}${cmd(`curl -d '{"text": "Build 212 passed"}' \\\n  https://chat.example.com/stroopwafel/hooks/<token>`)}<p>It takes the same shape as Slack’s webhooks, so many tools work by changing the address.</p>`],
-      ['Out of moot', `<p>An outgoing webhook sends what happens in public channels to an address of yours. Private channels and direct messages are never sent.</p>${scene('out')}`],
-      ['What arrives', code('{\n  "seq": 812,\n  "type": "message.created",\n  "at": 1773325800000,\n  "data": { "message": { … }, "thread": null },\n  "workspace": { "id": 1, "address": "stroopwafel", … },\n  "channel": { "id": 7, "name": "support", … },\n  "user": { "id": 2, "kind": "human", "handle": "fleur", … },\n  "missed": false\n}', 'json')],
-      ['Check that it’s from moot', '<p>Each request is signed as <a href="https://www.standardwebhooks.com">Standard Webhooks</a> describes, and there are libraries for that. The secret starts with <code>whsec_</code>.</p>'],
-      ['When your address doesn’t answer', '<p>moot tries again after 5 seconds, 30 seconds, 2 minutes and 10 minutes, then every half hour. Later events wait, so they arrive in order. After 3 days moot leaves the event out, and the next one says <code>"missed": true</code>.</p><p>The same event can arrive twice. Its <code>webhook-id</code> is then the same.</p>'],
-    ],
+    nav: 'Webhooks',
+    ...reference('webhooks', 'Webhooks', 'Let other tools post in a channel, or tell them what happens.', [
+      part('Into moot', prose('An incoming webhook is an address that posts in one channel. An admin makes it under Settings, Webhooks. Paste its address on the first line and press Enter. Treat it as a secret.'), drawing(scene('hook')), block('sh', commands.postHook)),
+      part('Out of moot', prose('An outgoing webhook sends what happens in public channels to an address of yours. Private channels and direct messages are never sent.'), drawing(scene('out'))),
+      part('What arrives', prose('You get an [event](/api/events), plus the [workspace, channel and user it came from](/api/types#Delivered). This shows some of the fields:'), block('json', JSON.stringify(webhookExcerpt, null, 2))),
+      part('Check that it’s from moot', prose('Each request is signed as [Standard Webhooks](https://www.standardwebhooks.com) describes. Use a library to check it. The secret starts with `whsec_`.')),
+      part('When your address doesn’t answer', prose('moot tries again after 5 seconds, 30 seconds, 2 minutes and 10 minutes, then every half hour. Later events wait, so they arrive in order. After 3 days moot leaves the event out, and the next one says `"missed": true`.'), prose('The same event can arrive twice. Its `webhook-id` is then the same.')),
+    ], { version, parent: false }),
   },
   cli: {
     nav: 'CLI', title: 'Command line', topic: 'Run moot, and do everything in it, from your terminal and your scripts.',
@@ -202,19 +207,6 @@ export const pages = {
         ['4', 'It isn’t there, or you can’t see it.'], ['5', 'Not possible now.'], ['6', 'Try again later.'], ['7', 'Somebody has to say yes in the browser.'],
       ])}`],
       ['Every command', `<p><code>moot help</code> lists them, and each one has <code>--help</code> with examples. They are also <a href="${blob}/docs/commands.md">on one page</a>.</p>`],
-    ],
-  },
-  api: {
-    nav: 'API', title: 'API', topic: 'The web app, the command line, HTTP and MCP all do the same things.',
-    sections: [
-      ['One list of actions', '<p>Every action in moot is one row in one table. The API, the command line, the MCP tools and the web app all come from it, so none of them lags behind.</p>'],
-      ['The same message, three ways', tabs('Ways to send', [
-        ['Command line', cmd('moot send general "Version 2.4 is live."')],
-        ['HTTP', cmd('curl https://chat.example.com/stroopwafel/api/v1/message.send \\\n  -H "Authorization: Bearer $MOOT_TOKEN" \\\n  -H "Content-Type: application/json" \\\n  -d \'{"channel": "general", "text": "Version 2.4 is live."}\'')],
-        ['MCP', code('message_send\n{"channel": "general", "text": "Version 2.4 is live."}', 'json')],
-      ])],
-      ['From your terminal', `<p>The same program that runs moot is also its command line. ${to('cli', 'Read about the command line')}.</p>`],
-      ['Everything else', `<p><a href="${blob}/docs/commands.md">All commands</a>, and <a href="${blob}/docs/openapi.json">the whole API as OpenAPI 3.1</a>. Your own server has the one of its version at <code>/api/v1/openapi.json</code>.</p>`],
     ],
   },
   source: {

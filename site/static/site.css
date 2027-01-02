@@ -85,6 +85,20 @@ body { --hk: #7a2fc9; --hs: #17683a; --hn: #1d5bb8; --hv: #974800; } @media (pre
 .doc { max-width: 1080px; margin: auto; padding: 48px 24px 40px; display: grid; grid-template-columns: 200px minmax(0, 1fr); gap: 40px 64px; } .dochead { grid-column: 1/-1; } .dochead h1 { font-size: clamp(36px, 5.4vw, 60px); letter-spacing: -.04em; } .dochead p { font-size: 20px; color: var(--text-dim); margin: 14px 0 0; }
 .toc { position: sticky; top: 32px; align-self: start; display: grid; gap: 4px; font-size: 15px; } .toc a { color: var(--text-dim); text-decoration: none; padding: 4px 0; } .toc a:hover { color: var(--text); text-decoration: underline; }
 .body { max-width: 720px; } .body section { margin-bottom: 52px; scroll-margin: 32px; } .body h2 { font-size: 27px; margin-bottom: 12px; }
+.dochead h1 { overflow-wrap: anywhere; }
+.doc-context { margin-top: 12px; color: var(--text-dim); font-size: 14px; }
+.toc { max-height: calc(100dvh - 64px); overflow-y: auto; }
+.ref-fold { border-bottom: 1px solid var(--border); padding: 8px 0; scroll-margin: 32px; }
+.ref-fold summary { cursor: pointer; color: var(--link); overflow-wrap: anywhere; }
+.ref-fold[open] summary { margin-bottom: 12px; }
+.body .facts dt { overflow-wrap: anywhere; }
+.api-search label { display: block; font-weight: 600; }
+.api-search input { font: inherit; color: var(--text); background: var(--bg); border: 1px solid var(--border-strong); border-radius: 8px; padding: 10px 12px; width: min(100%, 28rem); margin-top: 6px; }
+#operation-list h3 { margin-top: 24px; }
+#operation-list ul { list-style: none; padding: 0; margin: 6px 0 0; }
+#operation-list li { padding: 6px 0; }
+#operation-list li span { color: var(--text-dim); margin-left: 12px; }
+@media (max-width: 640px) { #operation-list li span { display: block; margin-left: 0; } }
 
 .nojs { display: none; }
 

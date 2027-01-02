@@ -3,8 +3,9 @@ import { instance, pages, not, quickstart, repo, shot, stores, tabs, to } from '
 import { message, scene, scenes } from './scenes.js';
 import { monthly } from './costs.js';
 import { highlight } from './highlight.js';
+import { escape } from './reference.js';
 
-const menu = page => `<header class="bar"><a class="brand" href="/"><img src="/favicon.svg" alt="" width="28" height="28">moot</a><nav aria-label="Pages">${['start', 'cloudflare', 'storage', 'workspaces', 'app', 'bots', 'agents', 'webhooks', 'cli', 'api'].map(k => `<a href="/${k}"${k === page ? ' aria-current="page"' : ''}>${pages[k].nav}</a>`).join('')}<a href="${repo}">GitHub</a></nav></header>`;
+const menu = page => `<header class="bar"><a class="brand" href="/"><img src="/favicon.svg" alt="" width="28" height="28">moot</a><nav aria-label="Pages">${['start', 'cloudflare', 'storage', 'workspaces', 'app', 'bots', 'agents', 'webhooks', 'cli', 'api'].map(k => `<a href="/${k}"${k === page ? ' aria-current="page"' : k === 'api' && page.startsWith('api/') ? ' aria-current="location"' : ''}>${k === 'api' ? 'API' : pages[k].nav}</a>`).join('')}<a href="${repo}">GitHub</a></nav></header>`;
 const footer = `<footer><span>Free and open source, MIT or Apache-2.0</span>${to('why', 'Why moot')}${to('source', 'Source')}<a href="${repo}">GitHub</a><a href="https://github.com/helico-tech">Made by Helico</a></footer>`;
 const button = (page, text, look = '') => `<a class="btn ${look}" href="/${page}">${text}</a>`;
 const places = [
@@ -34,10 +35,10 @@ export const home = () => `<div class="blue">${menu('home')}<div class="hero"><h
   </main>${footer}`;
 
 const id = h => h.toLowerCase().replace(/[^a-z]+/g, '-').replace(/^-|-$/g, '');
-export const inner = page => {
-  const p = pages[page];
-  return `${menu(page)}<main class="doc"><div class="dochead"><h1>${p.title}</h1><p>${p.topic}</p></div>
-    <nav class="toc" aria-label="On this page">${p.sections.filter(([h]) => h).map(([h]) => `<a href="#${id(h)}">${h}</a>`).join('')}</nav>
-    <div class="body">${p.sections.map(([h, html]) => h ? `<section id="${id(h)}"><h2>${h}</h2>${html}</section>` : `<section>${html}</section>`).join('')}</div></main>${footer}`;
+export const inner = (page, p) => {
+  const anchor = (h, custom) => custom ?? id(h);
+  return `${menu(page)}<main class="doc"><div class="dochead"><h1>${escape(p.title)}</h1><p>${escape(p.topic)}</p>${p.context ? `<div class="doc-context">${p.context}</div>` : ''}</div>
+    <nav class="toc" aria-label="On this page">${p.sections.filter(([h]) => h).map(([h, , custom]) => `<a href="#${anchor(h, custom)}">${h}</a>`).join('')}</nav>
+    <div class="body">${p.sections.map(([h, html, custom]) => h ? `<section id="${anchor(h, custom)}"><h2>${h}</h2>${html}</section>` : `<section>${html}</section>`).join('')}</div></main>${footer}`;
 };
 export const missing = () => `${menu('')}<main class="doc"><div class="dochead"><h1>This page doesn’t exist</h1><p><a href="/">Go to the front page</a></p></div></main>${footer}`;

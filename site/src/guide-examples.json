@@ -1,0 +1,28 @@
+{
+  "commands": {
+    "first": "read -rs MOOT_TOKEN\ncurl -fsS https://chat.example.com/stroopwafel/api/v1/message.send \\\n  -H \"Authorization: Bearer $MOOT_TOKEN\" \\\n  -H \"Content-Type: application/json\" \\\n  -d '{\"channel\":\"general\",\"text\":\"Hello from a script.\"}'",
+    "events": "moot event list --since \"$MOOT_SINCE\" --json",
+    "sendFile": "moot send general \"Here is the plan.\" --files plan.txt --json",
+    "saveFile": "moot download \"$MOOT_FILE_ID\" saved-plan.txt",
+    "runBot": "read -rs MOOT_TOKEN && export MOOT_TOKEN\nMOOT_URL=https://chat.example.com/stroopwafel node bot.mjs",
+    "loginBot": "moot login https://chat.example.com/stroopwafel",
+    "watchBot": "moot watch --mentions",
+    "replyAsBot": "moot send general \"Priya until 08:00, then Daan.\" --thread \"$MOOT_MESSAGE_ID\"",
+    "postHook": "read -rs MOOT_HOOK_URL\ncurl -fsS -H \"Content-Type: application/json\" \\\n  -d '{\"text\":\"Build 212 passed\"}' \"$MOOT_HOOK_URL\""
+  },
+  "webhookExcerpt": {
+    "type": "message.created",
+    "data": {
+      "message": {
+        "text": "Build 212 passed"
+      }
+    },
+    "workspace": {
+      "address": "stroopwafel"
+    },
+    "channel": {
+      "name": "general"
+    },
+    "missed": false
+  }
+}

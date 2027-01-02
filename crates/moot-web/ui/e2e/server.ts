@@ -48,6 +48,8 @@ export type Serve = {
   kind?: "team" | "empty" | "no-ui";
   /** Variables for every start, such as `MOOT_TEST_NOW`. */
   env?: Env;
+  /** The product-site examples exercise the published native binary in both browser suites. */
+  native?: boolean;
 };
 
 /** One native server or local Worker with a folder and a port of its own. */
@@ -87,7 +89,7 @@ export class Server {
     const server = new Server(await mkdtemp(path.join(TEMP, "moot-")), serve);
     await (data ? cp(data, server.dir, { recursive: true }) : mkdir(server.dir, { mode: 0o700 }));
     try {
-      if (process.env.MOOT_E2E_WORKER) {
+      if (process.env.MOOT_E2E_WORKER && !serve.native) {
         const { BrowserWorker } = await runtime();
         server.#worker = new BrowserWorker(server.dir);
         server.#env = { HOME: server.#home, XDG_CONFIG_HOME: server.#home, TMPDIR: server.#home };

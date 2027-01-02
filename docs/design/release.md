@@ -1040,7 +1040,8 @@ in `site/dist/`, which is not in git. No framework and no package, no tracking, 
 
 | In `site/` | What |
 |---|---|
-| `src/content.js` | the words of every page but the front page, and the order of its sections |
+| `src/content.js` | the words and sections of the product pages |
+| `src/guides.js`, `src/guide-examples.json` | the short API guides and the examples that run against moot |
 | `src/api.js` | the API reference and search data, from OpenAPI and the recorded examples |
 | `src/front.js` | the front page, the menu and the footer |
 | `src/scenes.js`, `src/install.js` | the live examples, and how to install the app, drawn in HTML |
@@ -1064,9 +1065,9 @@ Everything is readable without JavaScript, and nobody who asked for less motion 
 - The team is made up: Stroopwafel Software, which makes an app for invoices.
 
 **Check.** `just site` builds it, serves it as Cloudflare does, and opens every page at both sizes, in both themes, with and without JavaScript. It fails on
-an error, a request to another host, something wider than the screen and a dead link, and puts the pictures in `target/shots/site/`. Look at them.
+an error, a request to another host, something wider than the screen and a dead link. It puts pictures in `target/shots/site/`, including a write and an action that asks first from the reference. Look at them. Set `SITE_LOCAL_ONLY=1` to check only local links.
 
-**Deploy** with `just site-deploy`, signed in with `npx wrangler@4 login` to the account that holds `helico.app`. The release script does it too. Going back:
+**Deploy** with `just site-deploy`, signed in with `npx wrangler@4 login` to the account that holds `helico.app`. At release the script builds and deploys a copy of the site from the tag. Going back:
 `npx wrangler@4 rollback --config site/wrangler.jsonc`. CI never deploys the site, so no Cloudflare key is stored on GitHub.
 
 ## 10. The README

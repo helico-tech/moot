@@ -8,6 +8,7 @@ default:
 
 # The product site: builds it, opens every page as Cloudflare serves it, and looks for errors and dead links
 site:
+    node --test site/src/api.test.js
     node site/build.mjs
     node scripts/site.mjs
 

@@ -1,4 +1,4 @@
-// The only script: tabs, Copy, and the live examples. Without it everything is on the page.
+// Tabs, Copy, live examples and reference search. Without it the content is still on the page.
 const still = matchMedia('(prefers-reduced-motion: reduce)');
 const wait = ms => new Promise(r => setTimeout(r, ms));
 const pause = { react: 700, tool: 850, post: 1100, reply: 1100, ask: 900, frame: 1300 };
@@ -64,6 +64,30 @@ document.addEventListener('click', async e => {
     setTimeout(() => { button.textContent = 'Copy'; }, 1600);
   }
 });
+const search = document.querySelector('[data-api-search]');
+if (search) {
+  const input = search.querySelector('input'), status = search.querySelector('[role=status]');
+  const groups = [...document.querySelectorAll('[data-api-group]')].map(group => [group, [...group.querySelectorAll('[data-operation]')]]);
+  let load;
+  input.addEventListener('input', async () => {
+    try {
+      const { default: index } = await (load ??= import('/api/search.js'));
+      const terms = input.value.toLowerCase().trim().split(/\s+/).filter(Boolean);
+      let count = 0;
+      for (const [group, items] of groups) {
+        let shown = 0;
+        for (const item of items) {
+          const text = `${item.textContent} ${index[item.dataset.operation]}`.toLowerCase();
+          item.hidden = !terms.every(word => text.includes(word));
+          if (!item.hidden) shown++;
+        }
+        group.hidden = !shown;
+        count += shown;
+      }
+      status.textContent = !terms.length ? '' : count === 0 ? 'No matching operations.' : count === 1 ? '1 operation' : `${count} operations`;
+    } catch { status.textContent = 'Search is unavailable. Use the list below.'; }
+  });
+}
 // Each example plays once, when more than half of it can be seen. Never by itself for who asked for less motion.
 if (!still.matches) {
   const seen = new IntersectionObserver(all => {

@@ -1,6 +1,7 @@
 // Live-like examples: what happens outside moot on the left, what the team sees on the right.
 // The commands, tool names and answers are those of 0.11.0; the people and their messages are made up.
 import { highlight } from './highlight.js';
+import { commands, webhookExcerpt } from './guides.js';
 
 const people = {
   sanne: ['Sanne de Vries', 'face-sanne.png'], daan: ['Daan Visser', 'face-daan.png'], priya: ['Priya Nair', 'face-priya.png'], bram: ['Bram Jansen', 'face-bram.png'],
@@ -12,11 +13,11 @@ export const scenes = {
   bot: {
     tab: 'A bot answers', title: 'Somebody asks, a bot answers', left: 'Your bot, on the HTTP API', channel: 'platform',
     steps: [
-      ['tool', 'WebSocket /api/v1/events', 'Connected. The bot hears what happens in its channels.'],
+      ['tool', 'WebSocket /stroopwafel/api/v1/events', 'Connected. The bot hears what happens in its channels.'],
       ['post', 'fleur', '<mark>@oncall</mark> who can I call tonight if the site goes down?'],
       ['out', '{"seq": 812, "type": "message.created", "data": {"message": {"id": 563, "text": "@oncall who can I call tonight…'],
       ['note', 'Your code looks it up in the schedule.'],
-      ['tool', 'POST /api/v1/message.send', '{"channel": 2, "thread_id": 563, "text": "Priya until 08:00, then Daan."}'],
+      ['tool', 'POST /stroopwafel/api/v1/message.send', '{"channel": 2, "thread_id": 563, "text": "Priya until 08:00, then Daan."}'],
       ['reply', 'oncall', 'Priya until 08:00, then Daan.'],
       ['react', '👍', 1],
     ],
@@ -36,8 +37,8 @@ export const scenes = {
     tab: 'A webhook posts', title: 'Your pipeline says what went live', left: 'The last step of your deploy', channel: 'deploys',
     steps: [
       ['note', 'Build 212: tests passed, image pushed, deployed.'],
-      ['cmd', `curl -d '{"text": "Version 2.4 is live. 212 tests passed."}' "$MOOT_HOOK"`],
-      ['post', 'deploys', 'Version 2.4 is live. 212 tests passed.'],
+      ['cmd', commands.postHook.split('\n').slice(1).join('\n')],
+      ['post', 'deploys', webhookExcerpt.data.message.text],
       ['out', 'ok'],
       ['react', '🎉', 3],
       ['post', 'bram', 'I’m watching the error rate for the next half hour.'],
@@ -63,7 +64,7 @@ export const scenes = {
       ['out', 'POST /moot\nwebhook-id: 4-812\nwebhook-signature: v1,not-a-real-signature\n{"type": "message.created", "channel": {"name": "support"}, …}'],
       ['note', 'The signature is right. Your program makes an issue.'],
       ['out', '200 OK'],
-      ['tool', 'POST /api/v1/message.send', '{"channel": "support", "thread_id": 571, "text": "I opened issue 318 for this."}'],
+      ['tool', 'POST /stroopwafel/api/v1/message.send', '{"channel": "support", "thread_id": 571, "text": "I opened issue 318 for this."}'],
       ['reply', 'issues', 'I opened issue 318 for this.'],
     ],
   },

@@ -225,7 +225,7 @@ read -rs MOOT_TOKEN
 curl https://chat.example.com/stroopwafel/api/v1/message.send -H "Authorization: Bearer $MOOT_TOKEN" -H "Content-Type: application/json" -d '{"channel": "general", "text": "Hello"}'
 ```
 
-[docs/openapi.json](docs/openapi.json) has the rest, as OpenAPI 3.1: how to begin, every operation, the stream of what happens and what
+The [API reference](https://moot.helico.app/api) has examples and guides. [docs/openapi.json](docs/openapi.json) is the OpenAPI 3.1 document: how to begin, every operation, the stream of what happens and what
 stays as it is. Your own server has the one of its version at `/api/v1/openapi.json`.
 
 ## From other tools
