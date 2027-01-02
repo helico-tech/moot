@@ -32,12 +32,18 @@ async function control(object, request) {
     case '/allow': sql.exec('DROP TRIGGER refuse'); break;
     case '/replace': sql.exec('UPDATE workspace SET generation = generation + 1'); break;
     case '/closed': sql.exec('UPDATE workspaces SET deleted_at = 1 WHERE id = 2'); break;
-    case '/opening': sql.exec('UPDATE workspaces SET opening = 1 WHERE id = 2'); break;
+    case '/retained':
+      sql.exec(`WITH RECURSIVE n(i) AS (VALUES(3) UNION ALL SELECT i+1 FROM n WHERE i < 40)
+        INSERT INTO workspaces(id, address, name, created_at, deleted_at, incarnation, ready)
+        SELECT i, 'old-'||i, 'Closed', 1, ?, 'old', 1 FROM n`, Date.now());
+      break;
+    case '/opening': sql.exec('UPDATE workspaces SET opening = 1 WHERE id = 1'); break;
     case '/wrong-kind': sql.exec("UPDATE moot_schema SET kind = 'server'"); break;
     case '/restore': sql.exec("UPDATE moot_schema SET kind = 'workspace'"); break;
     case '/near': advance(55_000); break;
     case '/back': advance(-15_000); break;
     case '/advance': advance(60_000); break;
+    case '/skew': object.healthSkew = 60_000; break;
     case '/reverse': {
       // The second reply is still after the start, but earlier than the first reply.
       const handoff = object.handoff;
@@ -68,6 +74,8 @@ async function control(object, request) {
 
 export class Server extends AppServer {
   fetch(request) { return control(this, request); }
+  // The local entry and Server can share a JS clock. Shift their relative deadline instead.
+  health(deadline) { return super.health(deadline - (this.healthSkew ?? 0)); }
 }
 export class Workspace extends AppWorkspace {
   fetch(request) { return control(this, request); }

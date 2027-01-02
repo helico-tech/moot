@@ -1,5 +1,7 @@
 //! The private check releases both object gates while it lists remote bytes. The continuation
 //! never crosses an RPC boundary and owns the original identity, not the request body.
+use std::{future::poll_fn, task::Poll};
+
 use moot_api::WorkspaceCheck;
 
 use super::*;
@@ -72,16 +74,16 @@ impl Server {
             .db
             .read(|tx| {
                 // shortcut: check only Server above ten open workspaces, until there is a bounded background check
-                if store::open_workspaces(tx)? > 10 { Ok(None) } else { lifecycle::check_keys(tx).map(Some) }
+                if store::open_workspaces(tx)? > 10 { Ok(None) } else { lifecycle::open_check_keys(tx).map(Some) }
             })
             .map_err(|_| "directory")?;
         let Some(keys) = keys else { return Ok(()) };
-        for (key, _) in keys.iter().filter(|(_, closed)| !closed) {
+        for key in &keys {
             if self.call::<Key>(key, Command::Health).await.map_err(|_| "workspace_probe")? != *key {
                 return Err("workspace_probe");
             }
         }
-        if self.db.read(lifecycle::check_keys).map_err(|_| "directory")? != keys {
+        if self.db.read(lifecycle::open_check_keys).map_err(|_| "directory")? != keys {
             return Err("directory");
         }
         Ok(())
@@ -111,12 +113,8 @@ impl Server {
     pub(super) async fn finish_warning(&self, me: &SignedIn, members: &[Key], mut warning: Warning) -> Option<bool> {
         self.db.read(|tx| recheck(tx, me)).ok()?;
         if let Some(down) = warning.needed() {
-            let keys = self.db.read(lifecycle::check_keys).ok()?;
-            let open = keys.iter().filter(|(_, closed)| !closed).map(|(key, _)| key);
-            if open.clone().count() > 10 {
-                return None;
-            }
-            for key in open.filter(|key| !members.contains(key)) {
+            let keys = self.db.read(lifecycle::open_check_keys).ok()?;
+            for key in keys.iter().filter(|key| !members.contains(key)) {
                 let result = self.call::<bool>(key, Command::DeliveryWarning(down)).await;
                 self.db
                     .read(|tx| {
@@ -158,12 +156,30 @@ impl Server {
         if keys.is_empty() {
             return self.check_step("report", self.report(server, Vec::new(), Health::default())).map(Admitted::Done);
         }
-        for (key, closed) in &keys {
-            self.check_database(me, key, *closed, None).await?;
+        for batch in keys.chunks(check_width(keys.len())) {
+            self.check_databases(me, batch, None).await?;
         }
         // Keep only the authenticated session cookie in this private, one-shot continuation.
         let cookie = if me.session_id().is_some() { request.session()?.map(str::to_owned) } else { None };
         Ok(Admitted::Files(Box::new(Plan { me: me.clone(), cookie, site: request.site.clone(), keys })))
+    }
+
+    async fn check_databases(&self, me: &SignedIn, keys: &[(Key, bool)], run: Option<i64>) -> Result<Vec<Sample>> {
+        let mut batch: Vec<_> =
+            keys.iter().map(|(key, closed)| (Box::pin(self.check_database(me, key, *closed, run)), None)).collect();
+        // Drain the wave even on failure. No Wasm continuation can escape the Server turn.
+        poll_fn(|cx| {
+            for (call, result) in &mut batch {
+                if result.is_none()
+                    && let Poll::Ready(value) = call.as_mut().poll(cx)
+                {
+                    *result = Some(value);
+                }
+            }
+            if batch.iter().all(|(_, result)| result.is_some()) { Poll::Ready(()) } else { Poll::Pending }
+        })
+        .await;
+        batch.into_iter().map(|(_, result)| result.ok_or_else(unavailable)?).collect()
     }
 
     async fn check_database(&self, me: &SignedIn, key: &Key, closed: bool, run: Option<i64>) -> Result<Sample> {
@@ -230,6 +246,11 @@ impl Server {
     }
 }
 
+// Small reports stop on the first failure. Large ones spend at most four connections per wave.
+fn check_width(count: usize) -> usize {
+    if count <= 4 { 1 } else { 4 }
+}
+
 #[wasm_bindgen]
 pub struct CheckFiles {
     server: Server,
@@ -272,22 +293,25 @@ impl CheckFiles {
         let sampled = Clock.now();
         let mut workspaces = Vec::new();
         let mut health = Health::default();
-        for ((key, closed), files) in plan.keys.iter().zip(sizes) {
-            let sample = server.check_database(&plan.me, key, *closed, Some(generation)).await?;
-            let database = sample.size;
-            health.add(sample);
-            let run = server.log.as_ref().and_then(|check| check.run.as_ref()).ok_or_else(unavailable)?;
-            let highs = server.db.read(|tx| run.timings(tx, key.id, sampled));
-            let highs = server.check_step("timings", highs.map_err(check_error))?;
-            workspaces.push(WorkspaceCheck {
-                id: key.id,
-                database,
-                wal: 0, // No separate WAL file on this host.
-                files,
-                slowest_op: highs.as_ref().map(|one| one.slowest_op.into()),
-                slowest_ms: highs.as_ref().map_or(0, |one| one.slowest_ms),
-                longest_wait_ms: highs.map_or(0, |one| one.longest_wait_ms),
-            });
+        let mut sizes = sizes.into_iter();
+        for batch in plan.keys.chunks(check_width(plan.keys.len())) {
+            let samples = server.check_databases(&plan.me, batch, Some(generation)).await?;
+            for (((key, _), sample), files) in batch.iter().zip(samples).zip(sizes.by_ref()) {
+                let database = sample.size;
+                health.add(sample);
+                let run = server.log.as_ref().and_then(|check| check.run.as_ref()).ok_or_else(unavailable)?;
+                let highs = server.db.read(|tx| run.timings(tx, key.id, sampled));
+                let highs = server.check_step("timings", highs.map_err(check_error))?;
+                workspaces.push(WorkspaceCheck {
+                    id: key.id,
+                    database,
+                    wal: 0, // No separate WAL file on this host.
+                    files,
+                    slowest_op: highs.as_ref().map(|one| one.slowest_op.into()),
+                    slowest_ms: highs.as_ref().map_or(0, |one| one.slowest_ms),
+                    longest_wait_ms: highs.map_or(0, |one| one.longest_wait_ms),
+                });
+            }
         }
         server.check_step("report", server.report(bytes, workspaces, health))
     }

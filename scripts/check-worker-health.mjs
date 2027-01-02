@@ -147,6 +147,7 @@ try {
   await server('advance');
   failedAt.set(await probe(mf, full, 503), 'workspace_probe');
   await server('closed');
+  await server('retained');
   await server('advance');
   await probe(mf, full, 200);
   await writes(9, 8, 5);
@@ -174,6 +175,18 @@ try {
   failedAt.set(await probe(many, full, 503), 'server_write');
   console.log('PASS: with more than ten open workspaces, public health only checks the Server write');
 } finally { await many.dispose(); }
+
+const skewed = start('fixture');
+try {
+  await install(skewed);
+  const server = control(await skewed.getDurableObjectNamespace('SERVER'), 'server');
+  await server('skew');
+  failedAt.set(await probe(skewed, full, 503), 'deadline');
+  await probe(skewed, full, 503);
+  await probe(skewed, full, 503, 'HEAD');
+  await server('advance');
+  failedAt.set(await probe(skewed, full, 503), 'deadline');
+} finally { await skewed.dispose(); }
 
 const paused = start('fixture');
 try {

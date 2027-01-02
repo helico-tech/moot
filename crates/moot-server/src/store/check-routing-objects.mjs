@@ -205,6 +205,10 @@ export class CheckServer extends Server {
     if (env.TEST_STREAM_TIME) this.streams.now = () => Number(env.TEST_STREAM_TIME);
     const handoff = this.handoff;
     this.handoff = async (id, message, deadline, order, startup) => {
+      if (this.observedAccount && JSON.parse(message)[1].Mine) {
+        this.observedAccount.mine++;
+        if (startup) this.observedAccount.cold++;
+      }
       if (this.fault === 'defer refresh commit' && JSON.parse(message)[1].Refresh?.commit) {
         this.fault = null;
         this.deferredRefresh = () => handoff(id, message, deadline, order);
@@ -683,7 +687,9 @@ export class CheckServer extends Server {
   }
   corruptTiming(op) { this.ctx.storage.sql.exec('UPDATE workspace_timings SET op = ?', op); }
   #healthSample;
-  healthMode(upload) { this.#healthSample = { upload }; }
+  healthMode(upload, delay) { this.#healthSample = { upload, delay }; }
+  watchAccountReads() { this.observedAccount = { cold: 0, mine: 0 }; }
+  accountReads() { return this.observedAccount; }
   exhaustSession() {
     // The full bucket can have been collected while the other sessions were admitted.
     const sql = this.ctx.storage.sql;
@@ -703,6 +709,7 @@ export class CheckServer extends Server {
   async checkList(health, options) {
     const { prefix } = options;
     const page = ++health.pages;
+    if (health.delay) await new Promise(resolve => setTimeout(resolve, health.delay));
     const object = { key: prefix + 'not-a-real-name', size: 5 };
     const more = { objects: [object], truncated: true, cursor: 'not-a-real-cursor' };
     switch (this.fault) {
@@ -735,6 +742,7 @@ export class CheckServer extends Server {
   }
   async checkDatabase(health, id, message) {
     health.visited.push(Number(id));
+    if (health.delay) await new Promise(resolve => setTimeout(resolve, health.delay));
     if (this.fault === 'stall' || (this.fault === 'stall recheck' && health.pages)) return new Promise(() => {});
     const reply = await this.sequence()(id, message);
     const sql = this.ctx.storage.sql;
@@ -1103,7 +1111,7 @@ export class CheckServer extends Server {
   async diagnostic(message, number, cli) {
     const received = this.clock?.[0] ?? Date.now();
     const health = this.#healthSample && JSON.parse(message).op === 'server.check'
-      ? { upload: this.#healthSample.upload, visited: [], measured: 0, pages: 0 } : null;
+      ? { upload: this.#healthSample.upload, delay: this.#healthSample.delay, visited: [], measured: 0, pages: 0 } : null;
     // A preview and a commit use the same handoff deadline, starting at admission.
     const at = health || this.clock?.[3] != null ? this.clock?.[1] : undefined;
     // Leave one millisecond only for the read that will stall. Slow setup or a
@@ -2880,7 +2888,13 @@ export class CheckWorkspace extends Workspace {
   freezeAdmission(at) { this.admission = at; }
 
   failedStarts() { return this.failures ?? 0; }
+  delayAccountReads(ms) { this.ctx.storage.kv.put('testAccountDelay', ms); }
+  async accountDelay() {
+    const ms = this.ctx.storage.kv.get('testAccountDelay');
+    if (ms) await new Promise(resolve => setTimeout(resolve, ms));
+  }
   async start(...args) {
+    await this.accountDelay();
     if (this.fault === 'offline') { this.failures = this.failedStarts() + 1; throw Error('Offline'); }
     if (this.fault === 'slow reopen') await new Promise(resolve => setTimeout(resolve, 2100));
     if (this.fault === 'stuck reopen') await new Promise(resolve => setTimeout(resolve, 8000));
@@ -2893,6 +2907,7 @@ export class CheckWorkspace extends Workspace {
     const call = JSON.parse(message)[1].Call;
     if (call?.op === 'webhook.delete') this.webhookInput = call.body;
     const cmd = JSON.parse(message)[1];
+    if (cmd.Mine || cmd.DeliveryWarning) await this.accountDelay();
     this.bootstrap = cmd.Push?.Expire?.Scan?.after === 0;
     this.fileTurn = !!(cmd.Commit || cmd.Directory?.pending.change.Profile?.changes_avatar || cmd.Call?.op === 'file.show');
     if ((cmd.Commit || cmd.Directory || cmd.Send || cmd.Create || cmd.Refresh?.commit || call?.initial === false) && this.terminalWait != null) {

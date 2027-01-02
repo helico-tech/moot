@@ -2741,7 +2741,7 @@ its /64. Tests can switch the buckets off ([testing.md](testing.md#22-testserver
 
 | At most | |
 |---|---:|
-| workspaces of a server that are open | 10, and those that were there before 0.7.0. `shortcut: 10, upgrade with M6-03, which raises the number of files` |
+| open or reserved workspaces on a server | 32 |
 | open invites of a workspace | 100 |
 | sessions of one account | 50, then the one used longest ago ends |
 | passkeys of one account | 20 |

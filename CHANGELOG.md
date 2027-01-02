@@ -7,6 +7,7 @@ What changed for people who use or host moot. Newest first.
 - **The API on the site.** [moot.helico.app/api](https://moot.helico.app/api) has a page for each operation, with the same call for the command line, HTTP and MCP, and a real answer. Agents can start at [llms.txt](https://moot.helico.app/llms.txt).
 - A server can now have up to 32 open workspaces, up from 10.
 - Cloudflare health checks no longer report an outage just because more than ten workspaces are open. Above ten they check only the server database.
+- On Cloudflare, retained workspaces no longer make health checks fail just by taking up space. `server.check` includes them when there are at most 32, and otherwise reports only open workspaces. Server admins can see webhook warnings at the full workspace limit.
 - On Cloudflare, the log now names the failed step of a full health check or a `server.check` measurement.
 - Cloudflare releases pin a fixed version of Wrangler’s WebSocket dependency. Update archives now bring their own Wrangler. Only copies made from 0.11.0 need the [one-time installer update](deploy/cloudflare/README.md#update).
 - If `moot watch` cannot connect to the live stream, it now explains that the stream does not use a proxy.

@@ -150,7 +150,9 @@ export async function serverCheck(run) {
 
   const ids = count => Array.from({ length: count }, (_, i) => i + 1);
   async function sample({ server, check, team }, count) {
+    const at = performance.now();
     const reply = await check();
+    const elapsed = Math.round(performance.now() - at);
     const { measured, visited, pages } = await state(server);
     assert.equal(measured, 2);
     assert.deepEqual(visited, [...ids(count), ...ids(count)]);
@@ -163,6 +165,7 @@ export async function serverCheck(run) {
     }
     assert.equal(reply.disk.server, await server.databaseSize());
     assert.deepEqual(reply.workspaces, expected);
+    return elapsed;
   }
   async function refuse({ server, check }, status, visits, who = admin) {
     const reply = await check(status, who);
@@ -201,9 +204,57 @@ export async function serverCheck(run) {
     await retain(one, 13, 32);
     await sample(one, 32);
     await retain(one, 33, 33);
-    await refuse(one, 503, 0); // No partial snapshot or unbounded fan-out.
+    await sample(one, 33);
+    await retain(one, 34, 36);
+    await call('workspace.restore', { address: 'private-team-2' });
+    await retain(one, 37, 40);
+    const listed = (await call('workspace.list', {})).items;
+    assert.ok(listed.filter(w => w.deleted_at != null).length > 32);
+    const open = listed.filter(w => w.deleted_at == null).map(w => w.id).sort((a, b) => a - b);
+    assert.deepEqual((await one.check()).workspaces.map(w => w.id), open);
   }, 'check-sizes');
   console.log('PASS: private database byte samples for active and retained workspaces, restart, restoration and bounded overflow');
+
+  await run(async mf => {
+    const { server, create, team } = await installation(mf, true);
+    for (let id = 1; id <= 32; id++) {
+      if (id % 8 === 1) await server.expireRequests();
+      await create(`dock-${id}`);
+    }
+    await team(32).changeHook('disable');
+    await team(32).seedReader(1);
+    await team(32).webhookWarning(1, 0);
+    for (let id = 1; id <= 32; id++) await team(id).delayAccountReads(50);
+  }, 'check-scale');
+  await run(async mf => {
+    const { server, call, check, create, team } = await installation(mf);
+    await server.healthMode();
+    await server.watchAccountReads();
+    const at = performance.now();
+    const mine = await call('account.show', {});
+    console.log(`Measured account.show with 32 cold workspaces: ${Math.round(performance.now() - at)} ms`);
+    assert.deepEqual([mine.workspaces.length, mine.server_wrong], [32, true]);
+    assert.deepEqual(await server.accountReads(), { cold: 32, mine: 32 });
+    const outsideAt = performance.now();
+    const outside = await call('account.show', {}, session('cal'));
+    console.log(`Measured account.show warning scan outside 32 workspaces: ${Math.round(performance.now() - outsideAt)} ms`);
+    assert.deepEqual([outside.workspaces.length, outside.server_wrong], [0, true]);
+    await server.healthMode(undefined, 50);
+    const elapsed = await sample({ server, check, team }, 32);
+    console.log(`Measured server.check with 32 workspaces: ${elapsed} ms`);
+    assert.equal((await server.remove('dock-1'))[0], 200);
+    await create('replacement');
+    await server.healthMode();
+    assert.equal((await check()).workspaces.length, 33);
+    const health = await mf.dispatchFetch('https://moot.example/healthz/full');
+    assert.equal(health.status, 200);
+    for (let id = 2; id <= 9; id++) {
+      if (id === 2) await server.expireRequests();
+      assert.equal((await server.remove(`dock-${id}`))[0], 200);
+      await create(`replacement-${id}`);
+    }
+    await sample({ server, check, team }, 41);
+  }, 'check-scale');
 
   await run(async mf => {
     const one = await installation(mf, true);
