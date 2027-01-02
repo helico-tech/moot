@@ -10,30 +10,40 @@ const tables = {
 };
 const ROW = /^(\S.{49}) *([\d.]+) (ms|KB|MB) +([\d.]+) \3( +too much)?$/;
 
-/** The rows that a test printed. */
-const read = (text) => text.split("\n").map((line) => ROW.exec(line)).filter(Boolean)
-  .map(([, what, measured, unit, budget]) => ({ what: what.trim(), measured: Number(measured), unit, budget: Number(budget) }));
+/** The rows that a test printed. Its verdict is based on the number before rounding. */
+export const read = (text) => text.split("\n").map((line) => ROW.exec(line)).filter(Boolean)
+  .map(([, what, measured, unit, budget, over]) => ({ what: what.trim(), measured: Number(measured), unit, budget: Number(budget), over: !!over }));
 
-let failed = false;
-for (const [name, [command, ...args]] of Object.entries(tables)) {
-  const best = new Map();
-  let over = [];
-  for (let run = 1; run <= 5; run++) {
-    const { status, stdout } = spawnSync(command, args, { encoding: "utf8", stdio: ["ignore", "pipe", "inherit"], maxBuffer: 1e8 });
-    const rows = read(stdout);
-    // Past a budget is the one failure that another run can take back.
-    if (!rows.length || (status !== 0 && rows.every(({ measured, budget }) => measured <= budget))) {
-      console.log(stdout);
-      process.exit(1);
-    }
-    for (const row of rows) if (!(best.get(row.what)?.measured <= row.measured)) best.set(row.what, row);
-    over = [...best.values()].filter(({ measured, budget }) => measured > budget);
-    console.log(`${name}, run ${run}: ${rows.filter(({ measured, budget }) => measured > budget).map(({ what, measured, unit }) => `${what} ${measured} ${unit}`).join("; ") || "all within budget"}`);
-    if (!over.length) break;
+export function keepBest(best, rows) {
+  for (const row of rows) {
+    const was = best.get(row.what);
+    if (!was || (row.over === was.over ? row.measured < was.measured : !row.over)) best.set(row.what, row);
   }
-  console.log(`\n${"".padEnd(50)}${"best".padStart(12)}${"budget".padStart(12)}`);
-  for (const row of best.values()) console.log(`${row.what.padEnd(50)}${`${row.measured} ${row.unit}`.padStart(12)}${`${row.budget} ${row.unit}`.padStart(12)}${over.includes(row) ? "  too much" : ""}`);
-  console.log("");
-  failed ||= over.length > 0;
 }
-process.exit(failed ? 1 : 0);
+
+if (import.meta.main) {
+  let failed = false;
+  for (const [name, [command, ...args]] of Object.entries(tables)) {
+    const best = new Map();
+    let over = [];
+    for (let run = 1; run <= 5; run++) {
+      const { status, stdout } = spawnSync(command, args, { encoding: "utf8", stdio: ["ignore", "pipe", "inherit"], maxBuffer: 1e8 });
+      const rows = read(stdout);
+      const overNow = rows.filter((row) => row.over);
+      // Past a budget is the one failure that another run can take back.
+      if (!rows.length || status === null || (status !== 0 && !overNow.length)) {
+        console.log(stdout);
+        process.exit(1);
+      }
+      keepBest(best, rows);
+      over = [...best.values()].filter((row) => row.over);
+      console.log(`${name}, run ${run}: ${overNow.map(({ what, measured, unit }) => `${what} ${measured} ${unit}`).join("; ") || "all within budget"}`);
+      if (!over.length) break;
+    }
+    console.log(`\n${"".padEnd(50)}${"best".padStart(12)}${"budget".padStart(12)}`);
+    for (const row of best.values()) console.log(`${row.what.padEnd(50)}${`${row.measured} ${row.unit}`.padStart(12)}${`${row.budget} ${row.unit}`.padStart(12)}${row.over ? "  too much" : ""}`);
+    console.log("");
+    failed ||= over.length > 0;
+  }
+  process.exit(failed ? 1 : 0);
+}

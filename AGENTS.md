@@ -26,8 +26,9 @@ cargo run -p moot -- serve --demo     # a made-up team in memory
 cargo run -p moot -- help             # the CLI
 ```
 
-Needs Rust (see `rust-toolchain.toml`), Node 24 or newer and `just`. Nothing else: no Docker and
-no service to start.
+Needs Rust (see `rust-toolchain.toml`), Node 24 or newer and `just`. No service to start. Only E6-03 needs the last released
+moot: set `MOOT_LAST_BIN` to it, install it with Homebrew on macOS, or use Docker on Linux. Without it, run
+`just e2e --grep-invert E6-03`.
 
 ## Map
 

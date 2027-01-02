@@ -57,7 +57,7 @@ while read -r file; do
     *.sh) "$(head -n 1 "$file" | grep -q bash && echo bash || echo sh)" -n "$file" ;;
   esac
 done <<< "$changed"
-if touched '^scripts/progress'; then step node --test scripts/progress.test.mjs; fi
+if touched '^scripts/(progress|speed)'; then step node --test scripts/progress.test.mjs scripts/speed.test.mjs; fi
 
 printf '\ncheck: good. Push it: GitHub runs all Rust tests and all browser tests in Chromium.\n'
 # Never by itself: who made the change knows whether it can break there.

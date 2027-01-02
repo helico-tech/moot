@@ -48,6 +48,8 @@ export type Serve = {
   kind?: "team" | "empty" | "no-ui";
   /** Variables for every start, such as `MOOT_TEST_NOW`. */
   env?: Env;
+  /** Use this native binary instead of the default host, for upgrade tests. */
+  binary?: string;
 };
 
 /** One native server or local Worker with a folder and a port of its own. */
@@ -70,11 +72,11 @@ export class Server {
   #log = "";
   #follow: ChildProcess[] = [];
 
-  private constructor(home: string, { kind = "empty", env = {} }: Serve) {
+  private constructor(home: string, { kind = "empty", env = {}, binary }: Serve) {
     this.#home = home;
     this.#bindings = { MOOT_TEST_LIMITS: "off", ...env };
     this.dir = path.join(home, "data");
-    this.#binary = kind === "no-ui" ? WITHOUT_UI : BINARY;
+    this.#binary = binary ?? (kind === "no-ui" ? WITHOUT_UI : BINARY);
     this.#demo = kind === "team";
     this.workspace = this.#demo ? "/stroopwafel" : "/test";
     // Nothing of the person at this machine: not the settings of their server, not their sign-in.
@@ -87,7 +89,7 @@ export class Server {
     const server = new Server(await mkdtemp(path.join(TEMP, "moot-")), serve);
     await (data ? cp(data, server.dir, { recursive: true }) : mkdir(server.dir, { mode: 0o700 }));
     try {
-      if (process.env.MOOT_E2E_WORKER) {
+      if (process.env.MOOT_E2E_WORKER && !serve.binary) {
         const { BrowserWorker } = await runtime();
         server.#worker = new BrowserWorker(server.dir);
         server.#env = { HOME: server.#home, XDG_CONFIG_HOME: server.#home, TMPDIR: server.#home };
@@ -138,9 +140,10 @@ export class Server {
   log() { return this.#log; }
 
   /** The first time on a free port, after that on the same one. */
-  async start(env: Env = {}) {
+  async start(env: Env = {}, binary = this.#binary) {
     if (this.#worker) return this.#worker.start({ ...this.#bindings, ...env }, (line) => { this.#log += `${line}\n`; });
     if (this.#child) throw new Error("the server is running");
+    this.#binary = binary;
     const where = this.#demo ? ["--demo"] : ["--data", this.dir];
     const child = spawn(this.#binary, ["serve", "--addr", `127.0.0.1:${this.#port}`, ...where], {
       env: { ...this.#env, ...env },

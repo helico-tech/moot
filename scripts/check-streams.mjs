@@ -689,7 +689,53 @@ async function oldTab(mf, fixture, post) {
   console.log('PASS: an old tab replays until cleanup, then resets unless only the newest event was missed');
 }
 
+async function fullRoom(mf, fixture, post) {
+  await fixture('seed');
+  await post('workspace.create', { address: 'harbour', name: 'Harbour' }, owner);
+  const { call, team } = await routing(mf);
+  const writers = Array.from({ length: 20 }, (_, i) => `rider-${i + 1}`);
+  for (const user of writers) {
+    await team(1).seedBot(user);
+    await call('harbour/channel.add_member', { channel: 1, user, sure: true });
+  }
+  const { seq } = await post('client.boot', {}, owner);
+  const headers = writers.map(user => ({ authorization: `Bearer moot_not-a-real-bot-${user}` }));
+  const readers = await Promise.all(headers.map(async who => {
+    const reader = await openSocket(mf, `${url}?since=${seq}`, who);
+    await caughtUp(reader, seq);
+    return reader;
+  }));
+  try {
+    // Keep twenty sends in progress without making browser rendering part of admission.
+    const sent = (await Promise.all(writers.map(async (user, i) => {
+      const messages = [];
+      for (let lap = 1; lap <= 5; lap++) {
+        const text = `${user}: lap ${lap}`;
+        const message = await post('message.send', { channel: 1, text }, headers[i]);
+        assert.equal(message.text, text);
+        messages.push(message.id);
+      }
+      return messages;
+    }))).flat();
+    const { items } = await call('harbour/message.list', { channel: 1, limit: 200 });
+    assert.equal(new Set(sent).size, 100);
+    assert.deepEqual(items.map(item => item.id), sent.toSorted((a, b) => a - b));
+    await call('harbour/channel.update', { channel: 1, topic: 'All laps in' });
+    const { items: events } = await post('event.list', { since: seq, limit: 200 }, owner);
+    const messages = events.filter(event => event.type === 'message.created');
+    assert.deepEqual(messages.map(event => event.data.message.id), items.map(item => item.id));
+    const end = events.at(-1);
+    assert.equal(end.type, 'channel.updated');
+    await Promise.all(readers.map(async reader => {
+      for (const event of messages) assert.deepEqual(await frame(reader, event.type, event.seq), event.data);
+      assert.deepEqual(await frame(reader, end.type, end.seq), end.data);
+    }));
+  } finally { for (const { socket } of readers) socket.close(); }
+  console.log('PASS: twenty simultaneous writers, 100 accepted messages, ordered exactly once on every stream');
+}
+
 export async function streams(config, resourcePersistencePath) {
+  await checkStreams(config, `${resourcePersistencePath}-room`, fullRoom);
   await checkStreams(config, `${resourcePersistencePath}-old-tab`, oldTab);
   await checkStreams(config, `${resourcePersistencePath}-admission`, upgradeAdmission);
   await checkStreams(config, `${resourcePersistencePath}-sessions`, sessionChanges);
