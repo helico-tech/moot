@@ -1577,8 +1577,8 @@ Server reply use the configured logging level. Events: none.
 
 **Health checks** — Anyone can ask. `GET /healthz` answers `200 ok`. `GET /healthz/full` answers `200 ok` or `503 not well` when
 the disk is full or a database cannot be written. The binary checks once a minute. On Cloudflare the [Worker](../references/worker.md#health-checks)
-checks the Server and open workspace databases on demand, not R2. It keeps either result for up to a minute and answers `503` if it
-cannot verify the writes. Do not use it to decide when to restart.
+checks the Server database on demand. With at most ten open workspaces it checks their databases too, but never R2.
+It keeps either result for up to a minute and answers `503` if it cannot verify the writes it checks. Do not use it to decide when to restart.
 
 **`client.report`** · Step of `/` — In: `kind`, `page` (route pattern), `error` (name), `version` (`this` or `older`), optional
 `build` (entry script), `location` (file:line:column) and, for an unreadable answer, its `request` number. Out: `{}`. Who: account with a session.

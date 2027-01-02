@@ -64,18 +64,13 @@ impl Database {
 
 impl Server {
     async fn probe_health(&self) -> Result<()> {
-        let keys = self.db.write(
-            |tx, _| {
-                store::probe_write(tx)?;
-                lifecycle::check_keys(tx)
-            },
-            |_| {},
-        )?;
-        let open = keys.iter().filter(|(_, closed)| !closed);
-        if open.clone().count() > 10 {
-            return Err(unavailable());
-        }
-        for (key, _) in open {
+        self.db.write(|tx, _| store::probe_write(tx), |_| {})?;
+        let keys = self.db.read(|tx| {
+            // shortcut: check only Server above ten open workspaces, until there is a bounded background check
+            if store::open_workspaces(tx)? > 10 { Ok(None) } else { lifecycle::check_keys(tx).map(Some) }
+        })?;
+        let Some(keys) = keys else { return Ok(()) };
+        for (key, _) in keys.iter().filter(|(_, closed)| !closed) {
             if self.call::<Key>(key, Command::Health).await? != *key {
                 return Err(unavailable());
             }

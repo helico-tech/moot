@@ -153,6 +153,25 @@ try {
   console.log('PASS: mismatched generation and incomplete directory fail closed; retained closed workspace skipped');
 } finally { await mf.dispose(); }
 
+const many = start('fixture');
+try {
+  const call = await install(many);
+  for (let i = 3; i <= 11; i++) {
+    await call('workspace.create', { name: `Dock ${i}`, address: `dock-${i}` });
+  }
+  const server = control(await many.getDurableObjectNamespace('SERVER'), 'server');
+  const rooms = await many.getDurableObjectNamespace('WORKSPACES');
+  const one = control(rooms, '1');
+  await one('refuse');
+  await server('watch');
+  await probe(many, full, 200);
+  assert.equal((await server('state')).n, 1);
+  await server('refuse');
+  await server('advance');
+  await probe(many, full, 503);
+  console.log('PASS: with more than ten open workspaces, public health only checks the Server write');
+} finally { await many.dispose(); }
+
 const paused = start('fixture');
 try {
   const call = await install(paused);

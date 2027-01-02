@@ -44,6 +44,8 @@ Did you lose the key before step 6? Put a new one in `MOOT_SETUP_KEY`, press Dep
 `package.json` and the bucket as `preview_bucket_name`. The deploy command refuses other changes. Never make the bucket public, and leave invocation logs and
 traces off: the paths of webhooks have a key in them.
 
+For monitoring, `/healthz/full` checks that the server database can be written. It checks the workspace databases too if ten or fewer are open. It does not check uploaded files.
+
 ## Make a key in the browser
 
 Open [the key page](https://helico-tech.github.io/moot/key). It makes the key in your own browser, and the page is not allowed to connect to anything. Choose **Make setup key**, or type the
