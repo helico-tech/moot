@@ -55,7 +55,8 @@ const asks = {
   browser: 'On `needs_person`, open `open_url` to finish in the browser. If the error includes `question`, send it with the same call after approval.',
 };
 const repeats = { same: 'Nothing changes again.', refused: 'It is refused because it is already done.', another: 'It can do it again.' };
-const limit = l => `${l.size} at once per ${l.per}; one more every ${l.every_ms} ms.`;
+const every = ms => ({ 1000: 'second', 60000: 'minute', 3600000: 'hour' })[ms] ?? (ms % 60000 ? `${ms / 1000} seconds` : `${ms / 60000} minutes`);
+const limit = l => `${l.size} at once per ${l.per}, then ${l.every_ms < 1000 ? `${1000 / l.every_ms} more every second` : `one more every ${every(l.every_ms)}`}.`;
 
 function operationPage(op, recorded, base, version, since, shapes, byName) {
   const { operationId: name, path, summary, description, responses, requestBody, 'x-moot': row } = op;
