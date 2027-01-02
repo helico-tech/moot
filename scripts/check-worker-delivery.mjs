@@ -1,6 +1,6 @@
 // Default Worker and real bindings only, even for setup. No seeded credentials or database access.
 import assert from 'node:assert/strict';
-import { Miniflare } from './check-outbound.mjs';
+import { Miniflare } from './check-large.mjs';
 import { authenticator } from './check-authenticator.mjs';
 import { createECDH, createHmac, randomBytes } from 'node:crypto';
 import { readFileSync } from 'node:fs';

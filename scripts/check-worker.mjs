@@ -1,5 +1,6 @@
 // Local fixtures only. No external requests or persistent test installation.
-import { isolated, Miniflare } from './check-outbound.mjs';
+import { isolated } from './check-outbound.mjs';
+import { Miniflare } from './check-large.mjs';
 import { producers } from './check-producers.mjs';
 import { reports } from './check-report.mjs';
 import { httpProblems } from './check-http-problems.mjs';
