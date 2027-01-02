@@ -6,8 +6,7 @@ import { TextLink } from "@/components/ui/text-link";
 
 export const KeySteps = ({ children }: { children: ReactNode }) => (
   <ol className="mb-4 list-decimal space-y-2 pl-6 text-sm text-pretty text-muted-foreground">
-    <li>On the <TextLink href="https://github.com/helico-tech/moot/blob/main/deploy/cloudflare/operator-key.html" newTab>key page</TextLink>, press Download raw file.</li>
-    <li>Open the downloaded file in your browser.</li>
+    <li>Open the <TextLink href="https://helico-tech.github.io/moot/key" newTab>key page</TextLink>. It makes the key in your browser and sends nothing.</li>
     {children}
   </ol>
 );

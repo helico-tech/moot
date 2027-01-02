@@ -24,7 +24,7 @@ moot sleeps when nobody has a page open. This is an estimate, not your bill, and
 You need a Cloudflare account on Workers Paid with [R2 switched on](https://developers.cloudflare.com/r2/get-started/), a GitHub or GitLab account, and a
 browser that can make a passkey. It takes about ten minutes, mostly waiting.
 
-1. **Make the setup key** with [the key page](#make-a-key-in-the-browser) and keep it at hand. Whoever has it can make the first account.
+1. **Make the setup key** with [the key page](https://helico-tech.github.io/moot/key) and keep it at hand. Whoever has it can make the first account.
 2. **Choose the address.** Without a domain of your own it is `https://<Worker>.<your subdomain>.workers.dev`. Your subdomain is in Cloudflare under
    Workers & Pages. Passkeys only work at the address where they were made, so if you want your own domain, decide now.
 3. **Press the button above.** Choose a name for the Worker, a **new** bucket, and fill in both secrets:
@@ -46,15 +46,18 @@ traces off: the paths of webhooks have a key in them.
 
 ## Make a key in the browser
 
-Open [the key page](https://github.com/helico-tech/moot/blob/main/deploy/cloudflare/operator-key.html) on GitHub, press **Download raw file**, and open the downloaded file
-in your browser. It needs no network. Choose **Make setup key**, or type the handle of a server admin and choose **Make rescue key**. **Copy Worker secret** is for
-Cloudflare, **Copy key for moot** for the field in moot. Close the tab when you are done, and clear the clipboard if it keeps a history. Never use a key maker on the internet.
+Open [the key page](https://helico-tech.github.io/moot/key). It makes the key in your own browser, and the page is not allowed to connect to anything. Choose **Make setup key**, or type the
+handle of a server admin and choose **Make rescue key**. **Copy Worker secret** is for Cloudflare, **Copy key for moot** for the field in moot. Close the tab when you
+are done, and clear the clipboard if it keeps a history. Use no other key maker on the internet.
+
+Would you rather not trust a web page with this? Open [the same page in the source](https://github.com/helico-tech/moot/blob/main/deploy/cloudflare/operator-key.html), press
+**Download raw file** and open that file. It works without a network.
 
 ## Lost your passkey
 
 Another server admin can make you a sign-in link. If nobody can get in any more:
 
-1. On [the key page](#make-a-key-in-the-browser) type your handle and press **Make rescue key**. You have ten minutes from now.
+1. On [the key page](https://helico-tech.github.io/moot/key) type your handle and press **Make rescue key**. You have ten minutes from now.
 2. In Cloudflare open the Worker, Settings, Variables and Secrets. Add the secret `MOOT_RESCUE_KEY`, paste what **Copy Worker secret** gave, and press Deploy.
 3. Open `/link` at your address in a new tab. "Running version" is the version ID that Cloudflare shows for your last deployment once moot has seen the change.
 4. Paste what **Copy key for moot** gave, sign in and make a new passkey. The key works once.

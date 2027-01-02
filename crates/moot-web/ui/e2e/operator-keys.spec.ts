@@ -95,11 +95,10 @@ test("a rescue key needs a press, can be corrected and leads to a new passkey", 
   const key = page.getByLabel("Rescue key", { exact: true }), use = button(page, "Sign in on this device");
   await page.goto("/link");
   const source = page.getByRole("link", { name: "key page", exact: true });
-  await expect(source).toHaveAttribute("href", "https://github.com/helico-tech/moot/blob/main/deploy/cloudflare/operator-key.html");
+  await expect(source).toHaveAttribute("href", "https://helico-tech.github.io/moot/key");
   await expect(source).toHaveAttribute("target", "_blank");
   await expect(page.locator("ol > li")).toHaveText([
-    "On the key page, press Download raw file.",
-    "Open the downloaded file in your browser.",
+    "Open the key page. It makes the key in your browser and sends nothing.",
     "Type your handle and press Make rescue key. You have 10 minutes from now.",
     "In Cloudflare, open this Worker, then Settings, then Variables and Secrets. Add a secret named MOOT_RESCUE_KEY. Paste the long text from Copy Worker secret and press Deploy.",
     "Press Copy key for moot and paste the rescue key below. It works once.",

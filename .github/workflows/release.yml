@@ -289,3 +289,11 @@ jobs:
           archives=("moot-$version-"{x86_64-linux,aarch64-linux,aarch64-macos,cloudflare}.tar.gz)
           sha256sum "${archives[@]}" > SHA256SUMS
           gh release create "$GITHUB_REF_NAME" --verify-tag --title "moot $version" --notes-file ../notes.md SHA256SUMS "${archives[@]}"
+
+  key-page:
+    needs: notes
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    uses: ./.github/workflows/key-page.yml

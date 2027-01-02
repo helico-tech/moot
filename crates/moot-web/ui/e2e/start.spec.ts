@@ -78,8 +78,7 @@ test("E0-02 setup needs the host’s key or link", async ({ page, server, expect
     await expect(main).toContainText("Did you enter a setup key when you deployed? Use it here. If not, make one first.");
     await expect(main).toContainText("No setup key yet? Make one:");
     await expect(main.locator("ol > li")).toHaveText([
-      "On the key page, press Download raw file.",
-      "Open the downloaded file in your browser.",
+      "Open the key page. It makes the key in your browser and sends nothing.",
       "Choose Make setup key, then Copy Worker secret.",
       "In Cloudflare, open this Worker, then Settings, then Variables and Secrets. Add a secret named MOOT_SETUP_KEY, paste the key and press Deploy.",
       "Come back here and press Use a setup key.",

@@ -13,7 +13,7 @@
 </style>
 <main>
   <h1>Make a key for your moot Worker</h1>
-  <p>Use a private window on a trusted device. Turn off clipboard history and sync first. Check your clock. This file works offline. Keep it open until you have pasted the key in moot.</p>
+  <p>Use a private window on a trusted device. Turn off clipboard history and sync first. Check your clock. This page sends nothing and works offline. Keep it open until you have pasted the key in moot.</p>
   <section id="choose" hidden>
     <h2>First installation</h2>
     <button id="setup">Make setup key</button>
@@ -32,12 +32,14 @@
     <button id="moot">Copy key for moot</button>
     <p>After use, clear your clipboard, close this tab and remove the Worker secret. Deploy again and check the new deployment.</p>
   </section>
-  <p role="status">Download this file from the moot release and open it directly in a browser that can copy text.</p>
+  <p role="status">Open https://helico-tech.github.io/moot/key, or download this file from the moot repository and open it, in a browser that can copy text.</p>
 </main>
 <script type="module">
   const get = id => document.getElementById(id);
   const status = document.querySelector('[role=status]');
-  if (location.protocol === 'file:' && self === top && navigator.clipboard?.writeText) {
+  // One address and a downloaded file. A copy elsewhere makes no keys.
+  const ours = location.protocol === 'file:' || location.origin + location.pathname === 'https://helico-tech.github.io/moot/key';
+  if (ours && self === top && navigator.clipboard?.writeText) {
     const handle = get('handle');
     let key = '', prefix = '', until = 0;
     function forget() {

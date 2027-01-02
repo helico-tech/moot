@@ -1,0 +1,30 @@
+# Puts one file online with GitHub Pages: the page that makes a key for moot on Cloudflare. Each release does it, and it can be done by hand.
+name: key page
+
+on:
+  workflow_call:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  publish:
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: https://helico-tech.github.io/moot/key
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - run: mkdir public && cp deploy/cloudflare/operator-key.html public/key.html
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: public
+      - uses: actions/deploy-pages@v5

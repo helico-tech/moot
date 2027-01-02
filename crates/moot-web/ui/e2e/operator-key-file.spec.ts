@@ -1,10 +1,13 @@
+import { readFile } from "node:fs/promises";
 import { expect, test } from "@playwright/test";
 
-// A downloaded operator file, not a page on either server. No clipboard access or recordings.
+// The page that makes a key, as a downloaded file and at its own address. Neither server has it. No clipboard access or recordings.
 test.use({ trace: "off", video: "off", screenshot: "off", offline: true });
 
+const FILE = new URL("../../../../deploy/cloudflare/operator-key.html", import.meta.url), HOME = "https://helico-tech.github.io/moot/key";
+
 test("the offline file makes a setup key or a timed rescue key", async ({ page }) => {
-  const file = new URL("../../../../deploy/cloudflare/operator-key.html", import.meta.url).href;
+  const file = FILE.href;
   const requests: string[] = [];
   page.on("request", request => requests.push(new URL(request.url()).protocol));
   await page.clock.install({ time: new Date("2026-12-30T12:00:00Z") });
@@ -41,4 +44,26 @@ test("the offline file makes a setup key or a timed rescue key", async ({ page }
   await expect(page.getByRole("button", { name: "Copy key for moot" })).toBeHidden();
   await expect(page.getByRole("status")).toContainText("no longer holds a key");
   expect(requests.every(protocol => protocol === "file:")).toBe(true);
+});
+
+test("the page makes a key at its own address, and nowhere else", async ({ page }) => {
+  const asked: string[] = [], body = await readFile(FILE, "utf8"), make = page.getByRole("button", { name: "Make setup key" });
+  await page.route("**/*", (route) => {
+    asked.push(route.request().url());
+    return route.fulfill({ contentType: "text/html", body: route.request().url().endsWith("/frame") ? `<iframe src="${HOME}"></iframe>` : body });
+  });
+  await page.goto(HOME);
+  await make.click();
+  await expect(page.getByRole("button", { name: "Copy Worker secret" })).toBeVisible();
+  // Its policy stops a request before it is made.
+  expect(await page.evaluate(() => fetch("/moot/other").then(() => "sent", () => "blocked"))).toBe("blocked");
+  expect(asked).toEqual([HOME]);
+  for (const other of ["https://helico-tech.github.io/other/key", "https://moot.example/moot/key"]) {
+    await page.goto(other);
+    await expect(page.getByRole("status")).toContainText(HOME);
+    await expect(make).toBeHidden();
+  }
+  await page.goto("https://helico-tech.github.io/frame");
+  await expect(page.frameLocator("iframe").getByRole("status")).toContainText(HOME);
+  await expect(page.frameLocator("iframe").getByRole("button", { name: "Make setup key" })).toBeHidden();
 });

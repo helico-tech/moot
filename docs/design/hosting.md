@@ -197,10 +197,12 @@ across eviction and redeployment. Never reactivate an old key. Audit recovery wi
 adds a standing password. Rate-limit attempts, compare secrets in constant time and keep them out of source, logs, query
 strings and browser history. The binary keeps its existing commands.
 
-**Make a key without a terminal.** From the chosen release tag in the moot source repository, open
-[`deploy/cloudflare/operator-key.html`](../../deploy/cloudflare/operator-key.html) and select **Download raw file**.
-Open the downloaded file directly in a private browser window on a trusted device. It is not served by moot. It needs no
-network access. Disable clipboard history and sync first and check the clock. Choose **Make setup key**, or enter the
+**Make a key without a terminal.** Open `https://helico-tech.github.io/moot/key` in a private browser window on a trusted device. It is
+[`deploy/cloudflare/operator-key.html`](../../deploy/cloudflare/operator-key.html), put online by
+[key-page.yml](../../.github/workflows/key-page.yml) with each release: one static file, no requests, no analytics. Its policy
+blocks every connection. It makes keys at that address and as a downloaded file, not in a frame or on another site. moot itself
+never serves it: a server must not hand out the page that makes the key to it. Whoever wants to trust no web page can select
+**Download raw file** in the repository and open the file offline. Disable clipboard history and sync first and check the clock. Choose **Make setup key**, or enter the
 server administrator’s handle and choose **Make rescue key**. Use **Copy Worker secret** for the Cloudflare dashboard,
 then **Copy key for moot** for the masked field. Keep the tab open between copies. Clear the clipboard and close the tab
 when done. Closing the tab does not revoke a key or clear the clipboard. Remove the secret as described below.
