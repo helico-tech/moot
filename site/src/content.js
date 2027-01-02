@@ -36,7 +36,7 @@ const face = name => `<img class="face" src="/img/face-${name}.png" width="34" h
 const letters = (text, colour) => `<span class="face" style="background:${colour}" aria-hidden="true">${text}</span>`;
 const space = (name, address, channels, faces, you) => `<li><h3>${name}</h3><code>/${address}</code><p class="chans">${channels.map(c => `<span># ${c}</span>`).join('')}</p><p class="faces">${faces}</p><p class="you">${you}</p></li>`;
 export const instance = `<figure class="instance"><figcaption><b>Your moot</b><code>chat.example.com</code></figcaption><p class="accounts">${face('sanne')}<span><b>Sanne has one account</b>One passkey opens every workspace that Sanne is in.</span></p><ul>${[
-  space('Stroopwafel Software', 'stroopwafel', ['general', 'deploys', 'support'], face('sanne') + face('daan') + face('priya') + face('bram') + letters('+6', '#4d5059'), 'Sanne is the <b>owner</b>'),
+  space('Stroopwafel Software', 'stroopwafel', ['general', 'deploys', 'platform'], face('sanne') + face('daan') + face('priya') + face('bram') + letters('+6', '#4d5059'), 'Sanne is the <b>owner</b>'),
   space('Canal Rowing Club', 'rowing', ['general', 'boats'], face('sanne') + face('daan') + letters('VL', '#2c7a58'), 'Sanne is a <b>member</b>'),
   space('Client project', 'client', ['general', 'planning'], face('bram') + face('priya') + letters('TK', '#9a4570'), 'Sanne <b>isn’t in it</b>, and can’t read it'),
 ].join('')}</ul></figure>`;
