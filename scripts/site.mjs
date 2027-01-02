@@ -7,10 +7,11 @@ const { chromium } = createRequire(new URL('../crates/moot-web/ui/package.json',
 const given = process.argv[2]?.replace(/\/$/, ''), at = given ?? 'http://localhost:8788', shots = 'target/shots/site';
 const pages = readdirSync('site/dist').filter(f => f.endsWith('.html') && f !== '404.html').map(f => f.replace(/(index)?\.html$/, '')).concat('not-there');
 mkdirSync(shots, { recursive: true });
+const answers = url => fetch(url).then(r => r.status, e => e.message);
+if (!given && typeof await answers(at) === 'number') throw new Error('Port 8788 is in use, so this would look at another site. Stop that one first.');
 const server = given ? undefined : spawn('npx', ['--yes', 'wrangler@4', 'dev', '--config', 'site/wrangler.jsonc', '--port', '8788'], { stdio: 'ignore', detached: true });
 let bad = 0;
 const say = (...what) => { bad++; console.log('site:', ...what); };
-const answers = url => fetch(url).then(r => r.status, e => e.message);
 try {
   for (let i = 0; await answers(at) !== 200; i++) {
     if (i > 60) throw new Error(`no answer from ${at}`);
@@ -29,10 +30,19 @@ try {
       if (answer.status() !== (lost ? 404 : 200)) say(which, 'answers', answer.status());
       const found = await page.evaluate(() => ({
         wide: document.documentElement.scrollWidth - innerWidth,
+        // A rule for one example that also catches another can lift a part of it out of its frame, over the page.
+        loose: [...document.querySelectorAll('.scene, .film')].flatMap(figure => {
+          const f = figure.getBoundingClientRect();
+          return [...figure.querySelectorAll('*')].filter(part => {
+            const p = part.getBoundingClientRect();
+            return p.width && p.height && (p.top < f.top - 1 || p.left < f.left - 1 || p.bottom > f.bottom + 1 || p.right > f.right + 1);
+          }).map(part => part.className || part.tagName);
+        }),
         dead: [...document.querySelectorAll('a[href^="#"]')].filter(a => !document.getElementById(a.hash.slice(1))).map(a => a.hash),
         links: [...document.querySelectorAll('a')].map(a => a.href.split('#')[0]),
       }));
       if (found.wide > 0) say(which, `is ${found.wide} px wider than the screen`);
+      if (found.loose.length) say(which, 'has parts outside their frame:', ...new Set(found.loose));
       if (found.dead.length) say(which, 'leads nowhere:', ...found.dead);
       for (const link of found.links) (link.startsWith(at) ? inside : outside).add(link);
       await page.screenshot({ path: `${shots}/${which}.png`, fullPage: true });
