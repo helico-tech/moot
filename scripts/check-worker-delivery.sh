@@ -10,6 +10,7 @@ cargo test --locked -p moot-server --test it -- --ignored --exact mcp::worker::t
 CARGO_PROFILE_RELEASE_STRIP=none cargo build --locked --release --target-dir "$out/build" \
   --target "$target" -p moot-cloudflare
 wasm-bindgen --target web --no-typescript --out-dir "$out/default" "$out/build/$target/release/moot_cloudflare.wasm"
+if grep -q browser_fixture "$out/default/moot_cloudflare.js"; then echo 'Test export in default Worker.' >&2; exit 1; fi
 cp scripts/check-authenticator.mjs scripts/check-worker-delivery.mjs scripts/check-mcp-wire.mjs \
   scripts/check-worker-assets.mjs scripts/check-worker-health.mjs scripts/check-outbound.mjs "$out/"
 cd "$out"

@@ -23,7 +23,27 @@ env:
   STRESS: ${{ (github.event_name == 'schedule' || github.ref_name == 'try/stress') && 'yes' || '' }}
 
 jobs:
+  # A merge brings a commit to main that already passed on its try branch. Then there is nothing left to do here.
+  before:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: read
+    outputs:
+      passed: ${{ steps.look.outputs.passed }}
+    steps:
+      - id: look
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |   # no answer is no proof, and then everything runs
+          runs=$(gh run list -R "$GITHUB_REPOSITORY" --workflow ci.yml --commit "$GITHUB_SHA" --event push --status success \
+            --json headBranch --jq 'map(select(.headBranch != "try/stress")) | length') || runs=0
+          [ "${runs:-0}" -eq 0 ] || echo passed=yes >> "$GITHUB_OUTPUT"
+
   rust:
+    needs: before
+    if: needs.before.outputs.passed != 'yes'
     runs-on: ubuntu-latest
     timeout-minutes: 60   # a test that hangs must not run for GitHub's own 6 hours
     steps:
@@ -31,49 +51,39 @@ jobs:
       - run: rustup toolchain install   # the one in rust-toolchain.toml
       - uses: Swatinem/rust-cache@v2
       - uses: extractions/setup-just@v4
-      - run: just rust
-      - if: env.STRESS
-        run: for i in 1 2 3 4 5; do RUST_TEST_THREADS=16 cargo test --workspace --locked --no-fail-fast || exit 1; done
-
-  # What needs a Linux machine or a release build, beside the tests instead of after them.
-  host:
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
-    steps:
-      - uses: actions/checkout@v7
-      - run: rustup toolchain install
-      - uses: Swatinem/rust-cache@v2
-      - name: Six storage combinations with Postgres, RustFS and Azurite
-        run: bash scripts/storage/docker.sh
-      - run: sudo --preserve-env=GITHUB_ACTIONS deploy/systemd/smoke.sh target/debug/moot
-
-  private:
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
-    steps:
-      - uses: actions/checkout@v7
-      - run: rustup toolchain install
-      - uses: Swatinem/rust-cache@v2
-      - uses: extractions/setup-just@v4
-      - run: just private   # on a release build: only that leaves out what the libraries say
-
-  web:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v7
-      - uses: extractions/setup-just@v4
       - uses: actions/setup-node@v7
         with:
           node-version: 24
           cache: npm
           cache-dependency-path: crates/moot-web/ui/package-lock.json
       - run: just web
+      - run: RUST_TEST_THREADS=8 just rust   # many of them wait for a clock, not for the processor
+      - if: env.STRESS
+        run: for i in 1 2 3 4 5; do RUST_TEST_THREADS=16 cargo test --workspace --locked --no-fail-fast || exit 1; done
+
+  # What needs a Linux machine or a release build, beside the tests instead of after them.
+  host:
+    needs: before
+    if: needs.before.outputs.passed != 'yes'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - run: rustup toolchain install
+      - uses: Swatinem/rust-cache@v2
+      - uses: extractions/setup-just@v4
+      - name: Six storage combinations with Postgres, RustFS and Azurite
+        run: bash scripts/storage/docker.sh
+      - run: just private   # on a release build: only that leaves out what the libraries say
+      - run: sudo --preserve-env=GITHUB_ACTIONS deploy/systemd/smoke.sh target/debug/moot
 
   e2e:
+    needs: before
+    if: needs.before.outputs.passed != 'yes'
     strategy:
       fail-fast: false
       matrix:
-        part: [1, 2, 3, 4]
+        part: [1, 2]
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -90,7 +100,7 @@ jobs:
         working-directory: crates/moot-web/ui
       - run: npx playwright install --with-deps chromium webkit
         working-directory: crates/moot-web/ui
-      - run: just e2e --shard=${{ matrix.part }}/4
+      - run: just e2e --shard=${{ matrix.part }}/2
       - uses: actions/upload-artifact@v7
         with:
           name: calls-native-${{ matrix.part }}
@@ -105,21 +115,17 @@ jobs:
           if-no-files-found: ignore
 
   cloudflare:
+    needs: before
+    if: needs.before.outputs.passed != 'yes'
     runs-on: ubuntu-latest
     timeout-minutes: 60
     # Side by side: one after the other they took 50 minutes. Together they are `just test-cloudflare build-cloudflare e2e-cloudflare`.
     strategy:
       fail-fast: false
       matrix:
-        recipe:
-          - test-cloudflare-steps 1
-          - test-cloudflare-steps 2
-          - test-cloudflare-release
-          - test-cloudflare-steps lint build-cloudflare
-          - e2e-cloudflare --shard=1/4
-          - e2e-cloudflare --shard=2/4
-          - e2e-cloudflare --shard=3/4
-          - e2e-cloudflare --shard=4/4
+        part: [checks 1, checks 2, release, browser 1, browser 2, browser 3]
+    env:
+      BROWSER: ${{ startsWith(matrix.part, 'browser') && 'yes' || '' }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -131,8 +137,8 @@ jobs:
           workspaces: |
             . -> target
             . -> target/check-worker/build
-          shared-key: worker-${{ startsWith(matrix.recipe, 'e2e') && 'e2e' || matrix.recipe }}
-          save-if: ${{ !startsWith(matrix.recipe, 'e2e') || endsWith(matrix.recipe, '=1/4') }}
+          shared-key: worker-${{ startsWith(matrix.part, 'browser') && 'browser' || matrix.part }}
+          save-if: ${{ !startsWith(matrix.part, 'browser') || matrix.part == 'browser 1' }}
       - uses: extractions/setup-just@v4
       - uses: actions/setup-node@v7
         with:
@@ -149,29 +155,42 @@ jobs:
       - run: npm ci && npx playwright install chromium
         working-directory: crates/moot-web/ui
       # GitHub's machine has what Chromium needs. Only WebKit wants packages of Ubuntu, and their server is slow on some days.
-      - if: startsWith(matrix.recipe, 'e2e')
+      - if: env.BROWSER
         run: npx playwright install --with-deps webkit
         working-directory: crates/moot-web/ui
       # No account, deployment, secrets or browser recordings, including on fork PRs.
-      - run: just ${{ matrix.recipe }}${{ startsWith(matrix.recipe, 'e2e') && env.STRESS && ' --repeat-each=5' || '' }}
-      - if: env.STRESS && (matrix.recipe == 'test-cloudflare-steps 1' || matrix.recipe == 'test-cloudflare-steps 2')
+      - if: matrix.part == 'checks 1'
+        run: just test-cloudflare-steps 1
+      - if: matrix.part == 'checks 2'
+        run: just test-cloudflare-steps 2
+      - if: matrix.part == 'checks 2' && !env.STRESS
+        run: just test-cloudflare-steps lint build-cloudflare
+      - if: matrix.part == 'release'
+        run: just test-cloudflare-release
+      - if: env.BROWSER
         run: |
+          part='${{ matrix.part }}'; part=${part#browser }
+          echo "PART=$part" >> "$GITHUB_ENV"
+          just e2e-cloudflare --shard=$part/3 ${{ env.STRESS && '--repeat-each=5' }}
+      - if: env.STRESS && startsWith(matrix.part, 'checks')
+        run: |
+          part='${{ matrix.part }}'
           for i in 1 2 3 4; do yes > /dev/null & done   # a slow machine
-          for i in 1 2 3; do just ${{ matrix.recipe }} || exit 1; done
-      - if: startsWith(matrix.recipe, 'e2e')   # only names of operations, fields and paths
-        run: echo "calls=calls-worker-$(echo '${{ matrix.recipe }}' | tr -dc 0-9)" >> "$GITHUB_ENV"
-      - if: startsWith(matrix.recipe, 'e2e')
+          for i in 1 2 3; do just test-cloudflare-steps "${part#checks }" || exit 1; done
+      - if: env.BROWSER   # only names of operations, fields and paths
         uses: actions/upload-artifact@v7
         with:
-          name: ${{ env.calls }}
+          name: calls-worker-${{ env.PART }}
           path: target/calls
           retention-days: 3
 
   shots:
+    needs: before
+    if: needs.before.outputs.passed != 'yes'
     strategy:
       fail-fast: false
       matrix:
-        part: [1, 2, 3, 4, 5]
+        part: [1, 2, 3]
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -188,7 +207,7 @@ jobs:
         working-directory: crates/moot-web/ui
       - run: npx playwright install --with-deps chromium
         working-directory: crates/moot-web/ui
-      - run: just shots "" --shard=${{ matrix.part }}/5
+      - run: just shots "" --shard=${{ matrix.part }}/3
       - uses: actions/upload-artifact@v7
         if: failure()
         with:
@@ -200,6 +219,8 @@ jobs:
           if-no-files-found: ignore
 
   docker:
+    needs: before
+    if: needs.before.outputs.passed != 'yes'
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
@@ -210,10 +231,8 @@ jobs:
         env:
           BEFORE: ${{ github.event.pull_request.base.sha || github.event.before }}
         run: |
-          # A new try branch has no previous push. Compare with where it left main.
-          if [[ "$BEFORE" =~ ^0+$ && "$GITHUB_REF_NAME" == try/* ]]; then
-            BEFORE=$(git merge-base origin/main HEAD || true)
-          fi
+          # Everything on a try branch, not only its last push: after the merge this commit is not tried again.
+          if [[ "$GITHUB_REF_NAME" == try/* ]]; then BEFORE=$(git merge-base origin/main HEAD || true); fi
           git diff --quiet "$BEFORE" HEAD -- deploy/ || echo changed=true >> "$GITHUB_OUTPUT"
       - uses: docker/setup-buildx-action@v4
       - uses: docker/build-push-action@v7
@@ -243,6 +262,8 @@ jobs:
   # The program to download, when what can break only there has changed: a library, which has to build with musl too, or how
   # it is made. A release changes Cargo.lock as well, so it is tried before each tag.
   program:
+    needs: before
+    if: needs.before.outputs.passed != 'yes'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -253,6 +274,7 @@ jobs:
         env:
           BEFORE: ${{ github.event.pull_request.base.sha || github.event.before }}
         run: |   # without a commit to compare with, git fails, and it is built
+          if [[ "$GITHUB_REF_NAME" == try/* ]]; then BEFORE=$(git merge-base origin/main HEAD || true); fi
           git diff --quiet "$BEFORE" HEAD -- Cargo.lock .github/workflows scripts/program.sh deploy/systemd ||
             echo yes=true >> "$GITHUB_OUTPUT"
       - if: steps.changed.outputs.yes
@@ -273,22 +295,29 @@ jobs:
   # The one answer: a pull request and a merge wait for this name. What only a whole run of the browser tests can say, it says.
   passed:
     if: always()
-    needs: [rust, host, private, web, e2e, cloudflare, shots, docker, program]
+    needs: [before, rust, host, e2e, cloudflare, shots, docker, program]
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    env:
+      BEFORE: ${{ needs.before.outputs.passed }}
     steps:
-      - if: contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled') || contains(needs.*.result, 'skipped')
+      - if: contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled') || (contains(needs.*.result, 'skipped') && !env.BEFORE)
         run: echo 'A job above did not pass.' && exit 1
-      - uses: actions/checkout@v7
-      - uses: extractions/setup-just@v4
-      - uses: actions/setup-node@v7
+      - if: ${{ !env.BEFORE }}
+        uses: actions/checkout@v7
+      - if: ${{ !env.BEFORE }}
+        uses: extractions/setup-just@v4
+      - if: ${{ !env.BEFORE }}
+        uses: actions/setup-node@v7
         with:
           node-version: 24
           cache: npm
           cache-dependency-path: crates/moot-web/ui/package-lock.json
-      - uses: actions/download-artifact@v8
+      - if: ${{ !env.BEFORE }}
+        uses: actions/download-artifact@v8
         with:
           pattern: calls-*
           path: target/calls
           merge-multiple: true
-      - run: just e2e-whole native ${{ !env.STRESS && 'worker' || '' }}
+      - if: ${{ !env.BEFORE }}
+        run: just e2e-whole native ${{ !env.STRESS && 'worker' || '' }}

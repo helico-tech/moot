@@ -46,6 +46,7 @@ build() {
   target/tools/bin/wasm-bindgen --target web --no-typescript --out-dir "$out/$2" \
     "target/check-worker/build/$target/release/moot_cloudflare.wasm"
 }
+. scripts/quick.sh
 build "$src" a
 build . b
 cp scripts/check-authenticator.mjs scripts/check-worker-upgrade.mjs "$out/"

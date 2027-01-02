@@ -31,10 +31,9 @@ build() {
   target/tools/bin/wasm-bindgen --target web --no-typescript --out-dir "$out/$dir" "$out/build/$target/release/moot_cloudflare.wasm"
 }
 if [ "$command" != webkit ]; then
-  build default
-  if grep -q browser_fixture "$out/default/moot_cloudflare.js"; then echo 'Test export in default Worker.' >&2; exit 1; fi
   cp scripts/browser-worker.mjs scripts/check-outbound.mjs "$out/"
-  if [ "$command" = serve ]; then exec node "$out/browser-worker.mjs"; fi
+  if [ "$command" = serve ]; then build default; exec node "$out/browser-worker.mjs"; fi
+  . scripts/quick.sh
   # Do not use worker-checks: the storage suite has a different webhook policy for its fixtures.
   build browser --features browser-checks
   if [ "$command" = build ]; then exit 0; fi

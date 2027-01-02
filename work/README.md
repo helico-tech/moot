@@ -45,7 +45,7 @@ Read [queue.md](queue.md) for the order and the epic for what a story depends on
   without tokens. Do not repeat a full suite here. Wait with `gh run watch <id> --exit-status` in the background, never by asking again and again.
 - To find what fails now and then, push to `try/stress`: GitHub runs each browser test on the Worker five times, and the Rust tests and the Worker checks again on a busy machine.
   It also does that each night with `main`. Look at the last night before you start a release, and do not repeat whole files on the Mac.
-- While you change the Worker, run only the checks it touches, with a quick build in its own target directory: `CARGO_PROFILE_RELEASE_LTO=off CARGO_PROFILE_RELEASE_CODEGEN_UNITS=16 CARGO_PROFILE_RELEASE_OPT_LEVEL=1 CARGO_PROFILE_RELEASE_INCREMENTAL=true`. Unset these for sizes and timings.
+- While you change the Worker, run only the checks it touches. They use a quick build (`scripts/quick.sh`); sizes, timings and `just test-cloudflare-release` use the one that ships.
 
 ## Integrate and release
 

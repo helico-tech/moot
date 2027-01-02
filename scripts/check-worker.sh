@@ -38,6 +38,7 @@ if runs 1; then
   cargo build --locked -p moot --bin moot
   cargo test --locked -p moot-server --test it -- --ignored --exact mcp::worker::tools mcp::wire::responses
 fi
+. scripts/quick.sh   # check-worker-delivery.sh has the build that ships
 # Keep test-only exports away from distribution builds, and target_features for wasm-bindgen.
 CARGO_PROFILE_RELEASE_STRIP=none cargo build --locked --release --target-dir "$out/build" \
   --target "$target" -p moot-cloudflare --features worker-checks

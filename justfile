@@ -74,7 +74,7 @@ postgres:
 
 # That nothing private is in the log of a release build either: section 6 of docs/design/log.md
 private:
-    cargo test --release --locked -p moot --test cli private::
+    . scripts/quick.sh && cargo test --release --locked -p moot --test cli private::
 
 # Generated types are current, tsc, the UI build, Vitest
 web: _npm

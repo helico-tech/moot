@@ -1184,7 +1184,7 @@ The jobs are in [release.md, section 4](release.md#4-ci). They need no secrets, 
 10 minutes; `just stats` says how long it takes now. That the milestone's gates (`ci`,
 `e2e`, `design`, `security`) are `pass` in `work/progress.json` is checked by `scripts/release.sh`, before the tag.
 
-**The log of a release** is tried there too: the job `private` runs `just private`, because what libraries write at `debug` is left out of a release build only.
+**The log of a release** is tried there too: the job `host` runs `just private`, because what libraries write at `debug` is left out of a release build only.
 
 **Where moot is installed** is tried there and nowhere else, because it needs Linux. `deploy/docker/smoke.sh` starts the image as it is, with a
 file mounted, with that file by its name, with a wrong one, and with a secret that it cannot read and then can. `deploy/systemd/smoke.sh` types
@@ -1205,8 +1205,8 @@ is evidence about storage only. The [local check](../references/worker.md#local-
 | Recipe | Where | Checks |
 |---|---|---|
 | `just cloudflare` | local | run the application in workerd with temporary storage |
-| `just test-cloudflare` | every CI run, in four parts on four machines | compile Wasm, run shared storage and access tests and Worker-specific fault tests |
-| `just e2e-cloudflare` | every CI run, in four shards | same browser scenarios against the local Worker, including WebKit on Linux |
+| `just test-cloudflare` | every CI run, on three machines, the last with the build that ships | compile Wasm, run shared storage and access tests and Worker-specific fault tests |
+| `just e2e-cloudflare` | every CI run, in three shards, with a quicker build | same browser scenarios against the local Worker, including WebKit on Linux |
 | `just build-cloudflare` | every CI run | build and verify the self-contained deployment package |
 | `just cloudflare-bench personal`, `small` or `busy` | local; a hosted test only when authorized | measure a sample of a workload below and write a dated report with a monthly estimate into `target/cloudflare-bench/` |
 

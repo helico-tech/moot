@@ -13,6 +13,7 @@ build() {
   target/tools/bin/wasm-bindgen --target web --no-typescript --out-dir "$dir" "$out/build/$target/release/moot_cloudflare.wasm"
 }
 build default
+. scripts/quick.sh
 build checks --features worker-checks
 cp scripts/check-default-provider.mjs scripts/check-provider.mjs "$out/provider-checks/"
 cd "$out"

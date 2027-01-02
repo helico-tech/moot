@@ -162,7 +162,8 @@ The release script runs `just ci` and the browser tests on the owner's Mac, and 
 traces, for three days, because the free storage for them is small. The builder pushes once per story, not per commit.
 
 Read [ci.yml](../../.github/workflows/ci.yml) itself. Its jobs run beside each other, and long suites are split over machines, so that an answer
-takes about 10 minutes. `passed` is the one result to wait for: it needs every other job, and puts the shards of the browser tests together
+takes about 8 minutes. GitHub gives a free account 20 machines at once, and a run takes 14: one that needs more than 20 makes the next one wait.
+A commit that already passed on a branch `try/**` is not tried again on `main`. `passed` is the one result to wait for: it needs every other job, and puts the shards of the browser tests together
 ([testing.md, section 4.1](testing.md#41-how-they-run)).
 
 `.github/workflows/release.yml`:
