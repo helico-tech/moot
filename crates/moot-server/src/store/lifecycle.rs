@@ -77,11 +77,13 @@ pub fn delivery_active(tx: &Transaction, key: &Key) -> Result<Option<bool>> {
     })
 }
 
-/// Only open workspaces have live receivers. The directory admits at most ten.
+/// Only open workspaces have live receivers. Reject a partial census.
 pub fn push_keys(tx: &Transaction) -> Result<Vec<Key>> {
-    let sql = format!("{ENTRIES} WHERE ready AND NOT opening AND NOT purging AND deleted_at IS NULL LIMIT 11");
-    let keys = tx.prepare_cached(&sql)?.query_map([], |row| Ok(entry(row)?.key))?.collect::<QueryResult<Vec<_>>>()?;
-    if keys.len() > 10 {
+    let most = crate::directory::MOST;
+    let sql = format!("{ENTRIES} WHERE ready AND NOT opening AND NOT purging AND deleted_at IS NULL LIMIT ?1");
+    let keys =
+        tx.prepare_cached(&sql)?.query_map([most + 1], |row| Ok(entry(row)?.key))?.collect::<QueryResult<Vec<_>>>()?;
+    if keys.len() > most as usize {
         return Err(Error::Value);
     }
     Ok(keys)

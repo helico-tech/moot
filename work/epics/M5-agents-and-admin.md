@@ -515,7 +515,7 @@ up.
 - [x] `workspace.restore` brings back everything: people with the handles that they have now, messages, files, tokens, webhooks. Also after an upgrade and a restart in between, and for as long as the folder is there. It waits until nobody holds the old one.
 - [x] After 14 days, and at the earliest when the server has run for 24 hours, the hourly clean-up removes the folder and then the row, and the address is free. The log says at the start which ones go and when. The number is never used again. A deleted workspace whose folder somebody removed by hand is no error, at the start or later.
 - [x] Nobody can make the 14 days shorter over the network. `workspace.list` has the deleted ones, with `deleted_at`, `gone_at` and `deleted_by_handle`.
-- [x] There are at most 10 open workspaces, and `workspace.create` has a bucket of its own (contract 6). `work/issues/open-files.md` says that M6-03 raises the 10.
+- [x] There are at most 10 open workspaces, and `workspace.create` has a bucket of its own (contract 6). M6-03 raises that limit.
 - [x] The last one can go. Then `/` says "You’re in no workspace", with "New workspace" for a server admin, and a command in a project folder says how to make one.
 - [x] `/server/workspaces` has ⋯ Delete, which asks, and the group "Deleted" with "Restore".
 - [x] The log has a line for each workspace that is made, deleted or restored: who, and with which token.

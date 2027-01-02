@@ -73,8 +73,7 @@ M6-01 was dropped. Operators handle backup and recovery with their database and 
 - [ ] Behind Caddy these work: sign in with a passkey, the `__Host-` cookie, the stream for an hour, an upload of 50 MB, a push,
       and the rate limit per
       visitor.
-- [ ] A server can have more than 10 open workspaces: since M5.3-04 moot asks for more open files at the start, and now `MOST` in `ops/workspace.rs` goes up
-      ([issue](../issues/open-files.md)).
+- [x] A server can have 32 open workspaces. A local test opens them all and checks that they all answer before and after a restart.
 - [ ] Each point of the "Checklist for a host" is true and can be checked by a host.
 
 **Test**

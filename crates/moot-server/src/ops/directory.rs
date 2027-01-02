@@ -11,9 +11,8 @@ use moot_api::{
 };
 use url::Url;
 
-/// How many can be open. Each holds about 12 files open, and a service of Homebrew gets 256.
-// shortcut: 10, upgrade with M6-03, which raises the number of files
-const MOST: u32 = 10;
+/// How many can be open on either host. Native SQLite keeps five connections per workspace.
+pub(crate) const MOST: u32 = 32;
 
 pub fn details(input: &CreateWorkspace) -> Result<(String, String), ApiError> {
     let name = text::name(&input.name).map_err(|e| e.at("name"))?;

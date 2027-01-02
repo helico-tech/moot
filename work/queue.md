@@ -77,7 +77,6 @@ A finding outside a story becomes a file in `issues/` and a line here, in the pl
 | M5.3-04 | [Show failed webhook deliveries](issues/webhook-that-does-not-arrive.md). Settings now shows the last success and failure |
 | M5-09 | [What nobody has tried by hand with Claude Code](issues/by-hand-with-claude-code.md) |
 | M5-09 | [The design review of M5 has no verdicts and no missions](issues/design-review-of-m5.md) |
-| M6-03 | [Raise the limit of ten open workspaces](issues/open-files.md) |
 | M5.9-12 | [Measure dead socket cleanup without protocol Ping](issues/worker-socket-ping.md) |
 | M5.9-11, 13 | [Worker HTTPS identity and outbound addresses](issues/worker-outbound.md) |
 | M5.9-10 | [Seven browser cases failed on the Worker on GitHub](issues/worker-browser-on-linux.md) |

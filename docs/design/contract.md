@@ -1781,7 +1781,7 @@ none.
 - In: `<name>: string`, `<address>: string`. Out: `ServerWorkspace`. Who: server admin.
 - Errors: `invalid`, field `address`, for one that is refused ([addresses](#addresses)); `conflict`, field `address`, "There is
   already a workspace at this address.", or "A workspace that was deleted still has this address. Restore it, or pick another one."; `conflict`,
-  "There are already 10 workspaces. Delete one first." Deleted ones do not count for that. `setup.finish` makes the first, so it never meets it.
+  "There are already 32 workspaces. Delete one first." Deleted ones do not count for that. `setup.finish` makes the first, so it never meets it.
 - Makes the folder and the database, the owner (the caller, with the name and handle of their account) and the public channel
   `general` with the owner in it. They are made one after the other, and when it is its turn it looks again whether the caller is
   still signed in and a server admin. Its first events are `workspace.updated`, `user.created`, `channel.created`, `member.joined`,
@@ -1798,7 +1798,7 @@ none.
 **`workspace.restore`**
 - In: `<address>: string`. Out: `ServerWorkspace`, with `gone_at` null. Who: server admin.
 - Errors: `not_found`, field `address`, "There is no workspace at this address.", also once it is gone; `conflict`, "The data of /canal-rowing is not there any more.", when somebody
-  removed the folder; `conflict`, "There are already 10 workspaces. Delete one first."; `unavailable`, "This workspace is still closing. Try
+  removed the folder; `conflict`, "There are already 32 workspaces. Delete one first."; `unavailable`, "This workspace is still closing. Try
   again."
 - One that is not deleted: nothing changes.
 - It works for as long as the row and the folder are there, whatever the time says.

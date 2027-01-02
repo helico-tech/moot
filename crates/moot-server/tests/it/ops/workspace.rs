@@ -243,34 +243,42 @@ mod create {
 
     /// Each holds files open, and a server has room for so many. A deleted one holds none, and still holds its address.
     #[tokio::test]
-    async fn ten_at_most() {
+    async fn many_workspaces_open_and_serve_after_a_restart() {
         let s = TestServer::start().await;
         let olga = s.owner();
-        let make = |i: usize| json!({"name": "Dock", "address": format!("dock-{i}")});
-        for i in 2..=10 {
+        let make = |i: usize| json!({"name": format!("Dock {i}"), "address": format!("dock-{i}")});
+        for i in 2..=32 {
+            s.clock().advance(std::time::Duration::from_secs(60));
             olga.call("workspace.create", make(i)).await;
         }
         let full = |e: ApiError| {
-            let words = "There are already 10 workspaces. Delete one first.";
+            let words = "There are already 32 workspaces. Delete one first.";
             assert_eq!((e.status, e.code.as_str(), e.message.as_str()), (409, "conflict", words));
         };
-        full(olga.fails("workspace.create", make(11)).await);
-        assert_eq!(databases(&s).await.len(), 10);
+        full(olga.fails("workspace.create", make(33)).await);
+        assert_eq!(databases(&s).await.len(), 32);
 
         olga.call("workspace.delete", json!({"address": "dock-2"})).await;
         let e = olga.fails("workspace.create", make(2)).await;
         let held = "A workspace that was deleted still has this address. Restore it, or pick another one.";
         assert_eq!((e.status, e.code.as_str(), e.message.as_str()), (409, "conflict", held));
         assert_eq!(e.field.as_deref(), Some("address"));
-        olga.call("workspace.create", make(11)).await;
+        olga.call("workspace.create", make(33)).await;
         // Nor does one come back when its place is taken.
         full(olga.fails("workspace.restore", json!({"address": "dock-2"})).await);
-        assert!(olga.call("workspace.list", nothing()).await.to_string().contains("deleted_at\":1"));
-        olga.call("workspace.delete", json!({"address": "dock-3"})).await;
+        olga.call("workspace.delete", json!({"address": "dock-33"})).await;
         olga.call("workspace.restore", json!({"address": "dock-2"})).await;
-        // As many are there after a restart.
-        let s = s.restart().await;
-        assert_eq!(s.server.workspaces().len(), 10);
+        async fn all_answer(s: &TestServer) {
+            let owner = s.owner();
+            assert_eq!(owner.call("client.boot", nothing()).await["workspace"]["name"], "Test");
+            for i in 2..=32 {
+                let boot = owner.at(&format!("dock-{i}")).call("client.boot", nothing()).await;
+                assert_eq!(boot["workspace"]["name"], format!("Dock {i}"));
+            }
+        }
+        drop(olga);
+        all_answer(&s).await;
+        all_answer(&s.restart().await).await;
     }
 }
 
