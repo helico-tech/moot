@@ -190,14 +190,14 @@
 1d 01:55 sam We’re going to lunch with Noor now, at the Italian place around the corner. We’ll be back in an hour.
 1d 01:10 noor Thank you for the lunch and for the book! I’ll start reading it on the train.
 1d 00:46 fleur # All invoices of a year in one PDF
-The export gives you **one file** with every invoice of a year. It takes *less than a minute*, and costs ~~5 euros~~ **nothing**.
+The export gives you **one file** with every invoice of a year. It takes *less than a minute*, and costs nothing extra.
 
 1. Open your invoices.
 2. Choose a year.
 3. Press the button `Export`.
 
 - Cancelled invoices are in it
-- Drafts are not in it
+- ~~Drafts~~ are not in it
 
 > The tax office wants to see every invoice number, also those of cancelled invoices.
 

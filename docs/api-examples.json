@@ -2104,7 +2104,7 @@
                 "id": 470,
                 "channel_id": 1,
                 "user_id": 7,
-                "text": "# All invoices of a year in one PDF\nThe export gives you **one file** with every invoice of a year. It takes *less than a minute*, and costs ~~5 euros~~ **nothing**.\n\n1. Open your invoices.\n2. Choose a year.\n3. Press the button `Export`.\n\n- Cancelled invoices are in it\n- Drafts are not in it\n\n> The tax office wants to see every invoice number, also those of cancelled invoices.\n\n| Invoices | Pages | Time |\n|---|---|---|\n| 500 | 520 | 4 s |\n| 5,000 | 5,200 | 40 s |\n\nThis is what you get:\n\n```\ninvoices-2025.pdf   all invoices\ninvoices-2025.csv   a list of them\n```\n\nMore is on [the help page about PDF files](https://help.example.com/pdf).",
+                "text": "# All invoices of a year in one PDF\nThe export gives you **one file** with every invoice of a year. It takes *less than a minute*, and costs nothing extra.\n\n1. Open your invoices.\n2. Choose a year.\n3. Press the button `Export`.\n\n- Cancelled invoices are in it\n- ~~Drafts~~ are not in it\n\n> The tax office wants to see every invoice number, also those of cancelled invoices.\n\n| Invoices | Pages | Time |\n|---|---|---|\n| 500 | 520 | 4 s |\n| 5,000 | 5,200 | 40 s |\n\nThis is what you get:\n\n```\ninvoices-2025.pdf   all invoices\ninvoices-2025.csv   a list of them\n```\n\nMore is on [the help page about PDF files](https://help.example.com/pdf).",
                 "thread_id": null,
                 "nonce": null,
                 "created_at": 1773236640000,
