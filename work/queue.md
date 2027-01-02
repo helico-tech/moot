@@ -100,3 +100,5 @@ A finding outside a story becomes a file in `issues/` and a line here, in the pl
 | before adding remote storage to Helm | [Test secret mounts, workload identity and startup before widening the chart](issues/helm-remote-storage.md) |
 | the next change of `ops/allow.rs` | [A `null` with a question can hide the answer from a token that has ended](issues/null-with-a-question.md) |
 | M5.5-06 | [A folder that everybody can write in lets others replace the settings, and moot does not say so](issues/folder-of-the-settings.md) |
+| when it fails again | [F6 twice did not go to a new toast, in WebKit on GitHub](issues/f6-toast-once.md) |
+| when it fails again | [Chromium once did not keep a page for Back](issues/back-page-not-kept-once.md) |

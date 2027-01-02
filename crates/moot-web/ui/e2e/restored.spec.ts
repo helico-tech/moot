@@ -10,7 +10,8 @@ const noteKept = (page: Page) => page.addInitScript(() => window.addEventListene
 /** Goes back, and sees to it that the browser really had kept the page. */
 async function back(page: Page) {
   await page.evaluate(() => { sessionStorage.removeItem("restored"); history.back(); });
-  await expect.poll(() => page.evaluate(() => sessionStorage.getItem("restored")).catch(() => null), "the page was kept").toBe("yes");
+  // When it had not, the browser says why: the address, what stood in the way, and the same of frames.
+  await expect.poll(() => page.evaluate(() => sessionStorage.getItem("restored") ?? JSON.stringify((performance.getEntriesByType("navigation")[0] as PerformanceNavigationTiming & { notRestoredReasons?: unknown })?.notRestoredReasons ?? "no reason")).catch(() => null), "the page was kept").toBe("yes");
 }
 
 test("Back to a page that the browser had kept loads it again", async ({ server }) => {

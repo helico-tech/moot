@@ -26,11 +26,13 @@ async function pick(page: Page, file: Awaited<ReturnType<typeof drawn>>) {
   await button(page, "Change picture").click();
   await (await chooser).setFiles(file);
 }
-/** How large a picture is, and whether its corners are blue: the middle of the one above. */
+/**
+ * How large a picture is, and whether its corners are blue: the middle of the one above. Not through an `Image`: WebKit now and then draws
+ * nothing for one whose address another `img` is still loading, also after `decode()` (53 of 6,000 times; never this way).
+ */
 const look = (page: Page, src: string) => page.evaluate(async (src) => {
-  const img = Object.assign(new Image(), { src });
-  await img.decode();
-  const { naturalWidth: width, naturalHeight: height } = img, canvas = Object.assign(document.createElement("canvas"), { width, height }), pen = canvas.getContext("2d")!;
+  const img = await createImageBitmap(await (await fetch(src)).blob());
+  const { width, height } = img, canvas = Object.assign(document.createElement("canvas"), { width, height }), pen = canvas.getContext("2d")!;
   pen.drawImage(img, 0, 0);
   const corners = ([[2, 2], [width - 3, 2], [2, height - 3], [width - 3, height - 3]] as const).map(([x, y]) => Array.from(pen.getImageData(x, y, 1, 1).data));
   return { width, height, corners, blue: corners.every(([r, g, b]) => r! < 40 && g! < 40 && b! > 200) };

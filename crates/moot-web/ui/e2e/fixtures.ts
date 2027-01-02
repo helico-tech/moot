@@ -43,12 +43,20 @@ export const test = base.extend<Fixtures, object>({
     // Chromium can stop a loop that never ends only when the debugger was on before. Two pictures hung once each, on GitHub.
     const cdp = info.project.name === "shots" ? await page.context().newCDPSession(page) : undefined;
     await cdp?.send("Debugger.enable");
+    // The last keys with a name, and where the focus went. Never a letter: it could be of a key that somebody types.
+    await page.addInitScript(() => {
+      const trail: string[] = [], note = (what: string) => { trail.push(`${Math.round(performance.now())} ${what}`); if (trail.length > 12) trail.shift(); };
+      const on = ({ target }: Event) => target instanceof HTMLElement ? target.dataset.slot ?? target.tagName : "page";
+      Object.assign(window, { trail });
+      window.addEventListener("keydown", (event) => { if (event.key.length > 1) note(`${event.key} on ${on(event)}, toasts: ${document.querySelectorAll("[data-slot=toast]").length}`); }, true);
+      window.addEventListener("focusin", (event) => note(`focus to ${on(event)}`), true);
+    });
     await use(page);
     if (info.status === info.expectedStatus) return;
     const soon = <T>(work: Promise<T>) => Promise.race([work, new Promise<undefined>((done) => setTimeout(done, 3000))]).catch(() => undefined);
     let found = await soon(page.evaluate(() => {
       const { tagName, dataset, role } = document.activeElement as HTMLElement;
-      return `window ${document.hasFocus() ? "has" : "without"} focus, on ${[tagName, role, dataset.slot].filter(Boolean).join(" ")}; toasts: ${document.querySelectorAll("[data-slot=toast]").length}`;
+      return `window ${document.hasFocus() ? "has" : "without"} focus, on ${[tagName, role, dataset.slot].filter(Boolean).join(" ")}; toasts: ${document.querySelectorAll("[data-slot=toast]").length}; before that: ${(window as Window & { trail?: string[] }).trail?.join(" | ")}`;
     }));
     if (!found && cdp) {
       const paused = new Promise<string>((done) => cdp.once("Debugger.paused", ({ callFrames }) => done(callFrames.map(({ functionName, url, location: { lineNumber, columnNumber } }) => `${functionName || "(no name)"} ${url.split("/").at(-1)}:${lineNumber + 1}:${(columnNumber ?? 0) + 1}`).join(" < "))));
