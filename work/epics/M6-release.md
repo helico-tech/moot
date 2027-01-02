@@ -32,11 +32,11 @@ M6-01 was dropped. Operators handle backup and recovery with their database and 
 
 **Done when**
 
-- [ ] Start with `node scripts/progress.mjs milestone M6 doing`.
+- [x] Start with `node scripts/progress.mjs milestone M6 doing`.
 
-- [ ] A folder from every version since 0.4.0 opens with this one, and nothing is missing. One from before is put aside.
-- [ ] Going back as release 8 says works, also with a workspace that was made after the upgrade.
-- [ ] E6-03 finds the last released binary by itself, in this order:
+- [x] A folder from every version since 0.4.0 opens with this one, and nothing is missing. One from before is put aside.
+- [x] Going back as release 8 says works, also with a workspace that was made after the upgrade.
+- [x] E6-03 finds the last released binary by itself, in this order:
 
       | | The binary |
       |---|---|
@@ -47,9 +47,9 @@ M6-01 was dropped. Operators handle backup and recovery with their database and 
       With none of them the test is not skipped (testing 11). It fails with one line: "E6-03 needs the last released moot. Set
       MOOT_LAST_BIN to it, or leave this test out: just e2e --grep-invert E6-03". AGENTS.md ("Build, run, test") says the same beside
       "no Docker". Nothing else needs either.
-- [ ] After a day of 40 steps on three devices, everyone's screen equals a fresh `client.boot`.
+- [x] After a day of 40 steps on three devices, everyone's screen equals a fresh `client.boot`.
 - [ ] `just speed` measures every row of testing 10, on the demo and on "large", and all are within budget.
-- [ ] `every_operation_is_in_the_spine` now wants the table and the code to be equal.
+- [x] `every_operation_is_in_the_spine` now wants the table and the code to be equal.
 
 **Test**
 
