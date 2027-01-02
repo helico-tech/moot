@@ -21,5 +21,6 @@ If a fixed deadline is essential, investigate a negotiated acknowledgement for n
 ## After 0.11.0
 
 Still to measure on a hosted copy: how long the platform keeps a connection whose device lost its network. A container on a Mac cannot show it, because Docker there closes the
-connection properly (tried on 2 January 2027). Use a phone that goes into airplane mode with moot open, and look when it leaves `active_user_ids`. Until then the worst case is known:
-at most 20 streams for each person, and one wake in 15 seconds for the workspace, however many connections it has.
+connection properly (tried on 2 January 2027). Use a phone that goes into airplane mode with moot open, and look when it leaves `active_user_ids`. Until then the worst case can be calculated from
+the workloads of 2 January 2027: a dead connection costs what an open page costs, about two object requests in each 15 seconds, some 11,500 a day or less than $0.01, and it keeps
+`Server` awake. One person has at most 20 of them.
