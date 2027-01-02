@@ -77,6 +77,7 @@ asked. Clear the clipboard and close the helper tab. Never use an online key gen
 Changing the hostname does not move passkeys or cookies. For a move, attach the domain to the **same Worker**,
 update `MOOT_URL` and deploy. Recover an existing server administrator, add a passkey on the new hostname and
 issue short-lived sign-in links to the others so they can add theirs. Never share an operator key.
+The old address answers 404 from then on, `/healthz` too. Change it in webhooks, monitors, the command line and agents.
 
 For recovery use [Make rescue key](#make-a-key-in-the-browser) or generate a different 32-byte random value
 as above. At generation, before editing the deployment, record the current UTC Unix time in **milliseconds**.
