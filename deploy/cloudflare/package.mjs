@@ -5,7 +5,9 @@ import { gunzipSync } from 'node:zlib';
 
 export const modules = ['worker.mjs', 'push.mjs', 'memory.mjs', 'storage.mjs', 'r2.mjs', 'streams.mjs',
   'presence.mjs', 'moot_cloudflare.js', 'moot_cloudflare_bg.wasm'];
-export const wrangler = '4.168.0';
+export const wrangler = '4.177.0';
+// Miniflare pins an older patch. Remove the override when Wrangler ships the fix.
+const ws = '8.23.4';
 export const npmFiles = ['package.json', 'package-lock.json'];
 export const npmCi = ['ci', '--ignore-scripts', '--include=dev', '--no-audit', '--no-fund'];
 export const releaseVersion = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/;
@@ -13,7 +15,7 @@ export const releaseVersion = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/;
 export function metadata(version) {
   assert.ok(typeof version === 'string' && releaseVersion.test(version), 'Expected a release version');
   return { name: 'moot-cloudflare', version, private: true, type: 'module', license: 'MIT OR Apache-2.0',
-    scripts: { deploy: 'node tools/deploy.mjs' }, devDependencies: { wrangler } };
+    scripts: { deploy: 'node tools/deploy.mjs' }, devDependencies: { wrangler }, overrides: { ws } };
 }
 
 const installedName = name => typeof name === 'string' && /^[a-z0-9][a-z0-9-]*$/.test(name);
@@ -35,7 +37,8 @@ export function checkLock(bytes, version) {
   const { name, license, devDependencies } = metadata(version);
   assert.ok(lock?.lockfileVersion === 3 && lock.name === name && lock.version === version &&
     same(lock.packages?.[''], { name, version, license, devDependencies }) &&
-    lock.packages['node_modules/wrangler']?.version === wrangler, 'Worker package lock does not match package.json');
+    lock.packages['node_modules/wrangler']?.version === wrangler && lock.packages['node_modules/ws']?.version === ws,
+  'Worker package lock does not match package.json');
   for (const [path, entry] of Object.entries(lock.packages)) {
     if (path === '') continue;
     assert.ok(typeof entry?.resolved === 'string' &&

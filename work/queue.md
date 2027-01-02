@@ -91,4 +91,3 @@ A finding outside a story becomes a file in `issues/` and a line here, in the pl
 | the next change of `ops/allow.rs` | [A `null` with a question can hide the answer from a token that has ended](issues/null-with-a-question.md) |
 | M5.5-06 | [A folder that everybody can write in lets others replace the settings, and moot does not say so](issues/folder-of-the-settings.md) |
 | when it fails again | [Chromium once did not keep a page for Back](issues/back-page-not-kept-once.md) |
-| after 0.11.0 | [`npm audit` warns about Wrangler in the Worker package](issues/wrangler-ws-audit.md) |

@@ -163,6 +163,8 @@ The remaining host integrations must use that same boundary:
 - **Delivery (08):** check that the maker is still an active admin or owner before accepting an incoming webhook or
   sending an outgoing one, including retries. Use the committed event for delivery, never the approval request.
 
+**Installer.** The package pins Wrangler 4.177.0 and overrides Miniflare’s `ws` to 8.23.4. This is build tooling, not part of the deployed Worker. For copies still on Wrangler 4.168.0, follow the [one-time installer update](../../deploy/cloudflare/README.md#update) before deploying the new archive.
+
 **Monitoring.** `/healthz/full` checks that the Server database can be written. With at most ten open workspaces, it checks their databases too. It does not check R2. See [health checks](../references/worker.md#health-checks).
 
 **Host differences.** [ADR 0020](../adr/0020-worker-host-differences.md) covers dead connections, temporary logging and repeated warnings. [ADR 0021](../adr/0021-worker-outbound-boundary.md) trusts Cloudflare's documented isolation, proxy and connection reuse. Web Push uses a ten-second total deadline. [ADR 0022](../adr/0022-worker-public-https.md) trusts Cloudflare to authenticate public HTTPS destinations even on internal routes. Require `global_fetch_strictly_public`. Worker webhooks use [Cloudflare’s network restrictions](contract.md#where-it-may-send) rather than the native server’s DNS and subnet checks.

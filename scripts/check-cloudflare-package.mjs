@@ -54,6 +54,7 @@ export function negativeChecks(files) {
     [lock => delete lock.packages[''].version, /does not match package.json/],
     [lock => delete lock.packages[''].devDependencies.wrangler, /does not match package.json/],
     [lock => delete lock.packages['node_modules/wrangler'].version, /does not match package.json/],
+    [lock => lock.packages['node_modules/ws'].version = '8.23.1', /does not match package.json/],
     [lock => delete lock.packages['node_modules/esbuild'].integrity, /npm integrity hash/],
     [lock => lock.packages['node_modules/esbuild'].resolved = 'https://registry.npmjs.org.example/esbuild.tgz', /public npm registry/],
   ]) {
