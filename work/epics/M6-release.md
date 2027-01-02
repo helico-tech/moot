@@ -168,10 +168,10 @@ Design source: variant A and its repository view in `site/prototype/README.md` a
 **Done when**
 
 - [ ] release 6, 9 and 10 and ui 9 have it before the code, in the first commit.
-- [ ] `scripts/docs.mjs` makes `/api`, a page for each operation, `/api/events`, `/api/errors` and `/api/types` from the document and the examples into `site/public/`. They are not in git. `just ci` runs it, and it fails on a link that leads nowhere. Front page, `/deploy`, "Docs" and "API" link to each other.
+- [ ] `site/build.mjs` extends `/api` and makes a page for each operation, `/api/events`, `/api/errors` and `/api/types` from the document and the examples into `site/dist/`. They are not in git. `just site` checks the pages and fails on a dead link.
 - [ ] `/api/message.send` works as an address on Cloudflare, with the dot. This is tried first. If it does not, each page gets a folder of its own.
-- [ ] `/docs` has the six pages: start here, sign in, follow what happens, make a bot, webhooks, files.
-- [ ] Every command and program on them runs in `just e2e`, against the real program.
+- [ ] Keep `/start`, `/bots`, `/webhooks`, `/agents` and `/cli`. Add short guides at `/api/sign-in`, `/api/stream` and `/api/files`.
+- [ ] Every command and program in the new guides and in bots and webhooks runs against the real program.
 - [ ] Each page is there as Markdown too, and `/llms.txt` lists them all. They are enough: an agent that gets only that address sends a message to a demo server, and makes a bot that answers in a channel.
 - [ ] Everything but the search works without JavaScript. The search finds an operation by its name, by a word of its text and by a field.
 - [ ] A page says of which version it is, and "Since" at what came after 1.0.0.
@@ -181,9 +181,9 @@ Design source: variant A and its repository view in `site/prototype/README.md` a
 
 **Test**
 
-- `e2e/docs.spec.ts`: the blocks of the six pages, in order. Seen to fail with a wrong command, a wrong `out`, a name that is not in the table and a block of another kind.
-- `e2e/shots/site.spec.ts`, through `just site`: `/docs`, `/docs/webhooks`, `/api`, `/api/message.send`, `/api/workspace.delete` and `/api/events` in both sizes and themes; no dead link on any page; no request to another host; the page of `message.send` with JavaScript off.
-- `scripts/docs.mjs`, a unit test of "Since" with two documents.
+- `e2e/docs.spec.ts`: the commands and programs of the new guides, bots and webhooks. Fail on a wrong command, a wrong result or a name that is not in the table.
+- `just site`: the three new guides, `/api`, `/api/message.send`, `/api/workspace.delete` and `/api/events` in both sizes and themes; no dead link on any page; no request to another host; the page of `message.send` with JavaScript off.
+- A unit test of “Since” with two documents.
 - Screens: `settings/tokens` again
 - By hand, before the release: an agent in an empty folder, with nothing but the address of `/llms.txt`, that of a demo server and a token. It sends a message, and then makes the bot of "Make a bot", which answers somebody else. What it asked, tried and got wrong stands in the story, and what the pages lacked is added.
 - By hand: after the deploy, `curl` of `/api/message.send`, its `.md` and `/llms.txt`.

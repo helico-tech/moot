@@ -604,7 +604,7 @@ back, so the next run finds a clean tree.
     ```
     For 0.1.0 the last check fails until the owner has made the package public (section 4). The script says so and goes on.
     For any other version it stops.
-13. **Deploy the site** (section 9): its download links name the version.
+13. **Deploy the site** (section 9) at every release: its download links and API reference name the version.
 14. **Record it.** Check the [published Worker](#cloudflare-distribution) first. `node scripts/progress.mjs release M1 v0.2.0 brew`, `node scripts/progress.mjs now ""`, then
     `git commit -m "Record the release of 0.2.0 [skip ci]" -- work/progress.json` and `git push origin main`. Only that
     file is in it, so it needs no CI run.
@@ -1041,6 +1041,7 @@ in `site/dist/`, which is not in git. No framework and no package, no tracking, 
 | In `site/` | What |
 |---|---|
 | `src/content.js` | the words of every page but the front page, and the order of its sections |
+| `src/api.js` | the API reference and search data, from OpenAPI and the recorded examples |
 | `src/front.js` | the front page, the menu and the footer |
 | `src/scenes.js`, `src/install.js` | the live examples, and how to install the app, drawn in HTML |
 | `src/costs.js` | the charts on Cloudflare's costs, from `just cloudflare-bench` |
@@ -1050,6 +1051,8 @@ in `site/dist/`, which is not in git. No framework and no package, no tracking, 
 | `public/shots/` | the pictures of the README |
 
 Everything is readable without JavaScript, and nobody who asked for less motion sees an animation. Download links take the version from `Cargo.toml`.
+
+`/api` links to every operation and to the events, errors and types. It also links to guides for signing in, following the stream and handling files. The reference and guides are available as Markdown; `/llms.txt` lists them, and `/api/openapi.json` is the OpenAPI document. The site shows one version at a time.
 
 **Rules for the words**
 
@@ -1078,7 +1081,7 @@ At most two screens. It says only what works in the newest release.
 | Try it | `docker run --rm -p 127.0.0.1:8484:8484 ghcr.io/helico-tech/moot serve --demo`, and how to sign in to the demo |
 | Run it for your team | the program to download (0.5.0), the button for Cloudflare once the native deployment ships, and from 1.0.0 a link to the deploy page; the compose command and `moot setup-link`; "Build from source": `git clone`, `just web`, `cargo install --locked --path crates/moot` (the web app must be built first). No Homebrew while the tap is private |
 | Look after it | backup, upgrade, HTTPS, a new address, somebody who lost their passkeys: one line each, linking to section 8 of this page |
-| Use it from a program | `moot login <url>/<workspace>`, `moot send`, `moot watch`; the MCP address; "From a program" with the `curl` line of the document and a link to `docs/openapi.json`; webhooks; `skills/moot/`, the skill for Claude Code (M5-08). Each from the milestone that has it |
+| Use it from a program | `moot login <url>/<workspace>`, `moot send`, `moot watch`; the MCP address; "From a program" with the `curl` line of the document and a link to `/api` on the product site; webhooks; `skills/moot/`, the skill for Claude Code (M5-08). Each from the milestone that has it |
 | Pictures | search and the phone |
 | Work on it | `just dev`, `just ci`, then AGENTS.md and architecture.md |
 | Status | the version, what is coming (work/queue.md), CHANGELOG.md |
@@ -1094,4 +1097,3 @@ At most two screens. It says only what works in the newest release.
 - Signed images, provenance files, pre-releases, nightly builds, release branches.
 - Built-in backup and restore. The [storage operator](#backup) handles both.
 - An "update available" notice in the app: moot calls no one.
-- A docs site: the README, the deploy page and `docs/` are the documentation.
