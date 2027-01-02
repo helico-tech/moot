@@ -719,6 +719,7 @@ export class Server extends DurableObject {
 
   #cold = true;
   #health;
+  #invalidHealthDeadlineAt;
 
   constructor(ctx, env, sendProvider = request => fetch(request), keySink = [() => env, publish]) {
     super(ctx, env);
@@ -795,7 +796,12 @@ export class Server extends DurableObject {
       }
       this.#health = undefined;
       const left = deadline - at;
-      if (!Number.isSafeInteger(left) || left <= 0 || left > handoffBudget) return 'deadline';
+      if (!Number.isSafeInteger(left) || left <= 0 || left > handoffBudget) {
+        // No sample to cache when the entry and Server clocks disagree.
+        if (this.#invalidHealthDeadlineAt !== undefined && at - this.#invalidHealthDeadlineAt < minute) return false;
+        this.#invalidHealthDeadlineAt = at;
+        return 'deadline';
+      }
 
       // One watchdog for this whole turn, even if the clock stops. Race only the raw
       // RPC: Rust must finish under the gate, including on a timeout or clock reversal.

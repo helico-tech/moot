@@ -9,12 +9,13 @@ function prefixOf({ id, stamp }) {
 // A check counts completed objects, not file references. Never retain a list of names.
 export async function uploadSizes(workspaces, list) {
   const sizes = [];
-  let pages = 40;
-  for (const workspace of workspaces) {
+  let pages = Math.max(40, workspaces.length + 8);
+  let failed = false;
+  async function size(workspace) {
     const prefix = prefixOf(workspace);
     let cursor, previous, bytes = 0;
     for (;;) {
-      if (pages === 0) throw Error('unavailable');
+      if (failed || pages === 0) throw Error('unavailable');
       pages--;
       const page = await list({ prefix, limit: 500, cursor });
       if (typeof page?.truncated !== 'boolean' || !Array.isArray(page.objects) || page.objects.length > 500
@@ -33,7 +34,15 @@ export async function uploadSizes(workspaces, list) {
       }
       cursor = page.cursor;
     }
-    sizes.push(bytes);
+    return bytes;
+  }
+  const width = workspaces.length <= 4 ? 1 : 4;
+  for (let at = 0; at < workspaces.length; at += width) {
+    const batch = await Promise.all(workspaces.slice(at, at + width).map(async workspace => {
+      try { return await size(workspace); } catch { failed = true; }
+    }));
+    if (failed) throw Error('unavailable');
+    sizes.push(...batch);
   }
   return sizes;
 }

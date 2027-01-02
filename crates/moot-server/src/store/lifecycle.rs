@@ -89,32 +89,49 @@ pub fn push_keys(tx: &Transaction) -> Result<Vec<Key>> {
     Ok(keys)
 }
 
-/// Retained closed workspaces still occupy space. Refuse an incomplete snapshot rather than
-/// silently dropping workspaces beyond the private check's RPC budget.
+/// Health and live warning checks never consult retained workspaces.
+pub fn open_check_keys(tx: &Transaction) -> Result<Vec<Key>> {
+    let rows = check_rows(tx, false)?;
+    checked(rows)
+}
+
+/// Include a complete retained census when it fits, otherwise report only open workspaces.
+/// Separate allowances keep retained rows from crowding the open workspaces out of the report.
 pub fn check_keys(tx: &Transaction) -> Result<Vec<(Key, bool)>> {
-    const PAGE: usize = 8;
-    const MAX: usize = 32;
-    let mut statement = tx.prepare_cached(
-        "SELECT id, address, incarnation, generation, deleted_at IS NOT NULL,
-                ready AND NOT opening AND NOT purging AND (deleted_at IS NULL OR NOT dirty)
-         FROM workspaces ORDER BY id LIMIT ?1 OFFSET ?2",
-    )?;
-    let mut keys = Vec::new();
-    loop {
-        let before = keys.len();
-        let mut page = statement.query([PAGE as i64, before as i64])?;
-        while let Some(row) = page.next()? {
-            let id = row.get(0)?;
-            if id <= 0 || keys.len() == MAX || !row.get::<_, bool>(5)? {
-                return Err(Error::Value);
-            }
-            let key = Key { id, address: row.get(1)?, stamp: row.get(2)?, generation: row.get(3)? };
-            keys.push((key, row.get(4)?));
-        }
-        if keys.len() - before < PAGE {
-            return Ok(keys);
-        }
+    let mut keys: Vec<_> = open_check_keys(tx)?.into_iter().map(|key| (key, false)).collect();
+    let retained = check_rows(tx, true)?;
+    if retained.len() <= directory::MOST as usize {
+        keys.extend(checked(retained)?.into_iter().map(|key| (key, true)));
+        keys.sort_unstable_by_key(|(key, _)| key.id);
     }
+    Ok(keys)
+}
+
+fn check_rows(tx: &Transaction, closed: bool) -> Result<Vec<(Key, bool)>> {
+    let sql = if closed {
+        "SELECT id, address, incarnation, generation, ready AND NOT opening AND NOT purging AND NOT dirty
+         FROM workspaces WHERE deleted_at IS NOT NULL ORDER BY id LIMIT ?1"
+    } else {
+        "SELECT id, address, incarnation, generation, ready AND NOT opening AND NOT purging
+         FROM workspaces WHERE deleted_at IS NULL ORDER BY id LIMIT ?1"
+    };
+    let rows = tx
+        .prepare_cached(sql)?
+        .query_map([directory::MOST + 1], |row| {
+            Ok((
+                Key { id: row.get(0)?, address: row.get(1)?, stamp: row.get(2)?, generation: row.get(3)? },
+                row.get(4)?,
+            ))
+        })?
+        .collect::<QueryResult<Vec<_>>>()?;
+    Ok(rows)
+}
+
+fn checked(rows: Vec<(Key, bool)>) -> Result<Vec<Key>> {
+    if rows.len() > directory::MOST as usize || rows.iter().any(|(key, ready)| key.id <= 0 || !ready) {
+        return Err(Error::Value);
+    }
+    Ok(rows.into_iter().map(|(key, _)| key).collect())
 }
 
 pub fn check_current(tx: &Transaction, key: &Key, closed: bool) -> Result<()> {
