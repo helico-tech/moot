@@ -30,9 +30,10 @@ export function checkPin(temp, files, archive) {
   const upload = join(root, archive);
   const pin = join(root, 'release.txt');
   const config = JSON.parse(files.get('wrangler.json'));
+  let named = {};
   const settings = () => writeFileSync(join(root, 'wrangler.json'), JSON.stringify(config));
   const bundled = value => {
-    writeFileSync(join(root, 'package.json'), JSON.stringify(metadata(value)));
+    writeFileSync(join(root, 'package.json'), JSON.stringify({ ...metadata(value), ...named }));
     writeFileSync(pin, `bundled ${value}\n`);
   };
   const reject = reason => {
@@ -48,6 +49,30 @@ export function checkPin(temp, files, archive) {
   reject({ code: 'ENOENT' });
   writeFileSync(lock, files.get('package-lock.json'));
   assert.equal(withRelease(root, cwd => cwd), root);
+  // What the Deploy to Cloudflare button wrote into a new copy on 2 January 2027. The lock keeps its name.
+  const [uploads] = config.r2_buckets;
+  named = { name: 'team-chat' };
+  bundled(version);
+  config.name = 'team-chat';
+  Object.assign(uploads, { bucket_name: 'team-uploads', preview_bucket_name: 'team-uploads' });
+  settings();
+  assert.equal(withRelease(root, cwd => cwd), root);
+  uploads.preview_bucket_name = 'other-uploads';
+  settings();
+  reject(/bindings/);
+  for (const name of ['Team Chat', '@team/chat', '']) {
+    named = { name };
+    bundled(version);
+    reject(/package/);
+  }
+  named = { name: 'team-chat', scripts: { deploy: 'unexpected' } };
+  bundled(version);
+  reject(/package/);
+  named = { name: 'team-chat' };
+  config.name = 'moot';
+  delete uploads.bucket_name;
+  delete uploads.preview_bucket_name;
+  settings();
   // An older installation can upgrade without a lock in its own root.
   rmSync(lock);
   bundled('0.0.0');
@@ -67,7 +92,7 @@ export function checkPin(temp, files, archive) {
   writeFileSync(pin, line);
   reject(/existing FILES/);
   config.name = 'team-chat';
-  config.r2_buckets[0].bucket_name = 'team-uploads';
+  Object.assign(uploads, { bucket_name: 'team-uploads', preview_bucket_name: 'team-uploads' });
   settings();
   reject({ code: 'ENOENT' });
   symlinkSync(join('..', archive), upload);

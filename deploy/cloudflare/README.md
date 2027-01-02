@@ -53,9 +53,11 @@ No tag or published release is needed for this trial. The browser tester needs n
    R2 bucket, `ASSETS` is the built app and `VERSION` is Worker version metadata. Keep public Fetch routing and
    Worker-first asset handling. Leave application logs on, invocation logs and traces off, and query redaction on.
    Before trusting logs, test that stored metadata also omits webhook paths, file keys and provider credentials.
-5. Deploy. Immediately after provisioning, **before setup**, open `wrangler.json` in the cloned repository.
+5. Deploy. Copying the template can take more than five minutes before the build goes on. The address on `workers.dev`
+   works after the first build that succeeds; reload the dashboard if it shows no domain. Immediately after provisioning, **before setup**, open `wrangler.json` in the cloned repository.
    Compare `name` and the `FILES` binding's `bucket_name` with the actual Worker and private bucket in Cloudflare.
-   Stop if either is missing or different. Do not create another bucket or start setup.
+   Stop if either is missing or different. Do not create another bucket or start setup. The button also gives
+   `package.json` the name of the Worker, and adds the same bucket as `preview_bucket_name`. Leave both.
 6. Visit `/setup` at that address. Choose **Use a setup key**, paste the key in the masked field, make a passkey
    and create the first administrator and workspace. Check you can sign out and back in. Successful setup disables
    that key permanently. Remove the secret in the dashboard and deploy again. Keep `MOOT_URL`.
@@ -95,9 +97,10 @@ no tested upgrade from your version, stop. Record the Worker, namespace and buck
 names. Never copy secret values into a change request.
 
 1. In Workers Builds, confirm the repository, production branch, same Worker and **`npm run deploy`**. Disable
-   non-production branch builds and preview deployments before uploading anything. A direct `wrangler deploy`
+   non-production branch builds and preview deployments before uploading anything. If you forget, the change request
+   gets a red check from `wrangler preview`: moot has no previews, and the live Worker is not touched. A direct `wrangler deploy`
    bypasses the pin. Confirm `wrangler.json` in your copy has the actual Worker `name` and `bucket_name` of
-   `FILES`. These are the only supported changes to this file. Confirm that dashboard domains, variables and
+   `FILES`. These, and `preview_bucket_name` with the same bucket, are the only supported changes to this file. Confirm that dashboard domains, variables and
    secrets are retained. If anything is uncertain, stop. Do not add a setup key.
 2. In your browser, choose an [official moot release](https://github.com/helico-tech/moot/releases). Check
    the upgrade guide for your **running** version and the proposed one. The script checks the package format,

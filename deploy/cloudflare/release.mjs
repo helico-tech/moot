@@ -62,7 +62,7 @@ function newer(version, bundled) {
 
 // Only the checked-in command can deploy. A failed check or deploy never selects the old payload.
 export function withRelease(root, deploy) {
-  const bundled = checkMetadata(read(root, 'package.json', 4096));
+  const bundled = checkMetadata(read(root, 'package.json', 4096), true);
   const config = checkConfig(read(root, 'wrangler.json', 16384), true);
   const pin = read(root, 'release.txt', 256).toString('latin1').replace(/\r?\n$/, '');
   if (pin === `bundled ${bundled}`) {

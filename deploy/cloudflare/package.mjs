@@ -16,10 +16,15 @@ export function metadata(version) {
     scripts: { deploy: 'node tools/deploy.mjs' }, devDependencies: { wrangler } };
 }
 
-export function checkMetadata(bytes) {
+const installedName = name => typeof name === 'string' && /^[a-z0-9][a-z0-9-]*$/.test(name);
+
+// The button also gives the package the name that was chosen for the Worker.
+export function checkMetadata(bytes, installation = false) {
   let pkg;
   try { pkg = JSON.parse(bytes); } catch { throw Error('Invalid Worker package JSON'); }
-  assert.ok(same(pkg, metadata(pkg.version)), 'Unsupported Worker package');
+  const expected = metadata(pkg.version);
+  if (installation && installedName(pkg.name)) expected.name = pkg.name;
+  assert.ok(same(pkg, expected), 'Unsupported Worker package');
   return pkg.version;
 }
 
@@ -41,7 +46,8 @@ export function checkLock(bytes, version) {
   return lock;
 }
 
-// The button can set only these two names. Everything else must match the release template.
+// The button sets the name of the Worker and of the bucket, and the same bucket for previews, which are off.
+// Everything else must match the release template.
 export function checkConfig(bytes, installation = false) {
   let config;
   try { config = JSON.parse(bytes); } catch { throw Error('Invalid Wrangler JSON'); }
@@ -49,11 +55,12 @@ export function checkConfig(bytes, installation = false) {
   let name = 'moot';
   if (installation) {
     name = config.name;
-    assert.ok(typeof name === 'string' && /^[a-z0-9][a-z0-9-]*$/.test(name), 'Invalid Worker name');
-    const actual = config.r2_buckets?.[0]?.bucket_name;
+    assert.ok(installedName(name), 'Invalid Worker name');
+    const { bucket_name: actual, preview_bucket_name: preview } = config.r2_buckets?.[0] ?? {};
     if (actual !== undefined) {
       assert.ok(typeof actual === 'string' && /^[a-z0-9][a-z0-9-]{1,61}[a-z0-9]$/.test(actual), 'Invalid bucket name');
       bucket.bucket_name = actual;
+      if (preview !== undefined) bucket.preview_bucket_name = actual;
     }
   }
   const { compatibility_flags, observability, durable_objects, migrations, r2_buckets, version_metadata, assets, ...entry } = config;
