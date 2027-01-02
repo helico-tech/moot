@@ -3,6 +3,14 @@
 set -euo pipefail
 trap '[ $? = 0 ] || printf "\ncheck: FAILED. Do not push this.\n"' EXIT
 cd "$(dirname "$0")/.."
+# One at a time on this machine, for all worktrees: two at once make each other's tests fail.
+if [ -z "${MOOT_CHECKING:-}" ]; then
+  trap - EXIT
+  export MOOT_CHECKING=1
+  lock="$(git rev-parse --path-format=absolute --git-common-dir)/check.lock"
+  echo 'check: waits here while another check runs'
+  if command -v lockf > /dev/null; then exec lockf -k "$lock" bash scripts/check.sh "$@"; else exec flock "$lock" bash scripts/check.sh "$@"; fi
+fi
 base=$(git merge-base "${1:-main}" HEAD)
 changed=$({ git diff --name-only "$base"; git ls-files --others --exclude-standard; } | sort -u)
 [ -n "$changed" ] || { echo "check: nothing changed since $base"; exit 0; }
