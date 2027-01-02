@@ -8,7 +8,7 @@ import { SIZES } from "./person";
 const sample = (page: Page, part: string, state: string) =>
   page.locator("section", { has: page.getByRole("heading", { name: part, exact: true }) }).getByRole("listitem").filter({ hasText: new RegExp(`${state}$`) }).first();
 
-const LINK = /^https:\/\/chat\.harbourbikes\.example\/invite#[\w-]+$/;
+const LINK = /^https:\/\/chat\.stroopwafel\.example\/invite#[\w-]+$/;
 const selected = (page: Page) => page.evaluate(() => String(getSelection()));
 
 /** This browser does not let a page write on the clipboard. */
@@ -86,7 +86,7 @@ test("an error belongs to its control", async ({ page }) => {
     await expect(control, part).toHaveAccessibleDescription(error);
     await expect(control, part).toHaveAttribute("aria-invalid", "true");
   }
-  await expect(sample(page, "Input", "Prefix, hint").getByRole("textbox")).toHaveAccessibleDescription("People use it to mention you: @mia");
+  await expect(sample(page, "Input", "Prefix, hint").getByRole("textbox")).toHaveAccessibleDescription("People use it to mention you: @sanne");
 });
 
 test("with the system's own colours one still sees what is on, chosen and done", async ({ page }) => {

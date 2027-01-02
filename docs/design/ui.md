@@ -1272,7 +1272,7 @@ messages are the demo team in [testing](testing.md), section 5; how a state is r
 | `home/server-warning` | the workspace menu when the server needs attention | M5.3 |
 | `home/workspace-menu-member` | the same as Priya, who has one and is no server admin | M2.5 |
 | `workspace-new/empty` | New workspace | M2.5 |
-| `workspace-new/taken` | name `Stroopwafel Software`, Create workspace | M2.5 |
+| `workspace-new/taken` | name `Stroopwafel`, Create workspace | M2.5 |
 | `home/user-menu` | press your name (phone: your avatar) | M1 |
 | `home/member` | as Priya | M1 |
 | `conversation/long` | `#general`, at the newest message | M1 |

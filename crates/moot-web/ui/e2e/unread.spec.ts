@@ -30,12 +30,12 @@ const say = async (who: Person, count: number, channel: number | string = 1, wha
 const unreadOf = async (who: Person) => (await who.api("channel.show", { channel: 1 })).me!.unread_count;
 
 test("E1-05 unread @webkit", async ({ server }) => {
-  const mia = await server.setup(), ben = await server.join("ben", "Ben Okafor");
-  await mia.api("channel.create", { name: "random" });
+  const sanne = await server.setup(), ben = await server.join("ben", "Ben Okafor");
+  await sanne.api("channel.create", { name: "random" });
   await ben.api("channel.join", { channel: "random" });
-  await say(mia, 1, 1, "before");
+  await say(sanne, 1, 1, "before");
   await ben.api("channel.mark_read", { channel: 1 });
-  const his = await ben.open("/c/random"), hers = await mia.open("/c/1");
+  const his = await ben.open("/c/random"), hers = await sanne.open("/c/1");
   await expect(row(his, "general")).toHaveCSS("font-weight", "400");
   for (const text of ["first news", "second news"]) await send(hers, text);
   await expect(row(his, "general", true)).toHaveCSS("font-weight", "600");
@@ -55,12 +55,12 @@ test("E1-05 unread @webkit", async ({ server }) => {
 });
 
 test("E1-06 two tabs for one person", async ({ server }) => {
-  const mia = await server.setup(), ben = await server.join("ben", "Ben Okafor");
+  const sanne = await server.setup(), ben = await server.join("ben", "Ben Okafor");
   ben.expectErrors(/401/);
-  await mia.api("channel.create", { name: "random" });
+  await sanne.api("channel.create", { name: "random" });
   await ben.api("channel.join", { channel: "random" });
   const one = await ben.open("/c/random"), other = await ben.open("/c/random");
-  await say(mia, 2);
+  await say(sanne, 2);
   for (const tab of [one, other]) await expect(row(tab, "general", true)).toBeVisible();
   await row(one, "general", true).click();
   for (const tab of [one, other]) await expect(row(tab, "general")).toBeVisible();
@@ -75,10 +75,10 @@ test("E1-06 two tabs for one person", async ({ server }) => {
 });
 
 test("more than fits on the screen opens at the line, and is read once one has been at the end @webkit", async ({ server }) => {
-  const mia = await server.setup(), ben = await server.join("ben", "Ben Okafor");
-  await say(mia, 60, 1, "old");
+  const sanne = await server.setup(), ben = await server.join("ben", "Ben Okafor");
+  await say(sanne, 60, 1, "old");
   await ben.api("channel.mark_read", { channel: 1 });
-  const ids = await say(mia, 90);
+  const ids = await say(sanne, 90);
   const his = await ben.open("/c/1");
   await expect(firstNew(his)).toHaveText("number 1");
   await expect.poll(() => height(his)).toBeCloseTo(0.25, 2);
@@ -86,7 +86,7 @@ test("more than fits on the screen opens at the line, and is read once one has b
   await expect(line(his)).toHaveAccessibleName("New");
   await expect(his.getByRole("button", { name: "90 new messages" })).toBeVisible();
   await expect(row(his, "general", true)).toBeVisible();
-  await say(mia, 1, 1, "live");
+  await say(sanne, 1, 1, "live");
   await expect(his.getByRole("button", { name: "91 new messages" })).toBeVisible();
   expect(await height(his)).toBeCloseTo(0.25, 2);
   expect(await unreadOf(ben)).toBe(91);
@@ -101,7 +101,7 @@ test("more than fits on the screen opens at the line, and is read once one has b
 
   // An address of one message is where it opens, whatever is unread.
   await his.goto("/kit/lists"); // at the end of the list he would read the first of them as they come
-  await say(mia, 40, 1, "more");
+  await say(sanne, 40, 1, "more");
   await his.goto(`/c/1?m=${ids[4]}`);
   await expect(message(his, "number 5")).toBeInViewport();
   await expect(row(his, "general", true)).toBeVisible();
@@ -111,11 +111,11 @@ test("more than fits on the screen opens at the line, and is read once one has b
 });
 
 test("what fits on the screen opens at the end, and what does not at the line", async ({ server }) => {
-  const mia = await server.setup(), ben = await server.join("ben", "Ben Okafor"), his = await ben.open("/kit/lists"), seen = new Set<boolean>();
-  await say(mia, 40, 1, "old");
+  const sanne = await server.setup(), ben = await server.join("ben", "Ben Okafor"), his = await ben.open("/kit/lists"), seen = new Set<boolean>();
+  await say(sanne, 40, 1, "old");
   for (const count of [2, 20, 26, 30, 34, 45]) {
     await ben.api("channel.mark_read", { channel: 1 });
-    await say(mia, count, 1, `round ${count}, number`);
+    await say(sanne, count, 1, `round ${count}, number`);
     await his.goto("/c/1");
     await expect(firstNew(his)).toHaveText(`round ${count}, number 1`);
     await expect(async () => {
@@ -130,16 +130,16 @@ test("what fits on the screen opens at the end, and what does not at the line", 
 });
 
 test("a channel that was open before opens at the line too, and is not read by that", async ({ server }) => {
-  const mia = await server.setup(), ben = await server.join("ben", "Ben Okafor");
-  await mia.api("channel.create", { name: "random" });
+  const sanne = await server.setup(), ben = await server.join("ben", "Ben Okafor");
+  await sanne.api("channel.create", { name: "random" });
   await ben.api("channel.join", { channel: "random" });
-  await say(mia, 1, 1, "old");
+  await say(sanne, 1, 1, "old");
   await ben.api("channel.mark_read", { channel: 1 });
   const his = await ben.open("/c/1");
   await expect(message(his, "old 1")).toBeVisible();
   await row(his, "random").click();
   await expect(box(his, "random")).toBeVisible();
-  await say(mia, 40);
+  await say(sanne, 40);
   await row(his, "general", true).click();
   await expect(his.getByRole("button", { name: "40 new messages" })).toBeVisible();
   await expect(firstNew(his)).toBeInViewport();
@@ -148,8 +148,8 @@ test("a channel that was open before opens at the line too, and is not read by t
 });
 
 test("a change that was left open comes before the line, and the button says how many are new", async ({ server }) => {
-  const mia = await server.setup(), ben = await server.join("ben", "Ben Okafor");
-  await mia.api("channel.create", { name: "random" });
+  const sanne = await server.setup(), ben = await server.join("ben", "Ben Okafor");
+  await sanne.api("channel.create", { name: "random" });
   await ben.api("channel.join", { channel: "random" });
   await say(ben, 1, 1, "mine");
   const his = await ben.open("/c/1"), editor = his.locator("article").getByRole("textbox");
@@ -158,7 +158,7 @@ test("a change that was left open comes before the line, and the button says how
   await editor.fill("half a thou");
   await row(his, "random").click();
   await expect(box(his, "random")).toBeVisible();
-  await say(mia, 40);
+  await say(sanne, 40);
   await row(his, "general", true).click();
   await expect(editor).toHaveValue("half a thou");
   await expect(editor).toBeInViewport({ ratio: 1 });
@@ -173,15 +173,15 @@ test("a change that was left open comes before the line, and the button says how
 });
 
 test("what comes in while one is away has the line above it, and is read when one is back", async ({ server }) => {
-  const mia = await server.setup(), ben = await server.join("ben", "Ben Okafor"), his = await ben.open("/c/1");
+  const sanne = await server.setup(), ben = await server.join("ben", "Ben Okafor"), his = await ben.open("/c/1");
   await expect(box(his)).toBeVisible(); // or it would be unread when the page opens
-  await say(mia, 1, 1, "seen");
+  await say(sanne, 1, 1, "seen");
   await expect(message(his, "seen 1")).toBeVisible();
   await expect.poll(() => unreadOf(ben)).toBe(0);
   await expect(line(his)).toHaveCount(0);
 
   await focus(his, false);
-  await say(mia, 2, 1, "away");
+  await say(sanne, 2, 1, "away");
   await expect(firstNew(his)).toHaveText("away 1");
   await expect(message(his, "away 2")).toBeInViewport({ ratio: 1 });
   await expect(row(his, "general", true)).toBeVisible();
@@ -189,33 +189,33 @@ test("what comes in while one is away has the line above it, and is read when on
   await expect(row(his, "general")).toBeVisible();
   await expect.poll(() => unreadOf(ben)).toBe(0);
   // It does not move under his eyes, and what comes now has none of its own.
-  await say(mia, 1, 1, "back");
+  await say(sanne, 1, 1, "back");
   await expect(message(his, "back 1")).toBeVisible();
   await send(his, "mine");
   await expect(firstNew(his)).toHaveText("away 1");
   await expect.poll(() => unreadOf(ben)).toBe(0);
   await focus(his, false);
-  await say(mia, 1, 1, "again");
+  await say(sanne, 1, 1, "again");
   await expect(firstNew(his)).toHaveText("again 1");
 });
 
 test("one line stands for the day and for what is new", async ({ server }) => {
-  const mia = await server.setup(), ben = await server.join("ben", "Ben Okafor");
-  await say(mia, 2);
+  const sanne = await server.setup(), ben = await server.join("ben", "Ben Okafor");
+  await say(sanne, 2);
   const his = await ben.open("/c/1");
   await expect(his.getByRole("separator")).toHaveText(["Today · New"]);
 });
 
 test("what is behind a pane or higher up is not read, and Esc reads all of it", async ({ server }) => {
-  const mia = await server.setup(), ben = await server.join("ben", "Ben Okafor");
-  await say(mia, 60, 1, "old");
+  const sanne = await server.setup(), ben = await server.join("ben", "Ben Okafor");
+  await say(sanne, 60, 1, "old");
   await ben.api("channel.mark_read", { channel: 1 });
   const his = await ben.open("/c/1");
   await expect(message(his, "old 60")).toBeInViewport();
   await his.setViewportSize({ width: 900, height: 900 });
   await his.getByRole("button", { name: "2 people" }).click();
   await expect(his.getByRole("complementary")).toBeVisible();
-  await say(mia, 1, 1, "behind");
+  await say(sanne, 1, 1, "behind");
   await expect(row(his, "general", true)).toBeVisible();
   await his.keyboard.press("Escape"); // it closes the pane, and no more
   await expect(his.getByRole("complementary")).toHaveCount(0);
@@ -223,7 +223,7 @@ test("what is behind a pane or higher up is not read, and Esc reads all of it", 
 
   await log(his).evaluate((el) => { el.scrollTop -= 600; });
   await expect(his.getByRole("button", { name: "Jump to latest" })).toBeVisible();
-  await say(mia, 90, 1, "below");
+  await say(sanne, 90, 1, "below");
   await expect(row(his, "general", true)).toBeVisible();
   await expect(box(his)).toBeVisible();
   await his.keyboard.press("Escape");
@@ -233,7 +233,7 @@ test("what is behind a pane or higher up is not read, and Esc reads all of it", 
 
   // Also when the newest are not loaded.
   await his.goto("/kit/lists");
-  await say(mia, 80, 1, "more");
+  await say(sanne, 80, 1, "more");
   await his.goto("/c/1");
   await expect(firstNew(his)).toHaveText("more 1");
   await his.keyboard.press("Escape");
@@ -242,7 +242,7 @@ test("what is behind a pane or higher up is not read, and Esc reads all of it", 
 });
 
 test("a mark goes out at most once a second, and again when it did not get through", async ({ server }) => {
-  const mia = await server.setup(), ben = await server.join("ben", "Ben Okafor"), his = await ben.open("/c/1"), at: number[] = [];
+  const sanne = await server.setup(), ben = await server.join("ben", "Ben Okafor"), his = await ben.open("/c/1"), at: number[] = [];
   ben.expectErrors(/503/);
   await expect(box(his)).toBeVisible();
   let fails = true;
@@ -251,21 +251,21 @@ test("a mark goes out at most once a second, and again when it did not get throu
     if (fails) await route.fulfill({ status: 503, json: {} });
     else await route.continue();
   });
-  await say(mia, 1, 1, "lost");
+  await say(sanne, 1, 1, "lost");
   await expect(row(his, "general", true)).toBeVisible();
   await expect.poll(() => at.length).toBe(1);
   fails = false;
   await expect(row(his, "general")).toBeVisible();
   expect(at).toHaveLength(2);
-  await say(mia, 25, 1, "fast");
+  await say(sanne, 25, 1, "fast");
   await expect(message(his, "fast 25")).toBeVisible();
   await expect.poll(() => unreadOf(ben)).toBe(0);
   for (const [n, time] of at.entries()) if (n > 0) expect(time - at[n - 1]!).toBeGreaterThan(950);
 });
 
 test("what comes in once one has left is not read", async ({ server }) => {
-  const mia = await server.setup(), ben = await server.join("ben", "Ben Okafor");
-  await mia.api("channel.create", { name: "random" });
+  const sanne = await server.setup(), ben = await server.join("ben", "Ben Okafor");
+  await sanne.api("channel.create", { name: "random" });
   await ben.api("channel.join", { channel: "random" });
   const his = await ben.open("/c/1");
   await expect(box(his)).toBeVisible();
@@ -275,46 +275,46 @@ test("what comes in once one has left is not read", async ({ server }) => {
     await Promise.resolve();
     return document.querySelector("main")!.ariaLabel;
   })).toBe("#random");
-  await say(mia, 1);
+  await say(sanne, 1);
   await expect(row(his, "general", true)).toBeVisible();
   expect(await unreadOf(ben)).toBe(1);
 });
 
 test("a new message that is deleted counts no more, and takes its line along", async ({ server }) => {
-  const mia = await server.setup(), ben = await server.join("ben", "Ben Okafor");
-  await mia.api("channel.create", { name: "random" });
+  const sanne = await server.setup(), ben = await server.join("ben", "Ben Okafor");
+  await sanne.api("channel.create", { name: "random" });
   await ben.api("channel.join", { channel: "random" });
-  const his = await ben.open("/c/random"), [first, second] = await say(mia, 2);
+  const his = await ben.open("/c/random"), [first, second] = await say(sanne, 2);
   await expect(row(his, "general", true)).toBeVisible();
-  await mia.api("message.delete", { message_id: first! });
+  await sanne.api("message.delete", { message_id: first! });
   await expect.poll(() => unreadOf(ben)).toBe(1);
   await expect(row(his, "general", true)).toBeVisible();
-  await mia.api("message.delete", { message_id: second! });
+  await sanne.api("message.delete", { message_id: second! });
   await expect(row(his, "general")).toBeVisible();
 
-  const [one, two] = await say(mia, 2, 1, "again");
+  const [one, two] = await say(sanne, 2, 1, "again");
   await row(his, "general", true).click();
   await expect(firstNew(his)).toHaveText("again 1");
-  await mia.api("message.delete", { message_id: one! });
+  await sanne.api("message.delete", { message_id: one! });
   await expect(firstNew(his)).toHaveText("again 2");
-  await mia.api("message.delete", { message_id: two! });
+  await sanne.api("message.delete", { message_id: two! });
   await expect(line(his)).toHaveCount(0);
-  await say(mia, 1, 1, "last");
+  await say(sanne, 1, 1, "last");
   await expect(message(his, "last 1")).toBeVisible();
   await expect(line(his)).toHaveCount(0);
 });
 
 test("Alt+Shift+Up and Down go to the next channel with something new @webkit", async ({ server }) => {
-  const mia = await server.setup(), ben = await server.join("ben", "Ben Okafor");
+  const sanne = await server.setup(), ben = await server.join("ben", "Ben Okafor");
   for (const name of ["alps", "bikes", "harbour", "zoo"]) {
-    await mia.api("channel.create", { name });
+    await sanne.api("channel.create", { name });
     await ben.api("channel.join", { channel: name });
   }
   const his = await ben.open("/c/1"), at = (name: string) => expect(his.getByRole("main").getByRole("heading", { level: 1 })).toHaveText(name);
   await at("general");
   await expect(box(his)).toBeFocused();
   await his.keyboard.press("Alt+Shift+ArrowDown"); // there is none
-  for (const name of ["alps", "harbour", "zoo"]) await say(mia, 1, name);
+  for (const name of ["alps", "harbour", "zoo"]) await say(sanne, 1, name);
   await expect(row(his, "alps", true)).toBeVisible();
   await expect(row(his, "zoo", true)).toBeVisible();
   await at("general");
@@ -331,7 +331,7 @@ test("Alt+Shift+Up and Down go to the next channel with something new @webkit", 
   await his.keyboard.press("Alt+Shift+ArrowDown");
   await at("harbour");
   await expect(row(his, "harbour")).toBeVisible();
-  await say(mia, 1, "alps", "more");
+  await say(sanne, 1, "alps", "more");
   await his.keyboard.press("Alt+Shift+ArrowDown");
   await at("zoo");
   await expect(row(his, "zoo")).toBeVisible();
@@ -340,8 +340,8 @@ test("Alt+Shift+Up and Down go to the next channel with something new @webkit", 
 });
 
 test("the logo is there on a phone that has not shown it before the server went away", async ({ server }) => {
-  const mia = await server.setup(), page = await mia.open("/c/1", { size: "phone" });
-  mia.expectErrors(/ERR_CONNECTION_REFUSED/, /ERR_CONNECTION_RESET/, /ERR_EMPTY_RESPONSE/);
+  const sanne = await server.setup(), page = await sanne.open("/c/1", { size: "phone" });
+  sanne.expectErrors(/ERR_CONNECTION_REFUSED/, /ERR_CONNECTION_RESET/, /ERR_EMPTY_RESPONSE/);
   await expect(box(page)).toBeVisible();
   await page.waitForLoadState("networkidle");
   await server.stop();

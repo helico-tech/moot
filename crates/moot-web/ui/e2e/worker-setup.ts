@@ -2,7 +2,7 @@ import { cp, mkdtemp, rm } from "node:fs/promises";
 import path from "node:path";
 import { hosted } from "./host";
 import { TEMP } from "./server";
-import { DAYS, harbourBikes, saveTeam } from "./worker-team";
+import { DAYS, stroopwafelSoftware, saveTeam } from "./worker-team";
 
 /**
  * Before the tests on the Worker: makes the team once for each day that they use, and each test begins with a copy. To make it takes over
@@ -15,7 +15,7 @@ export default async function setup() {
     await Promise.all(DAYS.map(async (day) => {
       const server = await hosted({ kind: "team", env: day ? { MOOT_TEST_NOW: day } : {} });
       try {
-        await harbourBikes(server, day);
+        await stroopwafelSoftware(server, day);
         await server.stop();
         await cp(server.dir, saveTeam(teams, day, server.teamKeys), { recursive: true });
       } finally { await server.remove(); }

@@ -2,7 +2,7 @@ import type { Locator, Page } from "@playwright/test";
 import { box, message, send, toStart } from "./chat";
 import { expect, passkeys, test } from "./fixtures";
 import { openSetup } from "./operator-key";
-import { MIA, Person, PRIYA, signIn, SIZES } from "./person";
+import { SANNE, Person, PRIYA, signIn, SIZES } from "./person";
 
 // How people get in (ui.md, 5.1, 5.9 and 5.13; docs/design/testing.md, section 4.4).
 
@@ -31,15 +31,15 @@ const holdBack = async (page: Page, op: string) => {
 };
 /** The left edge and the middle of each of them, in the order of the page. */
 const places = (of: Locator) => of.evaluateAll((all) => all.map((el) => { const { x, y, height } = el.getBoundingClientRect(); return [x, y + height / 2] as const; }));
-const howMany = async (mia: Person) => (await mia.api("user.list", {})).count;
+const howMany = async (sanne: Person) => (await sanne.api("user.list", {})).count;
 
 test.describe("a link that has ended", () => {
   const NOW = 1_773_325_800_000, DAY = 86_400_000; // 2026-03-12, 14:30 UTC
   test.use({ serve: { env: { MOOT_TEST_NOW: String(NOW) } } });
 
   test("E1-02 expired, used up, revoked invite @clock", async ({ page, server, expectErrors }) => {
-    const mia = await server.setup();
-    const { url: old } = await mia.api("invite.create", { days: 1, max_uses: 1 });
+    const sanne = await server.setup();
+    const { url: old } = await sanne.api("invite.create", { days: 1, max_uses: 1 });
     await page.clock.setFixedTime(NOW);
     expectErrors(/401/, /410/);
     await passkeys(page);
@@ -49,15 +49,15 @@ test.describe("a link that has ended", () => {
     await server.restart({ MOOT_TEST_NOW: String(NOW + 2 * DAY) });
     await page.clock.setFixedTime(NOW + 2 * DAY);
 
-    const { url: used } = await mia.api("invite.create", { max_uses: 1 });
+    const { url: used } = await sanne.api("invite.create", { max_uses: 1 });
     await page.goto(used);
     await join(page, "Ben Okafor");
     await expect(general(page)).toBeVisible();
     await page.goto("about:blank"); // a page that finds itself signed out goes somewhere by itself
     await page.context().clearCookies();
-    const { url: revoked, invite } = await mia.api("invite.create", {});
-    await mia.api("invite.revoke", { invite_id: invite.id });
-    const before = await howMany(mia);
+    const { url: revoked, invite } = await sanne.api("invite.create", {});
+    await sanne.api("invite.revoke", { invite_id: invite.id });
+    const before = await howMany(sanne);
 
     for (const [url, how] of [[old, "has expired"], [used, "was already used"], [revoked, "was cancelled"]] as const) {
       await page.goto("about:blank");
@@ -68,12 +68,12 @@ test.describe("a link that has ended", () => {
       await expect(page.getByRole("textbox")).toHaveCount(0);
       await expect(page.getByRole("button")).toHaveCount(0);
     }
-    expect(await howMany(mia)).toBe(before);
+    expect(await howMany(sanne)).toBe(before);
   });
 });
 
 test("E1-01 invite to first message", async ({ page: ben, server, expectErrors }) => {
-  const mia = await server.setup(), page = await mia.open("/"), opener = page.getByRole("navigation").getByRole("button", { name: "Invite people" });
+  const sanne = await server.setup(), page = await sanne.open("/"), opener = page.getByRole("navigation").getByRole("button", { name: "Invite people" });
   await opener.click();
   await button(page, "Create link").click();
   const url = (await link(page).textContent())!;
@@ -89,38 +89,38 @@ test("E1-01 invite to first message", async ({ page: ben, server, expectErrors }
   await passkeys(ben);
   await ben.goto(url);
   await expect(heading(ben, "Join Test")).toBeVisible();
-  await expect(ben.getByText("Mia Larsen invited you to the team chat.")).toBeVisible();
+  await expect(ben.getByText("Sanne de Vries invited you to the team chat.")).toBeVisible();
   await join(ben, "Ben Okafor", "ben");
   await expect(box(ben)).toBeFocused();
   await send(ben, "Hello everyone!");
   await expect(message(ben, "Hello everyone!")).toBeVisible();
   await expect(message(page, "Hello everyone!")).toHaveAccessibleName(/^Ben Okafor, /);
   await button(page, "2 people").click();
-  await expect(page.getByRole("complementary").getByRole("list", { name: "People" }).getByRole("listitem")).toHaveText([/Ben Okaforactive@ben/, /Mia Larsen/]);
+  await expect(page.getByRole("complementary").getByRole("list", { name: "People" }).getByRole("listitem")).toHaveText([/Ben Okaforactive@ben/, /Sanne de Vries/]);
 });
 
 test("E1-03 a handle that is taken", async ({ page, server, expectErrors }) => {
-  const mia = await server.setup(), { url } = await mia.api("invite.create", { max_uses: 1 });
+  const sanne = await server.setup(), { url } = await sanne.api("invite.create", { max_uses: 1 });
   expectErrors(/401/, /409/);
   await passkeys(page);
   await page.goto(url);
   await expect(heading(page, "Join Test")).toBeVisible();
   await expect(page).toHaveTitle("Join Test");
-  await expect(page.getByText("Mia Larsen invited you to the team chat.")).toBeVisible();
+  await expect(page.getByText("Sanne de Vries invited you to the team chat.")).toBeVisible();
   await expect(page).toHaveURL(server.at("/invite")); // without the token
   await expect(field(page, "Your name")).toBeFocused();
-  await join(page, "Ben Okafor", "mia");
+  await join(page, "Ben Okafor", "sanne");
   await expect(field(page, "Handle")).toHaveAccessibleDescription("That handle is taken. If it is yours, sign in.");
   await expect(field(page, "Handle")).toBeFocused();
   await expect(field(page, "Your name")).toHaveValue("Ben Okafor");
-  await expect(field(page, "Handle")).toHaveValue("mia");
-  expect((await mia.api("invite.list", {})).items[0]?.uses, "it cost no use").toBe(0);
+  await expect(field(page, "Handle")).toHaveValue("sanne");
+  expect((await sanne.api("invite.list", {})).items[0]?.uses, "it cost no use").toBe(0);
 
   // Whoever has an account already finds the way to it.
   await page.getByRole("link", { name: "Sign in" }).click();
   await expect(page).toHaveURL("/login");
   await page.goBack();
-  await expect(field(page, "Handle")).toHaveValue("mia");
+  await expect(field(page, "Handle")).toHaveValue("sanne");
 
   await field(page, "Handle").fill("ben");
   await page.keyboard.press("Enter");
@@ -130,23 +130,23 @@ test("E1-03 a handle that is taken", async ({ page, server, expectErrors }) => {
 });
 
 test("what was wrong with a handle goes with it, also when the name brings another one", async ({ page, server, expectErrors }) => {
-  const mia = await server.setup(), { url } = await mia.api("invite.create", { max_uses: 1 }), wrong = page.getByRole("main").locator("[data-slot=field][data-invalid]");
-  await server.join("tom-okafor", "Tom Okafor");
+  const sanne = await server.setup(), { url } = await sanne.api("invite.create", { max_uses: 1 }), wrong = page.getByRole("main").locator("[data-slot=field][data-invalid]");
+  await server.join("daan-okafor", "Daan Okafor");
   expectErrors(/401/, /409/);
   await passkeys(page);
   await page.goto(url);
-  await join(page, "Tom Okafor");
+  await join(page, "Daan Okafor");
   await expect(field(page, "Handle")).toHaveAccessibleDescription("That handle is taken. If it is yours, sign in.");
-  await field(page, "Your name").fill("Tom Obi");
-  await expect(field(page, "Handle")).toHaveValue("tom-obi");
-  await expect(field(page, "Handle")).toHaveAccessibleDescription("People use it to mention you: @tom-obi");
+  await field(page, "Your name").fill("Daan Obi");
+  await expect(field(page, "Handle")).toHaveValue("daan-obi");
+  await expect(field(page, "Handle")).toHaveAccessibleDescription("People use it to mention you: @daan-obi");
   await expect(wrong).toHaveCount(0);
   await page.keyboard.press("Enter");
   await expect(box(page)).toBeFocused();
 });
 
 test("a link that comes after its dialog was closed is not in the next one", async ({ server }) => {
-  const mia = await server.setup(), page = await mia.open("/"), opens = page.getByRole("navigation").getByRole("button", { name: "Invite people" });
+  const sanne = await server.setup(), page = await sanne.open("/"), opens = page.getByRole("navigation").getByRole("button", { name: "Invite people" });
   const go = Promise.withResolvers<void>();
   await page.route("**/api/v1/invite.create", async (route) => { await go.promise; await route.continue(); });
   await opens.click();
@@ -161,11 +161,11 @@ test("a link that comes after its dialog was closed is not in the next one", asy
   await answer;
   await button(page, "Create link").click(); // the second one has a link of its own
   await expect(link(page)).toBeVisible();
-  expect((await mia.api("invite.list", {})).items).toHaveLength(2);
+  expect((await sanne.api("invite.list", {})).items).toHaveLength(2);
 });
 
 test("a link from the dialog lets somebody in, and everyone sees them at once", async ({ page: ben, server, expectErrors }) => {
-  const mia = await server.setup(), page = await mia.open("/");
+  const sanne = await server.setup(), page = await sanne.open("/");
   await expect(general(page)).toBeVisible();
   await expect(button(page, "1 person")).toBeVisible();
   await page.getByRole("navigation").getByRole("button", { name: "Invite people" }).click();
@@ -212,7 +212,7 @@ test("a link from the dialog lets somebody in, and everyone sees them at once", 
   await expect(ben).toHaveTitle("#general · Test");
   await expect(button(ben, "2 people")).toBeVisible();
   await button(page, "2 people").click();
-  await expect(page.getByRole("complementary").getByRole("list", { name: "People" }).getByRole("listitem")).toHaveText([/Ben Okaforactive@ben-okafor/, /Mia Larsen/]);
+  await expect(page.getByRole("complementary").getByRole("list", { name: "People" }).getByRole("listitem")).toHaveText([/Ben Okaforactive@ben-okafor/, /Sanne de Vries/]);
 
   // The next one starts over.
   await button(page, "Close").click();
@@ -223,9 +223,9 @@ test("a link from the dialog lets somebody in, and everyone sees them at once", 
 
 test("a link shows the address that people open, and says when it is only here", async ({ server }) => {
   test.skip(!!server.worker, "The Worker does not serve a second origin besides its configured address.");
-  const mia = await server.setup();
+  const sanne = await server.setup();
   await server.restart({ MOOT_URL: "https://chat.example.com" });
-  const page = await mia.open("/");
+  const page = await sanne.open("/");
   await page.getByRole("main").getByRole("button", { name: "Invite people" }).click();
   await button(page, "Create link").click();
   await expect(link(page)).toHaveText(/^https:\/\/chat\.example\.com\/test\/invite#/);
@@ -234,14 +234,14 @@ test("a link shows the address that people open, and says when it is only here",
 });
 
 test("a link that cannot be made says why, and it can be tried again", async ({ server }) => {
-  const mia = await server.setup();
-  for (let i = 0; i < 100; i++) await mia.api("invite.create", {});
-  const page = await mia.open("/");
-  mia.expectErrors(/409/, /500/);
+  const sanne = await server.setup();
+  for (let i = 0; i < 100; i++) await sanne.api("invite.create", {});
+  const page = await sanne.open("/");
+  sanne.expectErrors(/409/, /500/);
   await page.getByRole("main").getByRole("button", { name: "Invite people" }).click();
   await button(page, "Create link").click();
   await expect(dialog(page).getByRole("alert")).toHaveText("There are already 100 open invites. Revoke one first.");
-  await mia.api("invite.revoke", { invite_id: 1 });
+  await sanne.api("invite.revoke", { invite_id: 1 });
   await page.route("**/api/v1/invite.create", (route) => route.fulfill({ status: 500 }), { times: 1 });
   await button(page, "Create link").click();
   await expect(dialog(page).getByRole("alert")).toHaveText("That didn’t work. Try again.");
@@ -251,7 +251,7 @@ test("a link that cannot be made says why, and it can be tried again", async ({ 
 });
 
 test("a link that leads nowhere, and a page without one", async ({ page, server, expectErrors }) => {
-  const mia = await server.setup(), { url } = await mia.api("invite.create", {});
+  const sanne = await server.setup(), { url } = await sanne.api("invite.create", {});
   expectErrors(/401/, /404/);
   await page.goto("/invite");
   await expect(heading(page, "Open the invite link")).toBeVisible();
@@ -265,22 +265,22 @@ test("a link that leads nowhere, and a page without one", async ({ page, server,
 });
 
 test("who is signed in already is told so, whatever the link", async ({ page, server }) => {
-  const mia = await server.setup(), ben = await server.join("ben", "Ben Okafor");
-  const { url } = await mia.api("invite.create", {});
+  const sanne = await server.setup(), ben = await server.join("ben", "Ben Okafor");
+  const { url } = await sanne.api("invite.create", {});
   const his = await ben.open(url);
   await expect(heading(his, "You’re already in Test")).toBeVisible();
   await expect(his.getByText("You’re signed in as Ben Okafor.")).toBeVisible();
   await expect(his.getByRole("textbox")).toHaveCount(0);
   await button(his, "Open moot").click();
   await expect(general(his)).toBeVisible();
-  expect((await mia.api("invite.list", {})).items[0]?.uses).toBe(0);
+  expect((await sanne.api("invite.list", {})).items[0]?.uses).toBe(0);
   await his.goto("/invite");
   await expect(button(his, "Open moot")).toBeVisible();
   await page.close();
 });
 
 test("a reload of the invite page loses neither the invite nor what is typed, and nothing of it stays", async ({ page, server, expectErrors }) => {
-  const mia = await server.setup(), { url } = await mia.api("invite.create", { max_uses: 1 });
+  const sanne = await server.setup(), { url } = await sanne.api("invite.create", { max_uses: 1 });
   expectErrors(/401/);
   await passkeys(page);
   await page.goto(url);
@@ -297,19 +297,19 @@ test("a reload of the invite page loses neither the invite nor what is typed, an
 });
 
 test("an invite that ends while somebody types says so in place of the form", async ({ page, server, expectErrors }) => {
-  const mia = await server.setup(), { url, invite } = await mia.api("invite.create", {});
+  const sanne = await server.setup(), { url, invite } = await sanne.api("invite.create", {});
   expectErrors(/401/, /410/);
   await page.goto(url);
   await expect(field(page, "Your name")).toBeFocused();
-  await mia.api("invite.revoke", { invite_id: invite.id });
+  await sanne.api("invite.revoke", { invite_id: invite.id });
   await join(page, "Ben Okafor");
   await expect(heading(page, "This invite was cancelled")).toBeVisible();
   await expect(page.getByRole("textbox")).toHaveCount(0);
-  expect(await howMany(mia)).toBe(1);
+  expect(await howMany(sanne)).toBe(1);
 });
 
 test("an invite page that does not load says so, and tries again", async ({ page, server, expectErrors }) => {
-  const mia = await server.setup(), { url } = await mia.api("invite.create", {});
+  const sanne = await server.setup(), { url } = await sanne.api("invite.create", {});
   expectErrors(/401/, /500/);
   let answer = () => {};
   const held = new Promise<void>((then) => { answer = then; });
@@ -343,9 +343,9 @@ test("on a low screen no button of a form lies over a field", async ({ browser, 
   await holds(MAKE);
   // Where it stays in view nothing shows below it.
   expect(await button(page, MAKE).evaluate((el) => el.parentElement!.getBoundingClientRect().bottom)).toBe(600);
-  const mia = await server.setup();
-  await mia.api("workspace.update", { name: "Harbour Bikes and the Canal Rowing Club of the Old Town" });
-  await page.goto((await mia.api("invite.create", {})).url);
+  const sanne = await server.setup();
+  await sanne.api("workspace.update", { name: "Stroopwafel Software and the Canal Rowing Club of the Old Town" });
+  await page.goto((await sanne.api("invite.create", {})).url);
   await holds(MAKE);
   // Where it stays in view nothing shows below it. With so long a name in its title this form is longer than the screen.
   await page.setViewportSize({ width: 320, height: 568 });
@@ -359,7 +359,7 @@ for (const [width, height] of [[390, 844], [320, 568]] as const) test.describe(`
   test.use({ ...SIZES.phone, viewport: { width, height } });
 
   test("the invite page fits, and its button stays in view", async ({ page, server, expectErrors }) => {
-    const mia = await server.setup(), { url } = await mia.api("invite.create", {});
+    const sanne = await server.setup(), { url } = await sanne.api("invite.create", {});
     expectErrors(/401/);
     await passkeys(page);
     await page.goto(url);
@@ -378,7 +378,7 @@ test.describe("with the demo team", () => {
   test("Invite people stands in four places, and each has the focus again", async ({ page, context, server }) => {
     await signIn(context, server);
     await page.goto("/c/general");
-    const main = page.getByRole("main"), workspace = page.getByRole("button", { name: "Harbour Bikes" });
+    const main = page.getByRole("main"), workspace = page.getByRole("button", { name: "Stroopwafel Software" });
     const closes = async (opener: ReturnType<typeof button>, where: string) => {
       await expect(dialog(page), where).toBeVisible();
       await expect(dialog(page).getByRole("textbox", { name: "How many days it works" }), where).toBeFocused();
@@ -403,18 +403,18 @@ test.describe("with the demo team", () => {
   });
 
   test("the open invites: an admin has all of them, the others their own", async ({ browser, server }) => {
-    const mia = new Person(browser, server, MIA), priya = new Person(browser, server, PRIYA);
-    const page = await mia.open("/settings");
+    const sanne = new Person(browser, server, SANNE), priya = new Person(browser, server, PRIYA);
+    const page = await sanne.open("/settings");
     await page.getByRole("link", { name: "Invites" }).click();
-    await expect(page).toHaveTitle("(2) Invites · Harbour Bikes");
+    await expect(page).toHaveTitle("(2) Invites · Stroopwafel Software");
     await expect(page.getByRole("link", { name: "Invites" })).toHaveAttribute("aria-current", "page");
-    await expect(invites(page)).toHaveText([/^Made by Priya Nair0 of 1 used · Ends in 21 hours/, /^Made by Tom Becker0 of 10 used · Ends in 6 days/]);
+    await expect(invites(page)).toHaveText([/^Made by Priya Nair0 of 1 used · Ends in 21 hours/, /^Made by Daan Visser0 of 10 used · Ends in 6 days/]);
 
     await button(page, "New invite").click();
     await button(page, "Create link").click();
     await expect(link(page)).toBeVisible();
     await button(page, "Done").click();
-    await expect(invites(page)).toHaveText([/^Made by you0 of 10 used · Ends in 7 days/, /^Made by Priya Nair/, /^Made by Tom Becker/]);
+    await expect(invites(page)).toHaveText([/^Made by you0 of 10 used · Ends in 7 days/, /^Made by Priya Nair/, /^Made by Daan Visser/]);
 
     // Asks first, and Cancel is Cancel.
     const asks = page.getByRole("alertdialog", { name: "Revoke this invite?" }), revoke = invites(page).nth(1).getByRole("button", { name: "Revoke" });
@@ -426,14 +426,14 @@ test.describe("with the demo team", () => {
     await expect(revoke).toBeFocused();
     await expect(invites(page)).toHaveCount(3);
 
-    mia.expectErrors(/500/);
+    sanne.expectErrors(/500/);
     await page.route("**/api/v1/invite.revoke", (route) => route.fulfill({ status: 500 }), { times: 1 });
     await revoke.click();
     await asks.getByRole("button", { name: "Revoke" }).click();
     await expect(page.getByRole("alert")).toHaveText("That didn’t work. Try again.");
     await asks.getByRole("button", { name: "Revoke" }).click();
     await expect(asks).toHaveCount(0);
-    await expect(invites(page)).toHaveText([/^Made by you/, /^Made by Tom Becker/]);
+    await expect(invites(page)).toHaveText([/^Made by you/, /^Made by Daan Visser/]);
     await expect(button(page, "New invite")).toBeFocused(); // what was pressed is gone
 
     const hers = await priya.open("/settings/invites");
@@ -447,7 +447,7 @@ test.describe("with the demo team", () => {
     await page.getByRole("link", { name: "Workspace" }).click();
     await page.getByRole("link", { name: "Invites" }).click();
     await expect(invites(page)).toHaveCount(3);
-    for (const person of [mia, priya]) {
+    for (const person of [sanne, priya]) {
       expect(person.watch.take()).toEqual([]);
       await person.close();
     }
@@ -468,7 +468,7 @@ test.describe("with the demo team", () => {
   });
 
   for (const size of ["desktop", "phone"] as const) test(`what comes takes the place of its skeleton, ${size}`, async ({ browser, server, page: nobody, expectErrors }) => {
-    const mia = new Person(browser, server, MIA), { url } = await mia.api("invite.create", {}), page = await mia.open("/settings", { size });
+    const sanne = new Person(browser, server, SANNE), { url } = await sanne.api("invite.create", {}), page = await sanne.open("/settings", { size });
     expectErrors(/401/);
     await nobody.setViewportSize(SIZES[size].viewport);
     /** Opens it, and compares the pieces of the skeleton with the parts that come there. */
@@ -488,14 +488,14 @@ test.describe("with the demo team", () => {
     };
     await check(page, "invite.list", "/settings/invites", "main", "button:text('New invite'), li [title]");
     await check(page, "token.list", "/settings/tokens", "main", "button:text('New token'), li [title]");
-    await mia.api("user.create_bot", { handle: "stock-bot", name: "Stock bot" });
-    await mia.api("token.create", { name: "deploys", user: "stock-bot" });
+    await sanne.api("user.create_bot", { handle: "count-bot", name: "Count bot" });
+    await sanne.api("token.create", { name: "deploys", user: "count-bot" });
     await check(page, "token.list", "/settings/bots", "main", "button:text('New bot'), [data-slot=avatar], li [title], button:text('New token')");
     await check(page, "webhook.list", "/settings/webhooks", "main", "button:text('New webhook'), h2, li :is([data-slot=avatar], [title])");
     await check(page, "channel.list_members", "/c/general/people", "aside", "ul[aria-label=People] :is([data-slot=avatar], [title])");
     await check(nobody, "invite.show", url, "main", "h1, h1 + p, label, [data-slot=input], [data-slot=field] p, form > p, button[type=submit]");
-    expect(mia.watch.take()).toEqual([]);
-    await mia.close();
+    expect(sanne.watch.take()).toEqual([]);
+    await sanne.close();
   });
 
   test("after the first open invite the page has the focus: its button is gone", async ({ page, context, server }) => {

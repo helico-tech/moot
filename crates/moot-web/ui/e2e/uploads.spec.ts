@@ -26,8 +26,8 @@ const names = (on: Page | Locator) => expect.poll(() => sent(on).evaluateAll((al
 const sha256 = (data: Buffer) => createHash("sha256").update(data).digest("hex");
 
 test("E3-01 a file that is picked, one that is pasted and one that is dropped go with the text @webkit", async ({ server }) => {
-  const mia = await server.setup(), ben = await server.join("ben", "Ben Okafor");
-  const page = await mia.open("/c/1"), his = await ben.open("/c/1");
+  const sanne = await server.setup(), ben = await server.join("ben", "Ben Okafor");
+  const page = await sanne.open("/c/1"), his = await ben.open("/c/1");
   await expect(box(his)).toBeVisible();
   const [plan, photo, wide] = [bytes("frame plan.pdf", 400_000, "application/pdf"), picture("photo.png", 60, 90), picture("wide.png", 200, 40)];
 
@@ -75,7 +75,7 @@ test("E3-01 a file that is picked, one that is pasted and one that is dropped go
   await expect(tiles(page)).toHaveCount(0);
   await button(page, "Send to thread").click();
   await names(pane).toEqual(["frame plan.pdf", "photo.png", "wide.png", "wide.png"]); // the first three are of the root
-  const { id } = await mia.api("dm.open", { users: ["ben"] });
+  const { id } = await sanne.api("dm.open", { users: ["ben"] });
   await page.goto(`/c/${id}`);
   await pick(page, [photo]);
   await expect(tiles(page, "Message Ben Okafor")).toHaveCount(1);
@@ -86,7 +86,7 @@ test("E3-01 a file that is picked, one that is pasted and one that is dropped go
 test.describe("with a limit of 1 MB", () => {
   test.use({ serve: { env: { MOOT_MAX_UPLOAD: "1000000" } } });
   test("E3-02 a file that is too large is not uploaded, and all else stays", async ({ server }) => {
-    const mia = await server.setup(), page = await mia.open("/c/1"), asked: string[] = [];
+    const sanne = await server.setup(), page = await sanne.open("/c/1"), asked: string[] = [];
     page.on("request", (request) => { if (request.url().includes("/api/v1/files")) asked.push(new URL(request.url()).searchParams.get("name")!); });
     await box(page).fill("Both of them.");
     await pick(page, [bytes("film.mp4", 2_000_000), bytes("small.zip", 1000), bytes("nothing.txt", 0)]);
@@ -108,8 +108,8 @@ test.describe("with a limit of 1 MB", () => {
 });
 
 test("E3-03 the connection breaks half way: the file says so, and goes the second time", async ({ server }) => {
-  const mia = await server.setup(), page = await mia.open("/c/1");
-  mia.expectErrors(/ERR_CONNECTION_/, /ERR_EMPTY_RESPONSE/, /ERR_INCOMPLETE_CHUNKED/, /WebSocket/);
+  const sanne = await server.setup(), page = await sanne.open("/c/1");
+  sanne.expectErrors(/ERR_CONNECTION_/, /ERR_EMPTY_RESPONSE/, /ERR_INCOMPLETE_CHUNKED/, /WebSocket/);
   const line = await page.context().newCDPSession(page);
   await line.send("Network.enable");
   const speed = (uploadThroughput: number) => line.send("Network.emulateNetworkConditions", { offline: false, latency: 0, downloadThroughput: -1, uploadThroughput });
@@ -135,12 +135,12 @@ test("E3-03 the connection breaks half way: the file says so, and goes the secon
   await expect(message(page, "Look at this.")).toBeVisible();
   await expect(sent(page)).toHaveText(["film.mp43 MB"]);
   // The page shows it before the server has it.
-  await expect(async () => expect((await mia.api("message.list", { channel: 1 })).items.map(({ files }) => files.map(({ name, size }) => [name, size]))).toEqual([[["film.mp4", 3_000_000]]])).toPass();
+  await expect(async () => expect((await sanne.api("message.list", { channel: 1 })).items.map(({ files }) => files.map(({ name, size }) => [name, size]))).toEqual([[["film.mp4", 3_000_000]]])).toPass();
 });
 
 test("what is sent during an upload waits for it, also in another conversation, until Esc takes it back", async ({ server }) => {
-  const mia = await server.setup(), page = await mia.open("/c/1");
-  const other = await mia.api("channel.create", { name: "other" });
+  const sanne = await server.setup(), page = await sanne.open("/c/1");
+  const other = await sanne.api("channel.create", { name: "other" });
   const held: (() => void)[] = [];
   await page.route(UPLOAD, async (route) => { await new Promise<void>((go) => held.push(go)); await route.continue(); });
 
@@ -163,13 +163,13 @@ test("what is sent during an upload waits for it, also in another conversation, 
   await box(page, "other").fill("Something else");
   await expect(composer(page, "Message #other").getByRole("listitem")).toHaveCount(0);
   held[0]!();
-  await expect(async () => expect((await mia.api("message.list", { channel: 1 })).items.map(({ text, files }) => [text, files.length])).toEqual([["With the file.", 1]])).toPass();
+  await expect(async () => expect((await sanne.api("message.list", { channel: 1 })).items.map(({ text, files }) => [text, files.length])).toEqual([["With the file.", 1]])).toPass();
   await expect(box(page, "other")).toHaveValue("Something else");
   await page.getByRole("navigation").getByRole("link", { name: "general" }).click();
   await expect(message(page, "With the file.")).toHaveCount(1);
   await expect(box(page)).toHaveValue("");
   await expect(tiles(page)).toHaveCount(0);
-  expect((await mia.api("message.list", { channel: other.id })).items).toEqual([]);
+  expect((await sanne.api("message.list", { channel: other.id })).items).toEqual([]);
 
   // Without the file it is another message, which does not go by itself.
   await pick(page, [bytes("b.zip", 100)]);
@@ -201,9 +201,9 @@ test("what is sent during an upload waits for it, also in another conversation, 
 });
 
 test("a message that did not go because of its file says so to who has left the conversation, and one with files is there after a reload", async ({ server }) => {
-  const mia = await server.setup(), page = await mia.open("/c/1");
-  mia.expectErrors(/ERR_FAILED/, /503/, /ERR_CONNECTION/);
-  await mia.api("channel.create", { name: "other" });
+  const sanne = await server.setup(), page = await sanne.open("/c/1");
+  sanne.expectErrors(/ERR_FAILED/, /503/, /ERR_CONNECTION/);
+  await sanne.api("channel.create", { name: "other" });
   const go = Promise.withResolvers<void>();
   await page.route(UPLOAD, async (route) => { await go.promise; await route.abort(); });
   await pick(page, [bytes("a.zip", 100)]);
@@ -228,12 +228,12 @@ test("a message that did not go because of its file says so to who has left the 
   await names(page).toEqual(["a.zip"]);
   await button(page, "Try again").click();
   await expect(page.getByText("Not sent.")).toHaveCount(0);
-  await expect(async () => expect((await mia.api("message.list", { channel: 1 })).items.map(({ text, files }) => [text, files.map(({ name }) => name)])).toEqual([["With the file.", ["a.zip"]]])).toPass();
+  await expect(async () => expect((await sanne.api("message.list", { channel: 1 })).items.map(({ text, files }) => [text, files.map(({ name }) => name)])).toEqual([["With the file.", ["a.zip"]]])).toPass();
 });
 
 test("three files on a phone are all there to see, and of more the one that failed comes into view", async ({ server }) => {
-  const mia = await server.setup(), page = await mia.open("/c/1", { size: "phone" });
-  mia.expectErrors(/ERR_FAILED/);
+  const sanne = await server.setup(), page = await sanne.open("/c/1", { size: "phone" });
+  sanne.expectErrors(/ERR_FAILED/);
   await page.route("**/api/v1/files?name=5.zip*", (route) => route.abort());
   const list = composer(page).getByRole("list", { name: "Files" });
   /** How far the list shows this one, with the 8 px in which it fades left out. */
@@ -254,8 +254,8 @@ test("three files on a phone are all there to see, and of more the one that fail
 });
 
 test("a thread that goes leaves its files to the channel, and a text that is pasted is a text", async ({ server }) => {
-  const mia = await server.setup(), ben = await server.join("ben", "Ben Okafor"), root = await ben.api("message.send", { channel: 1, text: "The rack" });
-  const page = await mia.open(`/c/1/t/${root.id}`), reply = page.getByRole("textbox", { name: "Reply in thread" });
+  const sanne = await server.setup(), ben = await server.join("ben", "Ben Okafor"), root = await ben.api("message.send", { channel: 1, text: "The rack" });
+  const page = await sanne.open(`/c/1/t/${root.id}`), reply = page.getByRole("textbox", { name: "Reply in thread" });
   await reply.fill("Here it is.");
   await give(reply, ["paste"], [picture("image.png", 20, 20)], "Rack\t15 kg"); // Office: a picture of what is copied beside it
   await expect(tiles(page, "Reply in thread")).toHaveCount(0);
@@ -269,7 +269,7 @@ test("a thread that goes leaves its files to the channel, and a text that is pas
 });
 
 test("on a phone files are picked, sent and taken off with a finger", async ({ server }) => {
-  const mia = await server.setup(), page = await mia.open("/c/1", { size: "phone" });
+  const sanne = await server.setup(), page = await sanne.open("/c/1", { size: "phone" });
   const chooser = page.waitForEvent("filechooser");
   await button(page, "Add files").tap();
   await (await chooser).setFiles([picture("one.png", 30, 30), bytes("two.zip", 100)]);
@@ -278,7 +278,7 @@ test("on a phone files are picked, sent and taken off with a finger", async ({ s
   const gone = page.waitForResponse("**/api/v1/file.delete"); // the server had it already
   await button(page, "Remove two.zip").tap();
   const { file_id } = (await gone).request().postDataJSON() as { file_id: number };
-  await expect(mia.api("file.show", { file_id })).rejects.toThrow("not_found");
+  await expect(sanne.api("file.show", { file_id })).rejects.toThrow("not_found");
   await expect(tiles(page)).toHaveCount(1);
   await send(page, "One");
   await names(page).toEqual(["one.png"]);

@@ -36,16 +36,16 @@ const subscribes = (page: Page) => page.waitForRequest(/\/api\/v1\/push\.keep$/)
 
 /** Ben, who is in a second workspace too: `/other`. */
 async function inTwo(server: TestServer) {
-  const mia = await server.setup(), ben = await server.join("ben", "Ben Okafor");
-  await mia.api("workspace.create", { name: "Other", address: "other" });
-  const { url } = await mia.in("/other")("invite.create", {});
+  const sanne = await server.setup(), ben = await server.join("ben", "Ben Okafor");
+  await sanne.api("workspace.create", { name: "Other", address: "other" });
+  const { url } = await sanne.in("/other")("invite.create", {});
   await ben.api("invite.join", { url });
-  return { mia, ben };
+  return { sanne, ben };
 }
 
 test("E5-07 push", async ({ server }) => {
-  const mia = await server.setup(), ben = await server.join("ben", "Ben Okafor");
-  const { id } = await mia.api("message.send", { channel: 1, text: "The new rack is in." });
+  const sanne = await server.setup(), ben = await server.join("ben", "Ben Okafor");
+  const { id } = await sanne.api("message.send", { channel: 1, text: "Version 2.4 is live." });
   const page = await device(ben), asked = subscribes(page);
   await expect(toggle(page)).not.toBeChecked();
   await toggle(page).click();
@@ -53,14 +53,14 @@ test("E5-07 push", async ({ server }) => {
   await expect(toggle(page)).toBeChecked();
   await expect.poll(() => subscribed(page)).toEqual(["/test/"]);
 
-  const push = { title: "Mia Larsen in #general", body: "The new rack is in.", tag: `1-message-${id}`, url: `/test/c/1?m=${id}` };
+  const push = { title: "Sanne de Vries in #general", body: "Version 2.4 is live.", tag: `1-message-${id}`, url: `/test/c/1?m=${id}` };
   expect(await deliver(page, "/test", push)).toEqual([push]);
 
   // Pressing it brings the page to the message, without loading it again.
   await page.evaluate(() => Object.assign(window, { same: true }));
   expect(await pressNotification(page, "/test")).toEqual({ opened: [], left: 0 });
   await expect(page).toHaveURL(server.at(`/c/1?m=${id}`));
-  await expect(message(page, "The new rack is in.")).toBeInViewport();
+  await expect(message(page, "Version 2.4 is live.")).toBeInViewport();
   expect(await page.evaluate(() => "same" in window)).toBe(true);
 
   // On after a reload too, and this session says it again: the server forgets a push together with its session.
@@ -78,7 +78,7 @@ test("E5-07 push", async ({ server }) => {
 test("a notification opens a window when only another workspace is open, and the page there stays", async ({ server }) => {
   const { ben } = await inTwo(server), page = await device(ben);
   await turnOn(page);
-  await deliver(page, "/test", { title: "Mia Larsen · Test", body: "Hi", tag: "1-message-9", url: "/test/c/1?m=9" });
+  await deliver(page, "/test", { title: "Sanne de Vries · Test", body: "Hi", tag: "1-message-9", url: "/test/c/1?m=9" });
   await page.goto(`${server.url}/other${PAGE}`);
   await expect(toggle(page)).not.toBeChecked();
   expect(await pressNotification(page, "/test")).toEqual({ opened: ["/test/c/1?m=9"], left: 0 });
@@ -93,8 +93,8 @@ test("E5-08 push for one workspace", async ({ server }) => {
   await expect(other.getByText("For Other only.")).toBeVisible();
   await expect(toggle(other)).not.toBeChecked();
   expect(await subscribed(other)).toEqual(["/test/"]);
-  await deliver(page, "/test", { title: "Mia Larsen in #secret", body: "The salary list", tag: "1-message-9", url: "/test/c/2?m=9" });
-  expect(await shown(page)).toEqual(["Mia Larsen in #secret"]);
+  await deliver(page, "/test", { title: "Sanne de Vries in #secret", body: "The salary list", tag: "1-message-9", url: "/test/c/2?m=9" });
+  expect(await shown(page)).toEqual(["Sanne de Vries in #secret"]);
 
   ben.expectErrors(SIGNED_OUT_ON_RESET);
   await page.keyboard.press("ControlOrMeta+k");
@@ -113,7 +113,7 @@ test("E5-08 push for one workspace", async ({ server }) => {
 for (const open of [true, false]) test(`a session that is ended from another device leaves no notification on this one, and what he chose here stays: moot is ${open ? "open" : "opened again"}`, async ({ server }) => {
   const { ben } = await inTwo(server), page = await device(ben);
   await turnOn(page);
-  await deliver(page, "/test", { title: "Mia Larsen in #secret", body: "The salary list", tag: "1-message-9", url: "/test/c/2?m=9" });
+  await deliver(page, "/test", { title: "Sanne de Vries in #secret", body: "The salary list", tag: "1-message-9", url: "/test/c/2?m=9" });
   const { items } = await ben.api("auth.list_sessions", {});
   if (!open) await page.goto("about:blank");
   for (const { id, current } of items) if (!current) await ben.api("auth.revoke_session", { session_id: id });
@@ -130,14 +130,14 @@ for (const open of [true, false]) test(`a session that is ended from another dev
 });
 
 test("what somebody else had on in this browser goes", async ({ server }) => {
-  const mia = await server.setup(), ben = await server.join("ben", "Ben Okafor"), page = await device(ben);
+  const sanne = await server.setup(), ben = await server.join("ben", "Ben Okafor"), page = await device(ben);
   await turnOn(page);
-  await deliver(page, "/test", { title: "Mia Larsen in #secret", body: "The salary list", tag: "1-message-9", url: "/test/c/2?m=9" });
+  await deliver(page, "/test", { title: "Sanne de Vries in #secret", body: "The salary list", tag: "1-message-9", url: "/test/c/2?m=9" });
   // The browser has taken the subscription back: what it shows is still there.
   await page.evaluate(() => localStorage.removeItem("fake-push:/test/"));
   // His session ends without a word to this page: it keeps what is his for when he is back. Then she comes.
   await page.goto("about:blank");
-  await signIn(page.context(), server, mia);
+  await signIn(page.context(), server, sanne);
   const calls: string[] = [];
   page.on("request", (request) => { if (request.url().includes("/push.")) calls.push(request.url()); });
   await page.goto(PAGE);
@@ -148,7 +148,7 @@ test("what somebody else had on in this browser goes", async ({ server }) => {
 
 /** Ben turns them on in both of his workspaces, and leaves without signing out. */
 async function leftOn(server: TestServer) {
-  const { mia, ben } = await inTwo(server), page = await device(ben);
+  const { sanne, ben } = await inTwo(server), page = await device(ben);
   await turnOn(page);
   await page.goto(`${server.url}/other${PAGE}`);
   await turnOn(page, "/other");
@@ -157,7 +157,7 @@ async function leftOn(server: TestServer) {
   await page.goto(PAGE);
   await again;
   expect((await subscribed(page)).sort()).toEqual(["/other/", "/test/"]);
-  return { mia, page };
+  return { sanne, page };
 }
 
 test("somebody else signs in with a link: what was on goes in every workspace, also where they are not", async ({ server }) => {
@@ -174,19 +174,19 @@ test("somebody else signs in with a link: what was on goes in every workspace, a
 });
 
 test("what somebody else had on goes on a page of the server too", async ({ server }) => {
-  const { mia, page } = await leftOn(server);
+  const { sanne, page } = await leftOn(server);
   await page.goto("about:blank");
-  await signIn(page.context(), server, mia);
+  await signIn(page.context(), server, sanne);
   await page.goto("/server/people");
   await expect.poll(() => subscribed(page)).toEqual([]);
 });
 
 test("what somebody else had on goes on the next page when the first one was left before it was done", async ({ server }) => {
-  const { mia, page } = await leftOn(server), holds = await page.context().newPage();
+  const { sanne, page } = await leftOn(server), holds = await page.context().newPage();
   await holds.goto(server.worker ? `${server.url}/api/v1/openapi.json` : `${server.url}/healthz`);
   await holds.evaluate(() => new Promise<void>((held) => { void navigator.locks.request("moot.push", () => { held(); return new Promise(() => {}); }); }));
   await page.goto("about:blank");
-  await signIn(page.context(), server, mia);
+  await signIn(page.context(), server, sanne);
   await page.goto(PAGE);
   await expect(toggle(page)).not.toBeChecked(); // what was his is forgotten here, and his subscriptions are still there
   expect(await subscribed(page)).toHaveLength(2);
@@ -197,7 +197,7 @@ test("what somebody else had on goes on the next page when the first one was lef
 });
 
 test("blocked: the page says why, and takes the switch away", async ({ server }) => {
-  const mia = await server.setup(), page = await device(mia, PAGE, true);
+  const sanne = await server.setup(), page = await device(sanne, PAGE, true);
   await toggle(page).focus();
   await page.keyboard.press("Space"); // a headless browser refuses for whoever is asked
   await expect(page.getByText(BLOCKED)).toBeVisible();
@@ -209,8 +209,8 @@ test("blocked: the page says why, and takes the switch away", async ({ server })
 });
 
 test("a server that does not answer turns nothing on, and nothing off", async ({ server }) => {
-  const mia = await server.setup(), page = await device(mia);
-  mia.expectErrors(/500/);
+  const sanne = await server.setup(), page = await device(sanne);
+  sanne.expectErrors(/500/);
   const fails = (op: string) => page.route(`**/api/v1/${op}`, (route) => route.fulfill({ status: 500, json: { error: { code: "internal", message: "It broke." } } }));
   await fails("push.keep");
   await toggle(page).click();
@@ -227,7 +227,7 @@ test("a server that does not answer turns nothing on, and nothing off", async ({
 });
 
 test("who leaves the page while it is on its way finds it done on the next one", async ({ server }) => {
-  const mia = await server.setup(), page = await device(mia);
+  const sanne = await server.setup(), page = await device(sanne);
   /** Presses the switch, and leaves before the server has answered. */
   const leave = async (op: string) => {
     const asked = page.waitForRequest(`**/api/v1/${op}`);
@@ -254,7 +254,7 @@ const iPhone = (page: Page, onHomeScreen: boolean) => page.context().addInitScri
 
 test("an iPhone has to have moot on its Home Screen first", async ({ server }) => {
   const INSTALL = "To get notifications on this device, add moot to your Home Screen: Share, then Add to Home Screen. Then open it there and turn them on.";
-  const mia = await server.setup(), page = await mia.open("about:blank", { size: "phone" });
+  const sanne = await server.setup(), page = await sanne.open("about:blank", { size: "phone" });
   await iPhone(page, false);
   await page.goto(PAGE);
   await expect(page.getByText(INSTALL)).toBeVisible();
@@ -269,7 +269,7 @@ test("an iPhone has to have moot on its Home Screen first", async ({ server }) =
 });
 
 test("blocked on an iPhone: an app on the Home Screen has no site settings, so it is sent to the Settings app", async ({ server }) => {
-  const mia = await server.setup(), page = await mia.open("about:blank", { size: "phone" });
+  const sanne = await server.setup(), page = await sanne.open("about:blank", { size: "phone" });
   await iPhone(page, true);
   await page.goto(PAGE);
   await toggle(page).click(); // a headless browser refuses for whoever is asked
@@ -278,8 +278,8 @@ test("blocked on an iPhone: an app on the Home Screen has no site settings, so i
 });
 
 test("your own level holds for every channel without one of its own, live", async ({ server }) => {
-  const mia = await server.setup(), ben = await server.join("ben", "Ben Okafor");
-  await mia.api("channel.create", { name: "random" });
+  const sanne = await server.setup(), ben = await server.join("ben", "Ben Okafor");
+  await sanne.api("channel.create", { name: "random" });
   await ben.api("channel.join", { channel: "random" });
   await ben.api("channel.set_notify", { channel: "random", notify: "all" });
   const page = await ben.open(PAGE), second = await ben.open(PAGE);
@@ -297,8 +297,8 @@ test("your own level holds for every channel without one of its own, live", asyn
 });
 
 test("E7-20 notifications off on all devices stay off on each of them, until somebody turns them on there", async ({ browser, server }) => {
-  const mia = await server.setup(), ben = await server.join("ben", "Ben Okafor"), phone = new Person(browser, server, ben);
-  await mia.api("message.send", { channel: 1, text: "Hi" });
+  const sanne = await server.setup(), ben = await server.join("ben", "Ben Okafor"), phone = new Person(browser, server, ben);
+  await sanne.api("message.send", { channel: 1, text: "Hi" });
   const page = await device(ben), other = await device(phone), ends = page.waitForRequest(/\/api\/v1\/push\.unsubscribe$/), all = (one: Page) => one.getByRole("button", { name: "Turn off on all my devices" });
   await turnOn(page);
   await turnOn(other);
@@ -335,7 +335,7 @@ test("E7-20 notifications off on all devices stay off on each of them, until som
 });
 
 test("the bell says when this device shows no notifications, and turns them on", async ({ server }) => {
-  const mia = await server.setup(), ben = await server.join("ben", "Ben Okafor"), his = await device(ben, "/c/1"), menu = his.getByRole("menu");
+  const sanne = await server.setup(), ben = await server.join("ben", "Ben Okafor"), his = await device(ben, "/c/1"), menu = his.getByRole("menu");
   const OFF = "Notifications are off on this device.", on = menu.getByRole("menuitem", { name: "Turn on notifications" });
   await bell(his).click();
   await expect(menu.getByText(OFF)).toBeVisible();
@@ -358,14 +358,14 @@ test("the bell says when this device shows no notifications, and turns them on",
   await expect.poll(() => subscribed(his)).toEqual(["/test/"]);
 
   // Who cannot have them reads why.
-  const hers = await device(mia, "/c/1", true);
+  const hers = await device(sanne, "/c/1", true);
   await choose(hers, "Mentions");
   await bell(hers).click();
   await expect(hers.getByRole("menu").getByText(BLOCKED)).toBeVisible();
 });
 
 test("the bell turns pushes on for who wants to hear something, and says why when it cannot", async ({ server }) => {
-  const mia = await server.setup(), ben = await server.join("ben", "Ben Okafor"), his = await device(ben, "/c/1");
+  const sanne = await server.setup(), ben = await server.join("ben", "Ben Okafor"), his = await device(ben, "/c/1");
   await choose(his, "Nothing");
   const asked = subscribes(his);
   await choose(his, "Every message");
@@ -384,7 +384,7 @@ test("the bell turns pushes on for who wants to hear something, and says why whe
   await expect.poll(async () => (await ben.api("channel.show", { channel: 1 })).me?.notify).toBe("mentions");
   expect(calls).toBe(0);
 
-  const hers = await device(mia, "/c/1", true);
+  const hers = await device(sanne, "/c/1", true);
   await choose(hers, "Mentions"); // it has that already, and she has not been asked yet
   await expect(hers.getByText(BLOCKED)).toBeVisible();
 });

@@ -1,6 +1,6 @@
 import type { Locator, Page } from "@playwright/test";
 import { expect, passkeys, test } from "./fixtures";
-import { MIA, Person, PRIYA } from "./person";
+import { SANNE, Person, PRIYA } from "./person";
 
 // Access tokens (ui.md, 5.13). What a program does with one: crates/moot/tests/cli.rs.
 
@@ -14,7 +14,7 @@ const withToken = (url: string, token: string) =>
   fetch(`${url}/test/api/v1/client.boot`, { method: "POST", headers: { "content-type": "application/json", authorization: `Bearer ${token}` }, body: "{}" });
 
 test("a new token is shown once, works, and stops when it is revoked", async ({ server }) => {
-  const mia = await server.setup(), page = await mia.open("/settings");
+  const sanne = await server.setup(), page = await sanne.open("/settings");
   await page.getByRole("link", { name: "Access tokens" }).click();
   await expect(page).toHaveTitle("Access tokens · Test");
   await expect(page.getByRole("heading", { name: "No tokens yet" })).toBeVisible();
@@ -91,7 +91,7 @@ test("a new token is shown once, works, and stops when it is revoked", async ({ 
 });
 
 test("on a small phone the days of Manage come into view, and what is wrong with them", async ({ server }) => {
-  const mia = await server.setup(), page = await mia.open("/settings/tokens", { size: "phone" });
+  const sanne = await server.setup(), page = await sanne.open("/settings/tokens", { size: "phone" });
   await page.setViewportSize({ width: 360, height: 640 });
   await button(page, "New token").click();
   const manage = page.getByRole("radio", { name: "Manage", exact: true }), line = dialog(page).getByText("After that it can still write.");
@@ -112,7 +112,7 @@ test("on a small phone the days of Manage come into view, and what is wrong with
 });
 
 test("the page of the server is for everybody, also on a phone @webkit", async ({ server }) => {
-  const mia = await server.setup(), ben = await server.join("ben", "Ben Okafor");
+  const sanne = await server.setup(), ben = await server.join("ben", "Ben Okafor");
   const his = await ben.open(`${server.url}/account/tokens`, { size: "phone" });
   await expect(his.getByRole("main", { name: "Access tokens of the server" })).toContainText("It opens no workspace.");
   await button(his, "New token").tap();
@@ -125,7 +125,7 @@ test("the page of the server is for everybody, also on a phone @webkit", async (
   await expect(his).toHaveURL(`${server.url}/test`);
 
   // A server admin comes there from the workspaces, and back to them.
-  const hers = await mia.open(`${server.url}/server/workspaces`, { size: "phone" });
+  const hers = await sanne.open(`${server.url}/server/workspaces`, { size: "phone" });
   await hers.getByRole("link", { name: /^Access tokens/ }).tap();
   await expect(hers.getByRole("main", { name: "Access tokens of the server" })).toBeFocused();
   await button(hers, "New token").tap();
@@ -136,9 +136,9 @@ test("the page of the server is for everybody, also on a phone @webkit", async (
 });
 
 test("the page of the server when nobody is signed in, and when the list does not come", async ({ page, server, expectErrors }) => {
-  const mia = await server.setup();
+  const sanne = await server.setup();
   expectErrors(/401/, /503/);
-  await passkeys(page, mia);
+  await passkeys(page, sanne);
   await page.route("**/api/v1/account.list_tokens", (route) => route.fulfill({ status: 503 }));
   await page.goto(`${server.url}/account/tokens`);
   await expect(page).toHaveURL(`${server.url}/login`);
@@ -154,13 +154,13 @@ test.describe("a session that is not fresh @clock", () => {
   test.use({ serve: { env: { MOOT_TEST_NOW: String(NOW) } } });
 
   test("asks for the passkey, and then the token is there", async ({ server }) => {
-    const mia = await server.setup(), page = await mia.open("about:blank");
-    await passkeys(page, mia);
+    const sanne = await server.setup(), page = await sanne.open("about:blank");
+    await passkeys(page, sanne);
     await server.stop();
     await server.start({ MOOT_TEST_NOW: String(LATER) });
     await page.clock.setFixedTime(LATER);
     await page.goto("/settings/tokens");
-    mia.expectErrors(/403/);
+    sanne.expectErrors(/403/);
     const again = page.getByRole("alertdialog", { name: "Use your passkey again" });
     const create = async () => {
       await button(page, "New token").click();
@@ -190,29 +190,29 @@ test.describe("in the demo", () => {
   test.use({ serve: { kind: "team" } });
 
   test("everybody has their own, and on a phone Revoke is behind ⋯", async ({ browser, server }) => {
-    const mia = new Person(browser, server, MIA), priya = new Person(browser, server, PRIYA);
-    const page = await mia.open("/settings", { size: "phone" }), hers = await priya.open("/settings/tokens");
+    const sanne = new Person(browser, server, SANNE), priya = new Person(browser, server, PRIYA);
+    const page = await sanne.open("/settings", { size: "phone" }), hers = await priya.open("/settings/tokens");
     await expect(hers.getByRole("heading", { name: "No tokens yet" })).toBeVisible();
     await page.getByRole("link", { name: "Access tokens" }).tap();
-    await expect(tokens(page)).toHaveText([/^laptopWrite · Last used (today|yesterday)/, /^stock-count scriptRead · Not used yet/, /^clean-upManage until \d+\s.* · Last used (today|yesterday)/]);
-    mia.expectErrors(/500/);
+    await expect(tokens(page)).toHaveText([/^laptopWrite · Last used (today|yesterday)/, /^daily reportRead · Not used yet/, /^clean-upManage until \d+\s.* · Last used (today|yesterday)/]);
+    sanne.expectErrors(/500/);
     await page.route("**/api/v1/token.revoke", (route) => route.fulfill({ status: 500 }), { times: 1 });
-    await tokens(page).getByRole("button", { name: "More about stock-count script, Read · Not used yet" }).tap();
+    await tokens(page).getByRole("button", { name: "More about daily report, Read · Not used yet" }).tap();
     await page.getByRole("menuitem", { name: "Revoke" }).tap();
-    const revoke = page.getByRole("alertdialog", { name: "Revoke “stock-count script”?" }).getByRole("button", { name: "Revoke" });
+    const revoke = page.getByRole("alertdialog", { name: "Revoke “daily report”?" }).getByRole("button", { name: "Revoke" });
     await revoke.tap();
     await expect(page.getByRole("alert")).toHaveText("That didn’t work. Try again.");
     await revoke.tap();
     await expect(tokens(page)).toHaveText([/^laptop/, /^clean-up/]);
-    for (const person of [mia, priya]) {
+    for (const person of [sanne, priya]) {
       expect(person.watch.take()).toEqual([]);
       await person.close();
     }
   });
 
   test("tokens that do not come: say so, and try again", async ({ browser, server }) => {
-    const mia = new Person(browser, server, MIA), page = await mia.open("about:blank");
-    mia.expectErrors(/500/);
+    const sanne = new Person(browser, server, SANNE), page = await sanne.open("about:blank");
+    sanne.expectErrors(/500/);
     await page.route("**/api/v1/token.list", (route) => route.fulfill({ status: 500 }));
     await page.goto("/settings/tokens");
     await expect(page.getByRole("heading", { name: "Can’t load the access tokens" })).toBeVisible();
@@ -220,6 +220,6 @@ test.describe("in the demo", () => {
     await button(page, "Try again").click();
     await expect(tokens(page)).toHaveCount(3);
     await expect(page.getByRole("main")).toBeFocused();
-    await mia.close();
+    await sanne.close();
   });
 });

@@ -20,7 +20,7 @@ test("the offline file makes a setup key or a timed rescue key", async ({ page }
         await page.getByRole("button", { name: "Make rescue key" }).click();
         await expect(page.getByRole("button", { name: "Copy Worker secret" })).toBeHidden();
       }
-      await page.getByLabel(/handle/).fill("mia");
+      await page.getByLabel(/handle/).fill("sanne");
     }
     // Check inside the page. Return no secrets, even in a failing assertion.
     expect(await page.evaluate(purpose => {
@@ -33,7 +33,7 @@ test("the offline file makes a setup key or a timed rescue key", async ({ page }
       if ([document.documentElement.outerHTML, location.href, JSON.stringify(history.state)].some(text => text.includes(key))) return false;
       if (purpose === "setup") return key === binding;
       const time = Number(binding.split(":")[1]);
-      return binding === `mia:${time}:${key}` && time >= start && time <= Date.now();
+      return binding === `sanne:${time}:${key}` && time >= start && time <= Date.now();
     }, purpose)).toBe(true);
     await expect(page.getByText(`MOOT_${purpose.toUpperCase()}_KEY`)).toBeVisible();
   }

@@ -5,18 +5,18 @@ import { passkeysAsInSafari } from "./person";
 // What every other test leans on: a server of its own, and a page that cannot hide a fault.
 
 test("the app opens @webkit", async ({ server }) => {
-  const mia = await server.setup(), page = await mia.open("/");
+  const sanne = await server.setup(), page = await sanne.open("/");
   await expect(page.getByRole("main", { name: "#general" })).toBeVisible();
   expect(await page.evaluate(() => navigator.language)).toBe("en-US"); // what playwright.config.ts says holds here too
 });
 
 test("a person has tabs of one browser, and a phone is another one", async ({ server }) => {
-  const mia = await server.setup(), page = await mia.open("/"), tab = await mia.open("/settings"), phone = await mia.open("/", { size: "phone" });
+  const sanne = await server.setup(), page = await sanne.open("/"), tab = await sanne.open("/settings"), phone = await sanne.open("/", { size: "phone" });
   await expect(tab.getByRole("heading", { name: "Profile" })).toBeVisible();
   expect(tab.context()).toBe(page.context());
   expect(phone.context()).not.toBe(page.context());
   await expect(phone.getByRole("link", { name: "general" })).toBeVisible();
-  expect((await mia.api("client.boot", {})).me.user.name).toBe("Mia Larsen");
+  expect((await sanne.api("client.boot", {})).me.user.name).toBe("Sanne de Vries");
 });
 
 test("a server stops and comes back on the same folder and port", async ({ page, server, expectErrors }) => {
@@ -34,7 +34,7 @@ test("a server stops and comes back on the same folder and port", async ({ page,
   await server.start();
   await server.restart();
   expect(server.url).toBe(url);
-  if (owner) expect((await owner.api("client.boot", {})).me.user.name).toBe("Mia Larsen");
+  if (owner) expect((await owner.api("client.boot", {})).me.user.name).toBe("Sanne de Vries");
   else expect(existsSync(`${server.dir}/server.db`)).toBe(true);
   await page.goto("/kit/lists");
   await expect(page.getByRole("heading", { name: "Lists" })).toBeVisible();

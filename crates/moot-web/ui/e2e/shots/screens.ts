@@ -5,7 +5,7 @@ import type { TestServer } from "../fixtures";
 import { bytes, give, picture } from "../given";
 import { type Passkey, passkeys, stranger, under } from "../passkey";
 import { pathOf, type Program, programOf, type Question } from "../program";
-import { callerOf, MIA, NOOR, PRIYA, signIn, TOM, VERA, type Who } from "../person";
+import { callerOf, SANNE, NOOR, PRIYA, signIn, DAAN, VERA, type Who } from "../person";
 import { fakePushService, subscribed } from "../push";
 import type { Serve } from "../server";
 import { forgetShifts } from "./scan";
@@ -22,7 +22,7 @@ export type Screen = {
   path: string | ((server: TestServer) => Promise<string>);
   /** The path is one of the server, and not of the workspace. */
   at?: "server";
-  /** Which server: the demo team, signed in as Mia, unless this and `as` say otherwise. */
+  /** Which server: the demo team, signed in as Sanne, unless this and `as` say otherwise. */
   server?: Serve["kind"];
   as?: "nobody" | Who;
   env?: Serve["env"];
@@ -67,9 +67,9 @@ const fails = (operation: string) => (page: Page) => page.route(`**/api/v1/${ope
 /** The file with the dialogs and the list of all channels never comes (`app/later.tsx`). */
 const noDialogs = (page: Page) => page.route("**/assets/later-parts*", () => {});
 
-/** An invite link, for somebody who is signed out. `ended`: Mia has cancelled it since. */
+/** An invite link, for somebody who is signed out. `ended`: Sanne has cancelled it since. */
 const inviteLink = (ended = false) => async (server: TestServer) => {
-  const api = callerOf(server, MIA), { url, invite } = await api("invite.create", {});
+  const api = callerOf(server, SANNE), { url, invite } = await api("invite.create", {});
   if (ended) await api("invite.revoke", { invite_id: invite.id });
   return url;
 };
@@ -90,7 +90,7 @@ const sameToken = (page: Page) => page.route("**/api/v1/token.create", async (ro
 });
 /** Those of the server: one of each kind, of which one was used. The day that Manage ends is that of the pictures. */
 const serverTokens = async (page: Page, server: TestServer) => {
-  const api = callerOf(server, MIA);
+  const api = callerOf(server, SANNE);
   for (const one of [{ name: "status page", may: "read" }, { name: "laptop", may: "write" }, { name: "clean-up of June", may: "manage", manage_days: 7 }] as const) await api("account.create_token", one);
   await page.route("**/api/v1/account.list_tokens", async (route) => {
     const response = await route.fetch(), list = (await response.json()) as Output<"account.list_tokens">;
@@ -104,14 +104,14 @@ const sameServerToken = (page: Page) => page.route("**/api/v1/account.create_tok
 /** The same for the address of a webhook. */
 const sameWebhook = (page: Page) => page.route("**/api/v1/webhook.create", async (route) => {
   const response = await route.fetch(), made = (await response.json()) as Output<"webhook.create">;
-  await route.fulfill({ response, json: { ...made, post_url: "https://chat.example.com/harbour-bikes/hooks/demo-webhook-not-real-000000000000000000000" } });
+  await route.fulfill({ response, json: { ...made, post_url: "https://chat.example.com/stroopwafel/hooks/demo-webhook-not-real-000000000000000000000" } });
 });
 const newWebhook = (kind: "Incoming" | "Outgoing") => async (page: Page) => {
   await press(page, "New webhook");
   await page.getByRole("menuitem", { name: `${kind} webhook` }).click();
   await page.getByRole("dialog", { name: `New ${kind.toLowerCase()} webhook` }).waitFor();
 };
-/** An item of the ⋯ of a passkey of Mia, or of somebody on the server. */
+/** An item of the ⋯ of a passkey of Sanne, or of somebody on the server. */
 const about = (name: string, item?: string) => async (page: Page) => {
   await page.getByRole("button", { name: `More about ${name}`, exact: true }).click();
   await page.getByRole("menuitem").first().waitFor();
@@ -125,32 +125,32 @@ const revokeLaptop = async (page: Page) => {
   await page.getByRole("alertdialog").waitFor();
 };
 /** A bot that signs in with tokens, of which one was used. */
-const stockBot = async (page: Page, server: TestServer) => {
-  const api = callerOf(server, MIA), { id: user } = await api("user.create_bot", { handle: "stock-bot", name: "Stock bot" });
-  for (const name of ["deploy script", "stock count"]) await api("token.create", { name, user });
+const reportBot = async (page: Page, server: TestServer) => {
+  const api = callerOf(server, SANNE), { id: user } = await api("user.create_bot", { handle: "report-bot", name: "Report bot" });
+  for (const name of ["deploy script", "daily report"]) await api("token.create", { name, user });
   await page.route("**/api/v1/token.list", async (route) => {
     const response = await route.fetch(), list = (await response.json()) as Output<"token.list">;
     await route.fulfill({ response, json: { ...list, items: list.items.map((one) => ({ ...one, last_used_at: one.name === "deploy script" ? 1_773_325_800_000 : null })) } });
   });
 };
-/** The page where Mia says yes to what a program asked for, with a token of hers that may manage. */
-const allowLink = (asks: (program: Program) => Promise<Question>) => async (server: TestServer) => pathOf(await asks(await programOf(server, callerOf(server, MIA))));
+/** The page where Sanne says yes to what a program asked for, with a token of hers that may manage. */
+const allowLink = (asks: (program: Program) => Promise<Question>) => async (server: TestServer) => pathOf(await asks(await programOf(server, callerOf(server, SANNE))));
 const asksForAWebhook = (program: Program) => program.asks("webhook.create", { kind: "incoming", name: "Deploys", channel: "deploys" });
 /** What a program asks for that has a token of the server, and is in no workspace. */
-const allowOnServer = (asks: (program: Program) => Promise<Question>) => async (server: TestServer) => pathOf(await asks(await programOf(server, callerOf(server, MIA), "laptop", "account.create_token")));
+const allowOnServer = (asks: (program: Program) => Promise<Question>) => async (server: TestServer) => pathOf(await asks(await programOf(server, callerOf(server, SANNE), "laptop", "account.create_token")));
 const ROWING = { name: "Canal Rowing Club", address: "canal-rowing" };
-const deleteRowing = (server: TestServer) => callerOf(server, MIA)("workspace.delete", { address: ROWING.address });
-/** A sign-in link for Mia. */
-const signInLink = async (server: TestServer) => (await callerOf(server, MIA)("account.sign_in_link", {})).url;
+const deleteRowing = (server: TestServer) => callerOf(server, SANNE)("workspace.delete", { address: ROWING.address });
+/** A sign-in link for Sanne. */
+const signInLink = async (server: TestServer) => (await callerOf(server, SANNE)("account.sign_in_link", {})).url;
 /** The same for the address of a workspace, which begins with that of the server. */
 const samePort = (page: Page) => page.getByText(/localhost:\d+/).evaluateAll((all) => { for (const { childNodes } of all) for (const text of childNodes) if (text.nodeValue) text.nodeValue = text.nodeValue.replace(/localhost:\d+/, "localhost:8484"); });
-/** A server that Mia has just set up, on which she is alone. */
+/** A server that Sanne has just set up, on which she is alone. */
 const ownServer = async (page: Page, server: TestServer) => { await signIn(page.context(), server, await server.setup()); };
 /** One that is set up, and nobody is signed in. */
 const setUp = (_: Page, server: TestServer) => server.setup();
 /** With a login provider. It is never asked: what comes from there is in the address, or in an answer of moot. */
-const HARBOUR_ID = { MOOT_OIDC_ISSUER: "http://localhost:1", MOOT_OIDC_CLIENT_ID: "moot", MOOT_OIDC_CLIENT_SECRET: "not-a-real-secret", MOOT_OIDC_NAME: "Harbour ID" };
-/** Account on such a server, for Mia, whose account is connected. `only`: and who has no passkey. */
+const STROOPWAFEL_ID = { MOOT_OIDC_ISSUER: "http://localhost:1", MOOT_OIDC_CLIENT_ID: "moot", MOOT_OIDC_CLIENT_SECRET: "not-a-real-secret", MOOT_OIDC_NAME: "Stroopwafel ID" };
+/** Account on such a server, for Sanne, whose account is connected. `only`: and who has no passkey. */
 const connected = (only = false) => async (page: Page, server: TestServer) => {
   await ownServer(page, server);
   await page.route("**/api/v1/account.show", async (route) => { const response = await route.fetch(); await route.fulfill({ response, json: { ...(await response.json()) as object, connected: true } }); });
@@ -166,7 +166,7 @@ const serverWarning = (page: Page) => page.route("**/api/v1/account.show", async
 const health = (state: "well" | "wrong" | "empty" | "log") => async (page: Page, server: TestServer) => {
   const wrong = state === "wrong", empty = state === "empty", at = 1_773_324_000_000;
   if (wrong) await serverWarning(page);
-  if (state === "log") await callerOf(server, MIA)("server.set_log", { log: "http=debug", slow: "200ms" });
+  if (state === "log") await callerOf(server, SANNE)("server.set_log", { log: "http=debug", slow: "200ms" });
   await page.route("**/api/v1/server.check", async (route) => {
     const response = await route.fetch(), check = await response.json() as Output<"server.check">;
     await route.fulfill({ response, json: {
@@ -188,7 +188,7 @@ const health = (state: "well" | "wrong" | "empty" | "log") => async (page: Page,
 
 /** An item of the menu behind the name of the workspace. */
 const workspaceMenu = async (page: Page) => {
-  await page.getByRole("button", { name: /^Harbour Bikes/ }).click();
+  await page.getByRole("button", { name: /^Stroopwafel Software/ }).click();
   await page.getByRole("menuitem").first().waitFor();
 };
 const newWorkspace = async (page: Page) => {
@@ -232,7 +232,7 @@ const from = async (page: Page, text = "") => {
   await page.getByRole("combobox", { name: "Find someone" }).fill(text);
   await page.getByRole("option").first().waitFor();
 };
-const byTom = async (page: Page) => { await from(page, "Tom"); await asks(page, () => page.getByRole("option", { name: "Tom Becker" }).click()); };
+const byDaan = async (page: Page) => { await from(page, "Daan"); await asks(page, () => page.getByRole("option", { name: "Daan Visser" }).click()); };
 const newChannel = async (page: Page) => {
   await page.getByRole("button", { name: "New channel" }).click();
   await page.getByRole("dialog", { name: "New channel" }).waitFor();
@@ -283,25 +283,25 @@ const reacted = async (page: Page) => {
   }
   await row.evaluate((el) => el.scrollIntoView({ block: "center" }));
 };
-/** The picker for one of Tom's messages, with this in its field. */
+/** The picker for one of Daan's messages, with this in its field. */
 const pick = (text = "") => async (page: Page) => {
   if (await page.evaluate(() => matchMedia("(pointer: coarse)").matches)) {
-    await actions(page, TOMS);
+    await actions(page, DAANS);
     await page.getByRole("menuitem", { name: "Another emoji" }).click();
   } else {
-    await message(page, TOMS).hover();
-    await page.getByRole("button", { name: "React to Tom Becker’s message" }).click();
+    await message(page, DAANS).hover();
+    await page.getByRole("button", { name: "React to Daan Visser’s message" }).click();
   }
   await page.getByRole("group", { name: "Flags" }).waitFor({ state: "attached" });
   if (text) await page.getByRole("combobox", { name: "Search emoji" }).fill(text);
 };
-/** In `#general`. The one of Mia follows close on another one of hers. */
-const MINE = "And Lee has started on the window. Go and see it from the street.", TOMS = "Helmets, please. Both of you.", EDITED = "We say 15. (edited)";
-const SENT = "I’ll bring the spare battery.";
+/** In `#general`. The one of Sanne follows close on another one of hers. */
+const MINE = "Next is the new dashboard for invoices. Lee has a first version on staging. Please try it, and put what you find in this thread.", DAANS = "Then I’ll take out the retry, so we notice if it ever comes back.", EDITED = "No new errors, and memory use is the same. (edited)";
+const SENT = "I’ll look at it after lunch.";
 
 /** The thread in `#general` with so many replies. */
 const threadOf = (count: number) => async (server: TestServer) => {
-  const api = callerOf(server, MIA), { id } = await api("channel.show", { channel: "general" }), { items } = await api("message.list", { channel: id, limit: 60 });
+  const api = callerOf(server, SANNE), { id } = await api("channel.show", { channel: "general" }), { items } = await api("message.list", { channel: id, limit: 60 });
   return `/c/${id}/t/${items.find(({ reply_count }) => reply_count === count)!.id}`;
 };
 const pane = (page: Page) => page.getByRole("complementary", { name: "Thread in #general" });
@@ -309,10 +309,10 @@ const inThread = (page: Page) => pane(page).locator("[data-slot=message-text]").
 /** Answers for a thread with this, and for the channel as always. */
 const forThread = (answer: (route: Route) => unknown) => (page: Page) =>
   page.route("**/api/v1/message.list", (route) => ((route.request().postDataJSON() as { thread_id?: number }).thread_id === undefined ? route.continue() : answer(route)));
-/** Priya has answered in a channel that Mia is not in. */
+/** Priya has answered in a channel that Sanne is not in. */
 const threadElsewhere = async (server: TestServer) => {
-  const api = callerOf(server, PRIYA), { id } = await api("channel.show", { channel: "photography" }), { items } = await api("message.list", { channel: id });
-  await api("message.send", { channel: id, thread_id: items.at(-1)!.id, text: "Can you show me on Friday?" });
+  const api = callerOf(server, PRIYA), { id } = await api("channel.show", { channel: "design" }), { items } = await api("message.list", { channel: id });
+  await api("message.send", { channel: id, thread_id: items.at(-1)!.id, text: "I can send you a picture of one on Friday." });
   return `/c/${id}/t/${items.at(-1)!.id}`;
 };
 /** The mouse goes to the toolbar of a message, and a finger to its sheet. */
@@ -321,13 +321,13 @@ const replyTo = (text: string) => async (page: Page) => {
   else { await message(page, text).hover(); await message(page, text).getByRole("button", { name: /^Reply in thread/ }).click(); }
   await pane(page).getByRole("separator", { name: "No replies yet" }).waitFor();
 };
-/** Tom answers in a thread of Mia while she is somewhere else, and then she goes there. */
+/** Daan answers in a thread of Sanne while she is somewhere else, and then she goes there. */
 const threadNews = async (page: Page, server: TestServer) => {
-  const api = callerOf(server, TOM), { id: channel } = await api("channel.show", { channel: "general" }), { items } = await api("message.list", { channel, limit: 60 });
+  const api = callerOf(server, DAAN), { id: channel } = await api("channel.show", { channel: "general" }), { items } = await api("message.list", { channel, limit: 60 });
   const back = page.getByRole("button", { name: /^Back to your conversations/ }), phone = await back.isVisible();
   // When she leaves before she has read `#website`, that one still counts.
   await (phone ? page.getByRole("button", { name: "Back to your conversations, 1 new for you" }) : page.getByRole("link", { name: "website", exact: true })).waitFor();
-  await api("message.send", { channel, thread_id: items.find(({ text }) => text === MINE)!.id, text: "The lamp is in. It looks great." });
+  await api("message.send", { channel, thread_id: items.find(({ text }) => text === MINE)!.id, text: "482 is merged. Lee, you can use the index now." });
   if (phone) await back.click();
   await page.getByRole("link", { name: "general, 1 new for you" }).click();
   await page.getByRole("button", { name: "New replies in a thread" }).waitFor();
@@ -341,12 +341,12 @@ const priyaTypes = async (page: Page, server: TestServer) => {
   await types();
   await page.getByText("Priya Nair is typing…").waitFor();
 };
-/** One page up in `#general`, and then Tom writes. */
+/** One page up in `#general`, and then Daan writes. */
 const scrolledUp = async (page: Page, server: TestServer) => {
   await page.getByRole("log").evaluate((el) => { el.scrollTop -= el.clientHeight; });
   await page.getByRole("button", { name: "Jump to latest" }).waitFor();
-  const api = callerOf(server, TOM), { channels } = await api("client.boot", {}), channel = channels.find(({ name }) => name === "general")!.id;
-  for (const text of ["Van is loaded.", "Leaving in ten minutes.", "Anyone need something from town?"]) await api("message.send", { channel, text });
+  const api = callerOf(server, DAAN), { channels } = await api("client.boot", {}), channel = channels.find(({ name }) => name === "general")!.id;
+  for (const text of ["The retry is out.", "All tests passed.", "Does anybody need something else from me today?"]) await api("message.send", { channel, text });
   await page.getByRole("button", { name: "3 new messages" }).waitFor();
 };
 
@@ -371,7 +371,7 @@ export const screens: Screen[] = [
       await press(page, "Use a setup key");
       await page.getByLabel("Setup key").fill("not-a-real-operator-key".padEnd(43, "_"));
       await press(page, "Continue");
-      await fill(page, { "Workspace name": "Harbour Bikes", "Your name": "Mia Larsen" });
+      await fill(page, { "Workspace name": "Stroopwafel Software", "Your name": "Sanne de Vries" });
       await make(page);
       await page.getByText(/That setup key didn’t work/).waitFor();
       await expect(page.getByLabel("Setup key")).toHaveValue("");
@@ -384,7 +384,7 @@ export const screens: Screen[] = [
     path: "/setup#wrong",
     server: "empty",
     reach: async (page) => {
-      await fill(page, { "Workspace name": "Harbour Bikes", "Your name": "Mia Larsen" });
+      await fill(page, { "Workspace name": "Stroopwafel Software", "Your name": "Sanne de Vries" });
       await make(page);
       await page.getByRole("heading", { name: "This setup link doesn’t work" }).waitFor();
     },
@@ -396,7 +396,7 @@ export const screens: Screen[] = [
     server: "empty",
     reach: async (page) => {
       await (await passkeys(page)).refuse();
-      await fill(page, { "Workspace name": "Harbour Bikes", "Your name": "Mia Larsen" });
+      await fill(page, { "Workspace name": "Stroopwafel Software", "Your name": "Sanne de Vries" });
       await make(page);
       await page.getByRole("alert").waitFor();
       await samePort(page);
@@ -426,14 +426,14 @@ export const screens: Screen[] = [
     path: "/login",
     as: "nobody",
     before: (page) => page.route("**/api/v1/auth.demo", (route) => route.fulfill({ status: 500 })),
-    reach: async (page) => { await press(page, "Tom Becker"); await page.getByRole("alert").waitFor(); },
+    reach: async (page) => { await press(page, "Daan Visser"); await page.getByRole("alert").waitFor(); },
     allow: [/500/],
   },
   { id: "signin/needs-https", path: (server) => Promise.resolve(`${server.lanUrl}/login`), server: "empty", before: setUp, reach: samePort },
   { id: "signin/other-address", path: (server) => Promise.resolve(`${server.url.replace("//", "//moot.")}/login`), server: "empty", env: { MOOT_URL: "https://chat.example.com" }, before: setUp },
   { id: "signin/old-browser", path: "/login", server: "empty", before: async (page, server) => { await server.setup(); await page.addInitScript(() => { Reflect.deleteProperty(window, "PublicKeyCredential"); }); } },
-  { id: "signin/provider", path: "/login", server: "empty", env: HARBOUR_ID, before: setUp },
-  { id: "signin/provider-unknown", path: "/login?provider=unknown", server: "empty", env: HARBOUR_ID, before: setUp, reach: (page) => page.getByRole("alert").waitFor() },
+  { id: "signin/provider", path: "/login", server: "empty", env: STROOPWAFEL_ID, before: setUp },
+  { id: "signin/provider-unknown", path: "/login?provider=unknown", server: "empty", env: STROOPWAFEL_ID, before: setUp, reach: (page) => page.getByRole("alert").waitFor() },
   {
     id: "link/rescue",
     path: "/link",
@@ -456,7 +456,7 @@ export const screens: Screen[] = [
     id: "link/ended",
     path: async (server) => {
       const url = await signInLink(server);
-      await callerOf(server, MIA)("auth.use_link", { token: new URL(url).hash.slice(1) });
+      await callerOf(server, SANNE)("auth.use_link", { token: new URL(url).hash.slice(1) });
       return url;
     },
     as: "nobody",
@@ -471,7 +471,7 @@ export const screens: Screen[] = [
     reach: async (page) => {
       const tab = await page.context().newPage();
       await tab.goto("/");
-      await tab.getByRole("navigation").getByRole("button", { name: "Mia Larsen" }).click();
+      await tab.getByRole("navigation").getByRole("button", { name: "Sanne de Vries" }).click();
       await tab.getByRole("menuitem", { name: "Sign out" }).click();
       await page.getByText("You were signed out.").waitFor();
       await tab.close();
@@ -483,7 +483,7 @@ export const screens: Screen[] = [
     path: "/",
     at: "server",
     before: async (page, server) => {
-      const { account } = await callerOf(server, MIA)("account.show", {});
+      const { account } = await callerOf(server, SANNE)("account.show", {});
       await page.addInitScript(([user, workspace]) => { localStorage.setItem("moot.user", user!); localStorage.setItem("moot.workspace", workspace!); }, [String(account.id), ROWING.address]);
       await deleteRowing(server);
     },
@@ -504,13 +504,13 @@ export const screens: Screen[] = [
     path: inviteLink(),
     as: "nobody",
     reach: async (page) => {
-      await fill(page, { "Your name": "Tom Berger", Handle: "tom" });
+      await fill(page, { "Your name": "Daan Berger", Handle: "daan" });
       await make(page);
       await page.getByText("That handle is taken.").waitFor();
     },
     allow: [/401/, /409/],
   },
-  { id: "invite/provider", path: async (server) => (await (await server.setup()).api("invite.create", {})).url, server: "empty", env: HARBOUR_ID, allow: [/401/] },
+  { id: "invite/provider", path: async (server) => (await (await server.setup()).api("invite.create", {})).url, server: "empty", env: STROOPWAFEL_ID, allow: [/401/] },
   { id: "invite/ended", path: inviteLink(true), as: "nobody", allow: [/401/, /410/] },
   { id: "invite/signed-in", path: inviteLink() },
   { id: "invite/join", path: inviteLink(), as: VERA },
@@ -539,28 +539,28 @@ export const screens: Screen[] = [
     path: "/",
     reach: async (page) => {
       await newWorkspace(page);
-      await page.getByRole("textbox", { name: "Name" }).fill("Harbour Bikes");
+      await page.getByRole("textbox", { name: "Name" }).fill("Stroopwafel");
       await page.getByRole("button", { name: "Create workspace" }).click();
       await page.getByText("There is already a workspace at this address.").waitFor();
       await samePort(page);
     },
     allow: [/409/],
   },
-  { id: "home/user-menu", path: "/", reach: (page) => page.getByRole("navigation").getByRole("button", { name: "Mia Larsen" }).click() },
+  { id: "home/user-menu", path: "/", reach: (page) => page.getByRole("navigation").getByRole("button", { name: "Sanne de Vries" }).click() },
   { id: "home/member", path: "/", as: PRIYA },
   { id: "conversation/long", path: "/c/general" },
   { id: "conversation/typing", path: "/c/general", reach: priyaTypes },
   { id: "conversation/unread", path: "/c/deploys" },
-  { id: "conversation/mentioned", path: "/c/website", reach: (page) => page.getByRole("article").filter({ hasText: "@mia" }).waitFor() },
+  { id: "conversation/mentioned", path: "/c/website", reach: (page) => page.getByRole("article").filter({ hasText: "@sanne" }).waitFor() },
   { id: "conversation/reactions", path: "/c/general", reach: reacted },
   { id: "conversation/private", path: "/c/money" },
   { id: "conversation/first-message", path: "/c/general", reach: toStart },
   { id: "conversation/scrolled-up", path: "/c/general", reach: scrolledUp },
   { id: "conversation/empty", path: "/c/ideas" },
-  { id: "conversation/long-name", path: "/c/customer-support-and-warranty-claims-europe-2026" },
-  { id: "conversation/not-joined", path: "/c/photography" },
-  { id: "conversation/archived", path: "/c/summer-fair-2025" },
-  { id: "conversation/archived-member", path: "/c/summer-fair-2025", as: PRIYA },
+  { id: "conversation/long-name", path: "/c/customer-support-and-refund-requests-europe-2026" },
+  { id: "conversation/not-joined", path: "/c/design" },
+  { id: "conversation/archived", path: "/c/hackathon-2025" },
+  { id: "conversation/archived-member", path: "/c/hackathon-2025", as: PRIYA },
   { id: "conversation/loading", path: "/c/general", busy: true, before: (page) => page.route("**/api/v1/message.list", () => {}) },
   {
     id: "conversation/failed",
@@ -587,7 +587,7 @@ export const screens: Screen[] = [
     id: "conversation/odd-texts",
     path: "/c/general",
     reach: async (page) => {
-      const long = page.getByRole("article").filter({ hasText: "The way to the trade fair" });
+      const long = page.getByRole("article").filter({ hasText: "our route to the trade fair" });
       while (!(await long.count())) { // only what is near is on the page
         await page.getByRole("log").evaluate((el) => { el.scrollTop -= el.clientHeight / 2; });
         await page.evaluate(() => new Promise(requestAnimationFrame));
@@ -605,7 +605,7 @@ export const screens: Screen[] = [
       await code.evaluate((el) => { if (el.getBoundingClientRect().top < el.closest("[role=log]")!.getBoundingClientRect().top) el.closest("article")!.scrollIntoView({ block: "start" }); });
     },
   },
-  { id: "conversation/hover", path: "/c/general", only: "desktop", rest: (page) => message(page, TOMS) },
+  { id: "conversation/hover", path: "/c/general", only: "desktop", rest: (page) => message(page, DAANS) },
   { id: "conversation/hover-joined", path: "/c/general", only: "desktop", rest: (page) => message(page, MINE) },
   { id: "conversation/message-menu", path: "/c/general", reach: (page) => actions(page, MINE) },
   { id: "conversation/message-menu-other", path: "/c/general", as: PRIYA, reach: (page) => actions(page, EDITED) },
@@ -621,21 +621,21 @@ export const screens: Screen[] = [
     },
   },
   { id: "conversation/thread-open", path: threadOf(14), reach: inThread },
-  { id: "conversation/pictures", path: "/c/workshop", reach: (page) => page.getByRole("button", { name: "Open Coffee and a drawing.webp" }).waitFor() },
-  { id: "conversation/viewer", path: "/c/workshop", reach: viewing("Tandem at sunset.webp") },
-  { id: "conversation/viewer-one", path: "/c/workshop", reach: viewing("Tandem on stand one.webp") },
+  { id: "conversation/pictures", path: "/c/platform", reach: (page) => page.getByRole("button", { name: "Open Choose a year.webp" }).waitFor() },
+  { id: "conversation/viewer", path: "/c/platform", reach: viewing("List of invoices.webp") },
+  { id: "conversation/viewer-one", path: "/c/platform", reach: viewing("How 2.4 fits together.webp") },
   {
     id: "conversation/viewer-delete",
-    path: "/c/workshop",
+    path: "/c/platform",
     reach: async (page) => {
-      await viewing("Tandem at sunset.webp")(page);
+      await viewing("List of invoices.webp")(page);
       await press(page, "Delete file");
-      await page.getByRole("alertdialog", { name: "Delete Tandem at sunset.webp?" }).waitFor();
+      await page.getByRole("alertdialog", { name: "Delete List of invoices.webp?" }).waitFor();
     },
   },
-  { id: "conversation/files-failed", path: "/c/workshop", before: (page) => page.route("**/files/**", (route) => route.fulfill({ status: 404 })), reach: (page) => page.getByText("Can’t show this file").last().waitFor(), allow: [/404/] },
+  { id: "conversation/files-failed", path: "/c/platform", before: (page) => page.route("**/files/**", (route) => route.fulfill({ status: 404 })), reach: (page) => page.getByText("Can’t show this file").last().waitFor(), allow: [/404/] },
   { id: "conversation/thread-one", path: threadOf(1), reach: inThread },
-  { id: "conversation/thread-empty", path: "/c/general", reach: replyTo(TOMS) },
+  { id: "conversation/thread-empty", path: "/c/general", reach: replyTo(DAANS) },
   {
     id: "conversation/thread-scrolled-up",
     path: threadOf(14),
@@ -662,14 +662,14 @@ export const screens: Screen[] = [
   {
     id: "conversation/thread-not-joined",
     path: threadElsewhere,
-    reach: (page) => page.getByRole("complementary", { name: "Thread in #photography" }).locator("[data-slot=message-text]").last().waitFor(),
+    reach: (page) => page.getByRole("complementary", { name: "Thread in #design" }).locator("[data-slot=message-text]").last().waitFor(),
   },
   { id: "conversation/thread-news", path: "/c/website", reach: threadNews },
   {
     id: "conversation/people-bot",
     path: "/c/general/people",
-    before: stockBot,
-    reach: async (page) => { for (const name of ["Workshop bot", "Add a bot"]) await page.getByRole("complementary", { name: "People in #general" }).getByText(name).waitFor(); },
+    before: reportBot,
+    reach: async (page) => { for (const name of ["Deploys", "Add a bot"]) await page.getByRole("complementary", { name: "People in #general" }).getByText(name, { exact: true }).waitFor(); },
   },
   {
     id: "conversation/people-menu",
@@ -680,7 +680,7 @@ export const screens: Screen[] = [
       await page.getByRole("menu").waitFor();
     },
   },
-  { id: "conversation/people-remove-bot", path: "/c/deploys/people", reach: async (page) => { await about("Workshop bot", "Remove from channel")(page); await page.getByRole("alertdialog").waitFor(); }, allow: [/400/] },
+  { id: "conversation/people-remove-bot", path: "/c/deploys/people", reach: async (page) => { await about("Deploys", "Remove from channel")(page); await page.getByRole("alertdialog").waitFor(); }, allow: [/400/] },
   {
     id: "conversation/sending",
     path: "/c/general",
@@ -740,14 +740,14 @@ export const screens: Screen[] = [
   { id: "conversation/notify-menu", path: "/c/random", reach: (page) => page.getByRole("main").getByRole("button", { name: "Notifications" }).click() },
   { id: "conversation/channel-menu", path: "/c/website", reach: (page) => page.getByRole("main").getByRole("button", { name: "More", exact: true }).click() },
   // A draft: put there all at once it would make the box grow without a key, and that counts as a jump when the empty box was drawn already.
-  { id: "composer/text", path: "/c/general", reach: async (page) => { await box(page).fill("The van leaves at eight.\nFirst stop is the harbour office, then the school.\nWho comes along?\nI need two people for the cargo bikes."); await page.reload(); await box(page).waitFor(); } },
-  { id: "composer/too-long", path: "/c/general", reach: async (page) => { await box(page).fill(`${"The van leaves at eight. ".repeat(320)}!`); await page.reload(); await page.getByText("1 character too long").waitFor(); } }, // it is a draft
+  { id: "composer/text", path: "/c/general", reach: async (page) => { await box(page).fill("The training for new customers starts at eight.\nFirst we show the app, then we answer questions.\nWho comes along?\nI need two people for the questions."); await page.reload(); await box(page).waitFor(); } },
+  { id: "composer/too-long", path: "/c/general", reach: async (page) => { await box(page).fill(`${"The call starts at nine. ".repeat(320)}!`); await page.reload(); await page.getByText("1 character too long").waitFor(); } }, // it is a draft
   {
     id: "composer/files",
-    path: "/c/workshop",
+    path: "/c/platform",
     // One of them breaks, and the browser says that 40 % of the next one is on its way, and then nothing more.
     before: async (page) => {
-      await page.route("**/api/v1/files?name=frame-plan*", (route) => route.abort());
+      await page.route("**/api/v1/files?name=export-plan*", (route) => route.abort());
       await page.addInitScript(() => {
         const { send } = XMLHttpRequest.prototype;
         XMLHttpRequest.prototype.send = function (body) {
@@ -757,15 +757,15 @@ export const screens: Screen[] = [
       });
     },
     reach: async (page) => {
-      await box(page, "workshop").fill("The new rack, and the plan of the frame.");
-      await page.locator("input[type=file]").setInputFiles([picture("rack-at-the-harbour.png", 640, 480), bytes("frame-plan-of-the-long-one-version-7.pdf", 1_240_000, "application/pdf"), bytes("first ride.mp4", 18_400_000, "video/mp4")]);
+      await box(page, "platform").fill("The new page, and the plan of the export.");
+      await page.locator("input[type=file]").setInputFiles([picture("dashboard-on-staging.png", 640, 480), bytes("export-plan-with-all-details-version-7.pdf", 1_240_000, "application/pdf"), bytes("first demo.mp4", 18_400_000, "video/mp4")]);
       await page.locator("[role=progressbar][aria-valuenow='40']").waitFor();
       await forgetShifts(page); // the box has grown because somebody added files, and `setInputFiles` is no input to the browser
     },
     allow: [/ERR_FAILED/],
   },
   { id: "composer/drop", path: "/c/general", reach: async (page) => { await give(page.getByRole("main"), ["dragenter"], [bytes("plan.pdf", 10)]); await page.getByText("Drop files to add them to #general").waitFor(); } },
-  ...([["at", "@m"], ["at-channel", "@ch"], ["hash", "#w"], ["emoji", ":ta"]] as const).map(([state, text]): Screen => ({
+  ...([["at", "@d"], ["at-channel", "@ch"], ["hash", "#d"], ["emoji", ":ta"]] as const).map(([state, text]): Screen => ({
     id: `composer/${state}`,
     path: "/c/general",
     reach: async (page) => { await box(page).pressSequentially(text); await page.getByRole("listbox").waitFor(); },
@@ -773,28 +773,28 @@ export const screens: Screen[] = [
   { id: "emoji/open", path: "/c/general", reach: pick() },
   { id: "emoji/found", path: "/c/general", reach: pick("heart") },
   { id: "emoji/none", path: "/c/general", reach: pick("zzzz") },
-  { id: "direct/one", path: "/", reach: direct("Tom Becker") },
+  { id: "direct/one", path: "/", reach: direct("Daan Visser") },
   {
     id: "direct/files", path: "/",
     reach: async (page) => {
       // Once it is read it stands at its end, and moves no more by itself.
-      await Promise.all([page.waitForResponse(/channel\.mark_read$/), direct("Tom Becker")(page)]);
+      await Promise.all([page.waitForResponse(/channel\.mark_read$/), direct("Daan Visser")(page)]);
       await page.getByRole("group", { name: "Files", exact: true }).evaluate((el) => el.scrollIntoView({ block: "center" }));
     },
   },
-  { id: "direct/several", path: "/", reach: direct("Priya Nair, Jonas Weber") },
-  { id: "direct/long-name", path: "/", reach: direct("Maximiliane von Hohenberg-Lichtenstein") },
-  { id: "direct/bot", path: async (server) => `/c/${(await callerOf(server, MIA)("dm.open", { users: ["workshop-bot"] })).id}` },
-  { id: "direct/notes", path: async (server) => `/c/${(await callerOf(server, MIA)("dm.open", { users: ["mia"] })).id}` },
-  { id: "direct/deactivated", path: "/", reach: direct("Noor de Vries") },
+  { id: "direct/several", path: "/", reach: direct("Priya Nair, Bram Jansen") },
+  { id: "direct/long-name", path: "/", reach: direct("Jeroen van Oldenbarnevelt-Hoogendoorn") },
+  { id: "direct/bot", path: async (server) => `/c/${(await callerOf(server, SANNE)("dm.open", { users: ["deploys-bot"] })).id}` },
+  { id: "direct/notes", path: async (server) => `/c/${(await callerOf(server, SANNE)("dm.open", { users: ["sanne"] })).id}` },
+  { id: "direct/deactivated", path: "/", reach: direct("Noor el Amrani") },
   { id: "direct/right-to-left", path: "/", reach: async (page) => { await newMessage("عمر حداد")(page); await page.getByRole("button", { name: "Open" }).click(); await page.getByText("This is the start of your messages with").waitFor(); } },
   { id: "message-new/empty", path: "/", reach: newMessage() },
-  { id: "message-new/picked", path: "/", reach: newMessage("Priya Nair", "Workshop bot") },
+  { id: "message-new/picked", path: "/", reach: newMessage("Priya Nair", "Deploys") },
   { id: "profile/other", path: "/c/general", reach: author("Priya Nair") },
-  { id: "profile/me", path: "/c/general", reach: author("Mia Larsen") },
-  { id: "profile/long-name", path: "/c/general/people", reach: who("Maximiliane von Hohenberg-Lichtenstein") },
-  { id: "profile/bot", path: "/c/general/people", reach: who("Workshop bot") },
-  { id: "profile/deactivated", path: "/", reach: async (page) => { await direct("Noor de Vries")(page); await page.getByRole("main").getByRole("button", { name: "Noor de Vries", exact: true }).first().click(); await page.getByRole("complementary", { name: "Profile" }).waitFor(); } },
+  { id: "profile/me", path: "/c/general", reach: author("Sanne de Vries") },
+  { id: "profile/long-name", path: "/c/general/people", reach: who("Jeroen van Oldenbarnevelt-Hoogendoorn") },
+  { id: "profile/bot", path: "/c/general/people", reach: who("Deploys") },
+  { id: "profile/deactivated", path: "/", reach: async (page) => { await direct("Noor el Amrani")(page); await page.getByRole("main").getByRole("button", { name: "Noor el Amrani", exact: true }).first().click(); await page.getByRole("complementary", { name: "Profile" }).waitFor(); } },
   { id: "channel-new/empty", path: "/", reach: newChannel },
   { id: "channel-new/coming", path: "/", busy: true, before: noDialogs, reach: async (page) => { await press(page, "New channel"); await page.locator("nav [data-slot=icon-button][aria-busy=true]").waitFor(); } },
   {
@@ -816,13 +816,13 @@ export const screens: Screen[] = [
     // One of them a bot, which has a line of its own.
     reach: async (page) => {
       await inMenu("Add people")(page);
-      for (const name of ["Priya Nair", "Workshop bot"]) {
+      for (const name of ["Priya Nair", "Deploys"]) {
         await page.getByRole("combobox", { name: "People" }).fill(name);
         await page.getByRole("option", { name }).click();
       }
     },
   },
-  { id: "channel-add-people/bot", path: "/c/general", before: stockBot, reach: inMenu("Add a bot") },
+  { id: "channel-add-people/bot", path: "/c/general", before: reportBot, reach: inMenu("Add a bot") },
   { id: "channel-add-people/everyone", path: "/c/random", reach: inMenu("Add people") },
   { id: "channel-leave/confirm", path: "/c/money", reach: inMenu("Leave channel") },
   { id: "channel-leave/undo", path: "/c/random", reach: async (page) => { await inMenu("Leave channel")(page); await page.getByText("You left #random.").waitFor(); } },
@@ -837,22 +837,22 @@ export const screens: Screen[] = [
   { id: "channels/loading", path: "/channels", busy: true, before: (page) => page.route("**/api/v1/channel.list", () => {}) },
   { id: "channels/coming", path: "/channels", busy: true, before: noDialogs },
   { id: "search/empty", path: "/search" },
-  { id: "search/results", path: "/search", reach: search("frame") },
-  { id: "search/filtered", path: "/search", reach: async (page) => { await search("frame")(page); await byTom(page); await press(page, "When: any time"); await asks(page, () => page.getByRole("menuitemradio", { name: "Last 30 days" }).click()); } },
-  { id: "search/filter-open", path: "/search", reach: async (page) => { await search("frame")(page); await from(page); } },
+  { id: "search/results", path: "/search", reach: search("export") },
+  { id: "search/filtered", path: "/search", reach: async (page) => { await search("export")(page); await byDaan(page); await press(page, "When: any time"); await asks(page, () => page.getByRole("menuitemradio", { name: "Last 30 days" }).click()); } },
+  { id: "search/filter-open", path: "/search", reach: async (page) => { await search("export")(page); await from(page); } },
   {
     id: "search/dates", path: "/search",
-    reach: async (page) => { await search("frame")(page); await press(page, "When: any time"); await asks(page, () => page.getByRole("menuitemradio", { name: "Between two days" }).click()); },
+    reach: async (page) => { await search("export")(page); await press(page, "When: any time"); await asks(page, () => page.getByRole("menuitemradio", { name: "Between two days" }).click()); },
   },
   {
     id: "search/none",
-    path: async (server) => `/search?q=zzz&from=${(await callerOf(server, MIA)("user.show", { user: TOM.handle })).id}`,
+    path: async (server) => `/search?q=zzz&from=${(await callerOf(server, SANNE)("user.show", { user: DAAN.handle })).id}`,
     reach: (page) => page.getByRole("button", { name: "Search everywhere" }).waitFor(),
   },
-  { id: "search/loading", path: "/search", busy: true, before: (page) => page.route("**/api/v1/message.search", () => {}), reach: async (page) => { await page.getByRole("textbox", { name: "Search messages" }).fill("frame"); await page.getByRole("status", { name: "Loading" }).waitFor(); } },
+  { id: "search/loading", path: "/search", busy: true, before: (page) => page.route("**/api/v1/message.search", () => {}), reach: async (page) => { await page.getByRole("textbox", { name: "Search messages" }).fill("export"); await page.getByRole("status", { name: "Loading" }).waitFor(); } },
   {
     id: "search/failed",
-    path: "/search?q=frame",
+    path: "/search?q=export",
     before: (page) => page.route("**/api/v1/message.search", (route) => route.fulfill({ status: 500 })),
     reach: (page) => page.getByRole("button", { name: "Try again" }).waitFor(), // it asks twice, a second apart
     allow: [/500/],
@@ -887,12 +887,12 @@ export const screens: Screen[] = [
   {
     id: "settings/profile-saved",
     path: "/settings/profile",
-    reach: async (page) => { await fill(page, { Name: "Mia L" }); await press(page, "Save changes"); await page.getByText("Saved.").waitFor(); },
+    reach: async (page) => { await fill(page, { Name: "Sanne L" }); await press(page, "Save changes"); await page.getByText("Saved.").waitFor(); },
   },
   {
     id: "settings/profile-leave",
     path: "/settings/profile",
-    reach: async (page) => { await fill(page, { Name: "Mia L" }); await page.getByRole("button", { name: "Back to settings" }).or(page.getByRole("link", { name: "Back to chat" })).click(); await page.getByRole("alertdialog").waitFor(); },
+    reach: async (page) => { await fill(page, { Name: "Sanne L" }); await page.getByRole("button", { name: "Back to settings" }).or(page.getByRole("link", { name: "Back to chat" })).click(); await page.getByRole("alertdialog").waitFor(); },
   },
   {
     id: "settings/profile-refused",
@@ -911,7 +911,7 @@ export const screens: Screen[] = [
     path: "/settings/notifications",
     workers: true,
     before: async (page) => { await fakePushService(page); await page.context().grantPermissions(["notifications"]); },
-    reach: async (page) => { await page.getByRole("switch").click(); await expect.poll(() => subscribed(page)).toEqual(["/harbour-bikes/"]); },
+    reach: async (page) => { await page.getByRole("switch").click(); await expect.poll(() => subscribed(page)).toEqual(["/stroopwafel/"]); },
   },
   // A headless browser refuses for whoever is asked.
   { id: "settings/notifications-blocked", path: "/settings/notifications", workers: true, reach: async (page) => { await page.getByRole("switch").click(); await page.getByText("Your browser blocks notifications").waitFor(); } },
@@ -927,18 +927,18 @@ export const screens: Screen[] = [
   },
   { id: "settings/people", path: "/settings/people" },
   { id: "settings/people-member", path: "/settings/people", as: PRIYA },
-  { id: "settings/people-menu", path: "/settings/people", reach: about("Tom Becker") },
-  { id: "settings/people-make-member", path: "/settings/people", reach: about("Tom Becker", "Make member") },
-  { id: "settings/people-make-owner", path: "/settings/people", reach: about("Tom Becker", "Make owner") },
-  { id: "settings/people-deactivate", path: "/settings/people", reach: about("Tom Becker", "Deactivate"), allow: [/400/] }, // what it would do is asked for first
+  { id: "settings/people-menu", path: "/settings/people", reach: about("Daan Visser") },
+  { id: "settings/people-make-member", path: "/settings/people", reach: about("Daan Visser", "Make member") },
+  { id: "settings/people-make-owner", path: "/settings/people", reach: about("Daan Visser", "Make owner") },
+  { id: "settings/people-deactivate", path: "/settings/people", reach: about("Daan Visser", "Deactivate"), allow: [/400/] }, // what it would do is asked for first
   {
     id: "settings/people-deactivated",
     path: "/settings/people",
     reach: async (page) => {
-      await about("Tom Becker", "Deactivate")(page);
+      await about("Daan Visser", "Deactivate")(page);
       await page.getByRole("alertdialog").getByRole("button", { name: "Deactivate" }).click();
       const group = page.getByRole("list", { name: "Deactivated" });
-      await group.getByText("Tom Becker").waitFor();
+      await group.getByText("Daan Visser").waitFor();
       await group.evaluate((el) => el.scrollIntoView({ block: "end" }));
     },
     allow: [/400/],
@@ -950,30 +950,30 @@ export const screens: Screen[] = [
   {
     id: "settings/actions", path: "/settings/actions", server: "empty",
     before: async (page, server) => {
-      const mia = await server.setup();
-      await signIn(page.context(), server, mia);
-      for (let i = 0; i < 21; i++) await mia.api("invite.create", {});
-      await mia.api("user.create_bot", { handle: "stock", name: "Stock Bot" });
-      await mia.api("token.create", { user: "stock", name: "Stock counter" });
+      const sanne = await server.setup();
+      await signIn(page.context(), server, sanne);
+      for (let i = 0; i < 21; i++) await sanne.api("invite.create", {});
+      await sanne.api("user.create_bot", { handle: "report", name: "Report Bot" });
+      await sanne.api("token.create", { user: "report", name: "Daily report" });
     },
   },
   { id: "settings/account-links", path: "/settings/account", server: "empty", before: async (page, server) => {
-    const mia = await server.setup(), ben = await server.join("ben", "Ben Okafor");
-    await mia.api("account.sign_in_link", { account: "ben" });
+    const sanne = await server.setup(), ben = await server.join("ben", "Ben Okafor");
+    await sanne.api("account.sign_in_link", { account: "ben" });
     await server.link("ben");
     await signIn(page.context(), server, ben);
-  }, reach: (page) => page.getByText("Made by Mia Larsen").scrollIntoViewIfNeeded() },
+  }, reach: (page) => page.getByText("Made by Sanne de Vries").scrollIntoViewIfNeeded() },
   { id: "settings/workspace", path: "/settings/workspace", reach: samePort },
   { id: "settings/account", path: "/settings/account" },
   {
     id: "settings/account-taken",
     path: "/settings/account",
-    reach: async (page) => { await fill(page, { Handle: "tom" }); await page.getByRole("button", { name: "Save" }).click(); await page.getByText("That handle is taken.").waitFor(); },
+    reach: async (page) => { await fill(page, { Handle: "daan" }); await page.getByRole("button", { name: "Save" }).click(); await page.getByText("That handle is taken.").waitFor(); },
     allow: [/409/],
   },
   // On a computer it is all in one picture.
   { id: "settings/account-end", path: "/settings/account", only: "phone", reach: (page) => page.getByRole("list", { name: "Where you are signed in" }).getByRole("listitem").last().evaluate((el) => el.scrollIntoView({ block: "center" })) },
-  { id: "settings/account-link", path: "/settings/account", as: PRIYA }, // in the demo nobody but Mia has a passkey
+  { id: "settings/account-link", path: "/settings/account", as: PRIYA }, // in the demo nobody but Sanne has a passkey
   {
     id: "settings/add-device",
     path: "/settings/account",
@@ -991,19 +991,19 @@ export const screens: Screen[] = [
     reach: async (page) => { await press(page, "Add a device"); await page.getByRole("alertdialog").waitFor(); },
     allow: [/403/],
   },
-  { id: "settings/provider", path: "/settings/account", server: "empty", env: HARBOUR_ID, before: ownServer },
-  { id: "settings/provider-connected", path: "/settings/account", server: "empty", env: HARBOUR_ID, before: connected() },
-  { id: "settings/provider-only", path: "/settings/account", server: "empty", env: HARBOUR_ID, before: connected(true) },
-  { id: "settings/provider-disconnect", path: "/settings/account", server: "empty", env: HARBOUR_ID, before: connected(), reach: async (page) => { await press(page, "Disconnect"); await page.getByRole("alertdialog").waitFor(); } },
+  { id: "settings/provider", path: "/settings/account", server: "empty", env: STROOPWAFEL_ID, before: ownServer },
+  { id: "settings/provider-connected", path: "/settings/account", server: "empty", env: STROOPWAFEL_ID, before: connected() },
+  { id: "settings/provider-only", path: "/settings/account", server: "empty", env: STROOPWAFEL_ID, before: connected(true) },
+  { id: "settings/provider-disconnect", path: "/settings/account", server: "empty", env: STROOPWAFEL_ID, before: connected(), reach: async (page) => { await press(page, "Disconnect"); await page.getByRole("alertdialog").waitFor(); } },
   {
     id: "settings/provider-again",
     path: "/settings/account",
     server: "empty",
-    env: HARBOUR_ID,
+    env: STROOPWAFEL_ID,
     before: async (page, server) => {
       await connected(true)(page, server);
       await page.route("**/api/v1/account.sign_in_link", (route) => route.fulfill({
-        status: 403, json: { error: { code: "needs_person", message: "Sign in with Harbour ID again to do this.", field: null, prove: "provider", retry_after: null } } satisfies { error: object },
+        status: 403, json: { error: { code: "needs_person", message: "Sign in with Stroopwafel ID again to do this.", field: null, prove: "provider", retry_after: null } } satisfies { error: object },
       }));
     },
     reach: async (page) => { await press(page, "Add a device"); await page.getByRole("alertdialog").waitFor(); },
@@ -1049,19 +1049,19 @@ export const screens: Screen[] = [
     reach: revokeLaptop,
   },
   // Beside the one of the webhook. The time is that of the pictures.
-  { id: "settings/bots", path: "/settings/bots", before: stockBot },
-  { id: "settings/bot-menu", path: "/settings/bots", before: stockBot, reach: about("Stock bot") },
-  { id: "settings/bot-edit", path: "/settings/bots", before: stockBot, reach: about("Stock bot", "Edit") },
-  { id: "settings/bot-deactivate", path: "/settings/bots", before: stockBot, reach: about("Stock bot", "Deactivate"), allow: [/400/] },
+  { id: "settings/bots", path: "/settings/bots", before: reportBot },
+  { id: "settings/bot-menu", path: "/settings/bots", before: reportBot, reach: about("Report bot") },
+  { id: "settings/bot-edit", path: "/settings/bots", before: reportBot, reach: about("Report bot", "Edit") },
+  { id: "settings/bot-deactivate", path: "/settings/bots", before: reportBot, reach: about("Report bot", "Deactivate"), allow: [/400/] },
   {
     id: "settings/bots-deactivated",
     path: "/settings/bots",
-    before: stockBot,
+    before: reportBot,
     reach: async (page) => {
-      await about("Stock bot", "Deactivate")(page);
+      await about("Report bot", "Deactivate")(page);
       await page.getByRole("alertdialog").getByRole("button", { name: "Deactivate" }).click();
       const group = page.getByRole("list", { name: "Deactivated" });
-      await group.getByText("Stock bot").waitFor();
+      await group.getByText("Report bot").waitFor();
       await group.evaluate((el) => el.scrollIntoView({ block: "end" }));
     },
     allow: [/400/],
@@ -1072,7 +1072,7 @@ export const screens: Screen[] = [
     path: "/settings/bots",
     reach: async (page) => {
       await press(page, "New bot");
-      await fill(page, { Name: "Stock bot" });
+      await fill(page, { Name: "Report bot" });
     },
   },
   {
@@ -1081,7 +1081,7 @@ export const screens: Screen[] = [
     before: sameToken,
     reach: async (page) => {
       await press(page, "New bot");
-      await fill(page, { Name: "Stock bot" });
+      await fill(page, { Name: "Report bot" });
       await press(page, "Create");
       await page.getByRole("group", { name: "Access token" }).waitFor();
       await samePort(page);
@@ -1097,7 +1097,7 @@ export const screens: Screen[] = [
         { ...incoming, arrived_at: now - 60_000, last_hour: 1_240 },
         { ...incoming, id: 3, name: "Build bot", user_id: null },
         { ...outgoing, arrived_at: now - 240_000, last_hour: 12 },
-        { ...outgoing, id: 4, name: "Stock room", host: "stock.example.com", arrived_at: now - 7_200_000, failed_at: now - 120_000, reason: "timeout", waiting: 34 },
+        { ...outgoing, id: 4, name: "Bookkeeping", host: "books.example.com", arrived_at: now - 7_200_000, failed_at: now - 120_000, reason: "timeout", waiting: 34 },
       ];
       await route.fulfill({ response, json: { ...list, items, count: items.length } });
     }),
@@ -1136,7 +1136,7 @@ export const screens: Screen[] = [
     }),
     reach: async (page) => {
       await newWebhook("Outgoing")(page);
-      await fill(page, { Address: "https://stock.example.com/moot" });
+      await fill(page, { Address: "https://books.example.com/moot" });
       await press(page, "Create");
       await page.getByRole("group", { name: "Signing secret" }).waitFor();
     },
@@ -1163,7 +1163,7 @@ export const screens: Screen[] = [
     allow: [/409/],
     // Meanwhile the channel got another name.
     reach: async (page, server) => {
-      await callerOf(server, MIA)("channel.update", { channel: "deploys", name: "releases" });
+      await callerOf(server, SANNE)("channel.update", { channel: "deploys", name: "releases" });
       await press(page, "Allow");
       await page.getByRole("alert").waitFor();
     },
@@ -1174,7 +1174,7 @@ export const screens: Screen[] = [
     path: allowLink(asksForAWebhook),
     at: "server",
     // Meanwhile somebody has put the channel away.
-    reach: async (page, server) => { await callerOf(server, MIA)("channel.archive", { channel: "deploys" }); await press(page, "Allow"); },
+    reach: async (page, server) => { await callerOf(server, SANNE)("channel.archive", { channel: "deploys" }); await press(page, "Allow"); },
   },
   { id: "account/allow-no", path: allowLink(asksForAWebhook), at: "server", reach: (page) => press(page, "No") },
   { id: "account/allow-over", path: "/account/allow#wrong", at: "server", allow: [/410/] },
@@ -1200,7 +1200,7 @@ export const screens: Screen[] = [
     id: "server/workspaces",
     path: "/server/workspaces",
     at: "server",
-    // One that Mia is not in, so without a way in. In the demo she is in both.
+    // One that Sanne is not in, so without a way in. In the demo she is in both.
     before: (page) => page.route("**/api/v1/workspace.list", async (route) => {
       const response = await route.fetch(), { items, ...rest } = (await response.json()) as Output<"workspace.list">;
       const other = { ...items[0]!, id: 99, name: "Lock Keepers", address: "lock-keepers", people_count: 5 };
@@ -1213,12 +1213,12 @@ export const screens: Screen[] = [
   {
     id: "server/actions", path: "/server/actions", at: "server", server: "empty",
     before: async (page, server) => {
-      const mia = await server.setup();
-      await signIn(page.context(), server, mia);
+      const sanne = await server.setup();
+      await signIn(page.context(), server, sanne);
       await server.join("ben", "Ben Okafor");
-      for (let i = 0; i < 21; i++) await mia.api("account.set_admin", { account: "ben", server_admin: i % 2 === 0 });
-      await mia.api("account.sign_in_link", { account: "ben" });
-      await mia.api("workspace.create", { name: "Canal Rowing Club", address: "canal-rowing" });
+      for (let i = 0; i < 21; i++) await sanne.api("account.set_admin", { account: "ben", server_admin: i % 2 === 0 });
+      await sanne.api("account.sign_in_link", { account: "ben" });
+      await sanne.api("workspace.create", { name: "Canal Rowing Club", address: "canal-rowing" });
     },
   },
   { id: "server/actions-empty", path: "/server/actions", at: "server", server: "empty", before: async (page, server) => {
@@ -1231,13 +1231,13 @@ export const screens: Screen[] = [
   { id: "server/health-empty", path: "/server/health", at: "server", before: health("empty") },
   { id: "server/health-log", path: "/server/health", at: "server", before: health("log"), reach: (page) => page.getByRole("button", { name: "Log more" }).scrollIntoViewIfNeeded() },
   { id: "server/people", path: "/server/people", at: "server" },
-  { id: "server/people-menu", path: "/server/people", at: "server", reach: about("Tom Becker") },
+  { id: "server/people-menu", path: "/server/people", at: "server", reach: about("Daan Visser") },
   {
     id: "server/sign-in-link",
     path: "/server/people",
     at: "server",
     before: sameSignInLink,
-    reach: async (page) => { await about("Noor de Vries", "Make a sign-in link")(page); await press(page, "Create link"); await page.getByRole("group", { name: "Sign-in link" }).waitFor(); },
+    reach: async (page) => { await about("Noor el Amrani", "Make a sign-in link")(page); await press(page, "Create link"); await page.getByRole("group", { name: "Sign-in link" }).waitFor(); },
   },
   { id: "not-found/workspace", path: "/nothing-here/", at: "server", allow: [/404/] },
   { id: "not-found/page", path: "/nothing/here" },

@@ -1,7 +1,7 @@
 import type { Page } from "@playwright/test";
 import { box, message, send } from "./chat";
 import { expect, SIGNED_OUT_ON_RESET, test } from "./fixtures";
-import { MIA, Person, PRIYA } from "./person";
+import { SANNE, Person, PRIYA } from "./person";
 
 // Who you are in a workspace: ui.md, 5.13, "Profile", and section 8, "Leaving with changes".
 
@@ -39,7 +39,7 @@ const look = (page: Page, src: string) => page.evaluate(async (src) => {
 }, src);
 
 test("E5-01 Ben changes name, picture and status @webkit", async ({ server }, info) => {
-  const mia = await server.setup(), ben = await server.join("ben", "Ben Okafor"), page = await mia.open("/"), his = await ben.open("/");
+  const sanne = await server.setup(), ben = await server.join("ben", "Ben Okafor"), page = await sanne.open("/"), his = await ben.open("/");
   await send(his, "I was here before");
   const old = message(page, "I was here before"), face = old.locator("[data-slot=avatar] img");
   await expect(old.getByRole("button", { name: "Ben Okafor" }).first()).toBeVisible();
@@ -50,7 +50,7 @@ test("E5-01 Ben changes name, picture and status @webkit", async ({ server }, in
   await expect(his.getByText(/ only\.$/)).toHaveCount(0); // he is in one workspace
   await expect(button(his, "Remove")).toHaveCount(0);
   await field(his, "Name").fill("Ben O");
-  await field(his, "Status").fill("At the workshop");
+  await field(his, "Status").fill("In the office");
   const original = await drawn(his);
   await pick(his, original);
   await expect(picture(his)).toHaveAttribute("src", /^blob:/);
@@ -67,7 +67,7 @@ test("E5-01 Ben changes name, picture and status @webkit", async ({ server }, in
   await button(his, "Save changes").click();
   await expect(saved(his)).toBeVisible();
 
-  // Mia has not touched her page.
+  // Sanne has not touched her page.
   await expect(old.getByRole("button", { name: "Ben O", exact: true }).first()).toBeVisible();
   await expect(face).toHaveAttribute("src", /^\/test\/files\/\d+\/picture\.(webp|png)$/);
   const src = (await face.getAttribute("src"))!, { corners, ...seen } = await look(page, src);
@@ -85,7 +85,7 @@ test("E5-01 Ben changes name, picture and status @webkit", async ({ server }, in
   }
   expect({ ...seen, same }, `Corner RGBA (top left, top right, bottom left, bottom right): ${JSON.stringify(corners)}, read again: ${JSON.stringify(again)}; picture bytes sent: ${sent?.bytes.length}, received: ${received.length}, match: ${same}`).toEqual({ width: 512, height: 512, blue: true, same: true });
   await old.getByRole("button", { name: "Ben O", exact: true }).first().click();
-  await expect(page.getByText("At the workshop")).toBeVisible(); // in his profile, beside the conversation
+  await expect(page.getByText("In the office")).toBeVisible(); // in his profile, beside the conversation
 
   // Nothing is left to save, so nothing asks. And it is all there again.
   await expect(picture(his)).toHaveAttribute("src", /^\/test\/files\//);
@@ -93,7 +93,7 @@ test("E5-01 Ben changes name, picture and status @webkit", async ({ server }, in
   await expect(box(his)).toBeVisible();
   await his.goto(PROFILE);
   await expect(field(his, "Name")).toHaveValue("Ben O");
-  await expect(field(his, "Status")).toHaveValue("At the workshop");
+  await expect(field(his, "Status")).toHaveValue("In the office");
   await button(his, "Remove").click();
   await expect(button(his, "Change picture")).toBeFocused();
   await button(his, "Save changes").click();
@@ -102,7 +102,7 @@ test("E5-01 Ben changes name, picture and status @webkit", async ({ server }, in
 });
 
 test("the old picture does not come back for a moment when it is saved that it is gone", async ({ server }) => {
-  const mia = await server.setup(), page = await mia.open("/");
+  const sanne = await server.setup(), page = await sanne.open("/");
   // The answer comes before the event does.
   await page.routeWebSocket("**/api/v1/events*", (ours) => { const theirs = ours.connectToServer(); theirs.onMessage((said) => { if (!String(said).includes("user.updated")) ours.send(said); }); });
   await page.goto(PROFILE);
@@ -127,13 +127,13 @@ test("the old picture does not come back for a moment when it is saved that it i
 });
 
 test("what is wrong with it stands at the field, and what is not a picture is none", async ({ server }) => {
-  const mia = await server.setup(), page = await mia.open(PROFILE);
-  mia.expectErrors(/400/);
+  const sanne = await server.setup(), page = await sanne.open(PROFILE);
+  sanne.expectErrors(/400/);
   await field(page, "Name").fill(" ");
   await button(page, "Save changes").click();
   await expect(field(page, "Name")).toHaveAccessibleDescription("Enter a name.");
   await expect(field(page, "Name")).toBeFocused();
-  await field(page, "Name").fill("Mia");
+  await field(page, "Name").fill("Sanne");
   await field(page, "Status").fill("a".repeat(81));
   await field(page, "Status").press("Enter");
   await expect(field(page, "Status")).toHaveAccessibleDescription("Use at most 80 characters.");
@@ -146,18 +146,18 @@ test("what is wrong with it stands at the field, and what is not a picture is no
 
   // What is typed while another tab saves stays, and the rest changes along.
   await field(page, "Status").fill("Mine");
-  await mia.api("user.update", { name: "Mia L", status: "Theirs" });
+  await sanne.api("user.update", { name: "Sanne L", status: "Theirs" });
   await page.getByRole("link", { name: "Account" }).click(); // the question says that the event has had its time
   await button(page, "Stay").click();
-  await expect(field(page, "Name")).toHaveValue("Mia");
+  await expect(field(page, "Name")).toHaveValue("Sanne");
   await expect(field(page, "Status")).toHaveValue("Mine");
-  await field(page, "Name").fill("Mia L"); // what is saved: from here on it changes along
-  await mia.api("user.update", { name: "Mia Larsen" });
-  await expect(field(page, "Name")).toHaveValue("Mia Larsen");
+  await field(page, "Name").fill("Sanne L"); // what is saved: from here on it changes along
+  await sanne.api("user.update", { name: "Sanne de Vries" });
+  await expect(field(page, "Name")).toHaveValue("Sanne de Vries");
 });
 
 test("leaving with changes asks, whatever way one leaves @webkit", async ({ server }) => {
-  const mia = await server.setup(), page = await mia.open("/");
+  const sanne = await server.setup(), page = await sanne.open("/");
   await expect(box(page)).toBeVisible();
   await button(page, "Settings").click();
   const name = field(page, "Name"), ways: Record<string, () => Promise<unknown>> = {
@@ -196,7 +196,7 @@ test("leaving with changes asks, whatever way one leaves @webkit", async ({ serv
   await expect(box(page)).toBeFocused();
   await expect(page).toHaveURL(/\/c\/\d+$/);
   await page.goForward();
-  await expect(name).toHaveValue("Mia Larsen");
+  await expect(name).toHaveValue("Sanne de Vries");
   await name.fill("Half a na");
   await page.getByRole("link", { name: "Account" }).click();
   await button(page, "Leave").click();
@@ -205,15 +205,15 @@ test("leaving with changes asks, whatever way one leaves @webkit", async ({ serv
 
   // What is as it was before is no change.
   await page.goBack();
-  await name.fill("Mia");
-  await name.fill("Mia Larsen");
+  await name.fill("Sanne");
+  await name.fill("Sanne de Vries");
   await page.getByRole("link", { name: "Account" }).click();
   await expect(page).toHaveURL(server.at("/settings/account"));
 
   // Signing out fails: one is still here with what one typed, and is asked again.
   await page.goBack();
-  await name.fill("Mia");
-  mia.expectErrors(/503/);
+  await name.fill("Sanne");
+  sanne.expectErrors(/503/);
   await page.route("**/api/v1/auth.logout", (route) => route.fulfill({ status: 503 }));
   await ways["signing out"]!();
   await button(page, "Leave").click();
@@ -223,15 +223,15 @@ test("leaving with changes asks, whatever way one leaves @webkit", async ({ serv
   await expect(ask(page)).toBeVisible();
   await button(page, "Stay").click();
   await expect(ask(page)).toHaveCount(0);
-  await expect(name).toHaveValue("Mia");
-  mia.expectErrors(SIGNED_OUT_ON_RESET);
+  await expect(name).toHaveValue("Sanne");
+  sanne.expectErrors(SIGNED_OUT_ON_RESET);
   await ways["signing out"]!();
   await button(page, "Leave").click();
   await expect(page.getByRole("heading", { name: "Sign in to moot" })).toBeVisible();
 });
 
 test("on a phone: the arrow asks too, and it works again after one has stayed @webkit", async ({ server }) => {
-  const mia = await server.setup(), page = await mia.open("/settings", { size: "phone" });
+  const sanne = await server.setup(), page = await sanne.open("/settings", { size: "phone" });
   await expect(page.getByRole("heading", { name: "Settings", level: 1 })).toBeVisible();
   await expect(page.getByRole("link")).toHaveText([/Profile/, /Account/, /Notifications/, /Access tokens/, /People/, /Invites/, /Bots/, /Webhooks/, /Who did what/, /Workspace/]);
   await page.getByRole("link", { name: "Profile" }).tap();
@@ -260,30 +260,30 @@ test.describe("in the demo", () => {
   test.use({ serve: { kind: "team" } });
 
   test("a change is that of one workspace, and the page says so to who is in two", async ({ browser, server }) => {
-    const mia = new Person(browser, server, MIA), page = await mia.open(PROFILE);
-    await expect(page.getByText("For Harbour Bikes only.")).toBeVisible();
+    const sanne = new Person(browser, server, SANNE), page = await sanne.open(PROFILE);
+    await expect(page.getByText("For Stroopwafel Software only.")).toBeVisible();
     await expect(picture(page)).toBeVisible();
-    await field(page, "Name").fill("Mia of the bikes");
+    await field(page, "Name").fill("Sanne of the office");
     await button(page, "Save changes").click();
     await expect(saved(page)).toBeVisible();
-    const names = async (workspace: string) => (await mia.in(workspace)("user.list", {})).items.filter(({ handle }) => handle === "mia").map(({ name }) => name);
-    expect(await names("/harbour-bikes")).toEqual(["Mia of the bikes"]);
-    expect(await names("/canal-rowing")).toEqual(["Mia (cox)"]);
-    expect(mia.watch.take()).toEqual([]);
-    await mia.close();
+    const names = async (workspace: string) => (await sanne.in(workspace)("user.list", {})).items.filter(({ handle }) => handle === "sanne").map(({ name }) => name);
+    expect(await names("/stroopwafel")).toEqual(["Sanne of the office"]);
+    expect(await names("/canal-rowing")).toEqual(["Sanne (cox)"]);
+    expect(sanne.watch.take()).toEqual([]);
+    await sanne.close();
   });
 
   test("your menu leads to your status, and your own profile to the page that changes it", async ({ browser, server }) => {
-    const priya = new Person(browser, server, PRIYA), mia = new Person(browser, server, MIA), page = await priya.open("/c/general"), hers = await mia.open("/c/general");
-    await button(hers, "Mia Larsen").click();
+    const priya = new Person(browser, server, PRIYA), sanne = new Person(browser, server, SANNE), page = await priya.open("/c/general"), hers = await sanne.open("/c/general");
+    await button(hers, "Sanne de Vries").click();
     await hers.getByRole("menuitem", { name: "Set a status" }).click();
     await expect(field(hers, "Status")).toBeFocused();
 
     // She has one: the item is it.
     await page.getByRole("group", { name: "You" }).getByRole("button", { name: /Priya Nair/ }).click();
-    await page.getByRole("menuitem", { name: "At the workshop" }).click();
+    await page.getByRole("menuitem", { name: "In the office" }).click();
     await expect(field(page, "Status")).toBeFocused();
-    await expect(field(page, "Status")).toHaveValue("At the workshop");
+    await expect(field(page, "Status")).toHaveValue("In the office");
 
     const { me, channels } = await priya.api("client.boot", {}), general = channels.find(({ name }) => name === "general")!;
     await page.goto(`/c/${general.id}/u/${me.user.id}`);
@@ -291,8 +291,8 @@ test.describe("in the demo", () => {
     await button(page, "Edit profile").click();
     await expect(field(page, "Name")).toHaveValue("Priya Nair");
     await expect(page.getByRole("main")).toBeFocused();
-    expect([...mia.watch.take(), ...priya.watch.take()]).toEqual([]);
+    expect([...sanne.watch.take(), ...priya.watch.take()]).toEqual([]);
     await priya.close();
-    await mia.close();
+    await sanne.close();
   });
 });

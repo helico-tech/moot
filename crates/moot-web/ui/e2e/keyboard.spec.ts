@@ -1,7 +1,7 @@
 import type { Page } from "@playwright/test";
 import { box, message, send, tabBack } from "./chat";
 import { expect, SIGNED_OUT_ON_RESET, test } from "./fixtures";
-import { callerOf, MIA, Person, signIn } from "./person";
+import { callerOf, SANNE, Person, signIn } from "./person";
 
 /* Everything without a mouse: docs/design/ui.md, sections 5.12 and 7. */
 
@@ -11,9 +11,9 @@ const heading = (page: Page, name: string) => page.getByRole("heading", { name, 
 const voice = (page: Page, how: "polite" | "assertive") => page.locator(`[data-slot=voice][aria-live=${how}]`);
 
 test("E1-17 keyboard only @webkit", async ({ page, context, server }) => {
-  const mia = await server.setup(), keys = page.keyboard;
-  await mia.api("channel.create", { name: "random", topic: "" });
-  await signIn(context, server, mia);
+  const sanne = await server.setup(), keys = page.keyboard;
+  await sanne.api("channel.create", { name: "random", topic: "" });
+  await signIn(context, server, sanne);
   await page.goto("/");
   await expect(box(page)).toBeFocused();
 
@@ -60,7 +60,7 @@ test("E1-17 keyboard only @webkit", async ({ page, context, server }) => {
 });
 
 test("what is typed right behind the keys of the palette is in its field @webkit", async ({ server }) => {
-  const mia = await server.setup(), page = await mia.open("/");
+  const sanne = await server.setup(), page = await sanne.open("/");
   await expect(box(page)).toBeFocused();
   const has = await page.evaluate(async () => {
     const apple = /Mac/.test(navigator.platform);
@@ -72,13 +72,13 @@ test("what is typed right behind the keys of the palette is in its field @webkit
 });
 
 test("Esc gives the focus to the page when the box that had it before the palette is gone", async ({ server }) => {
-  const mia = await server.setup(), ben = await server.join("ben", "Ben Okafor"), { id } = await mia.api("channel.create", { name: "money", kind: "private" });
-  await mia.api("channel.add_member", { channel: id, user: "ben" });
+  const sanne = await server.setup(), ben = await server.join("ben", "Ben Okafor"), { id } = await sanne.api("channel.create", { name: "money", kind: "private" });
+  await sanne.api("channel.add_member", { channel: id, user: "ben" });
   const page = await ben.open(`/c/${id}`);
   await expect(box(page, "money")).toBeFocused();
   await page.keyboard.press("ControlOrMeta+k");
   await expect(palette(page)).toBeVisible();
-  await mia.api("channel.remove_member", { channel: id, user: "ben" });
+  await sanne.api("channel.remove_member", { channel: id, user: "ben" });
   await expect(page.locator('textarea[aria-label="Message #general"]')).toBeAttached(); // behind the palette, which stays
   await expect(palette(page)).toBeVisible();
   await page.keyboard.press("Escape");
@@ -87,17 +87,17 @@ test("Esc gives the focus to the page when the box that had it before the palett
 });
 
 test("new messages, a failure and the connection are said to who hears the page", async ({ server }) => {
-  const mia = await server.setup(), ben = await server.join("ben", "Ben Okafor");
-  await mia.api("message.send", { channel: 1, text: "from before" });
+  const sanne = await server.setup(), ben = await server.join("ben", "Ben Okafor");
+  await sanne.api("message.send", { channel: 1, text: "from before" });
   const page = await ben.open("/");
   await expect(message(page, "from before")).toBeVisible();
   await page.clock.install();
-  await mia.api("message.send", { channel: 1, text: "can you check the numbers" });
-  await expect(voice(page, "polite")).toHaveText("Mia Larsen: can you check the numbers");
+  await sanne.api("message.send", { channel: 1, text: "can you check the numbers" });
+  await expect(voice(page, "polite")).toHaveText("Sanne de Vries: can you check the numbers");
   await page.clock.runFor(5_000);
   expect(await voice(page, "polite").textContent()).toBe(""); // it goes again, or one would come upon it later
   await send(page, "my own");
-  for (let n = 1; n <= 4; n++) await mia.api("message.send", { channel: 1, text: `number ${n}` });
+  for (let n = 1; n <= 4; n++) await sanne.api("message.send", { channel: 1, text: `number ${n}` });
   await expect(voice(page, "polite")).toHaveText("4 new messages");
 
   ben.expectErrors(/500/, /ERR_CONNECTION_REFUSED/);
@@ -114,7 +114,7 @@ test("new messages, a failure and the connection are said to who hears the page"
 });
 
 test("the keys that work everywhere work from Send too, while there is nothing to send @webkit", async ({ server }) => {
-  const mia = await server.setup(), page = await mia.open("/"), send = page.getByRole("button", { name: "Send", exact: true });
+  const sanne = await server.setup(), page = await sanne.open("/"), send = page.getByRole("button", { name: "Send", exact: true });
   await expect(box(page)).toBeFocused();
   await send.focus();
   await expect(send).toBeDisabled();
@@ -129,12 +129,12 @@ test("the keys that work everywhere work from Send too, while there is nothing t
 });
 
 test("while messages keep coming, who hears the page is told in between", async ({ server }) => {
-  const mia = await server.setup(), ben = await server.join("ben", "Ben Okafor"), page = await ben.open("/");
+  const sanne = await server.setup(), ben = await server.join("ben", "Ben Okafor"), page = await ben.open("/");
   await expect(box(page)).toBeFocused();
   // Never as much as half a second without another one.
   await expect(async () => {
-    await mia.api("message.send", { channel: 1, text: "one more" });
-    expect(await voice(page, "polite").textContent()).toMatch(/new messages|Mia Larsen: one more/);
+    await sanne.api("message.send", { channel: 1, text: "one more" });
+    expect(await voice(page, "polite").textContent()).toMatch(/new messages|Sanne de Vries: one more/);
   }).toPass({ intervals: [200], timeout: 10_000 });
 });
 
@@ -149,25 +149,25 @@ test.describe("with the demo team", () => {
     await page.getByRole("button", { name: "Jump to or search" }).click();
     await expect(field).toBeFocused();
     await expect(palette(page).getByRole("group")).toHaveCount(3);
-    await expect(palette(page).getByRole("group", { name: "Unread" }).getByRole("option")).toHaveText([/website/, /Tom Becker/, /deploys/]); // the newest message first
+    await expect(palette(page).getByRole("group", { name: "Unread" }).getByRole("option")).toHaveText([/website/, /Daan Visser/, /deploys/]); // the newest message first
     await expect(palette(page).getByRole("group", { name: "Recent" }).getByRole("option", { name: "random" })).toHaveCount(1); // of that one she hears nothing
-    for (const name of ["website", "Tom Becker", "deploys"]) await expect(palette(page).getByRole("group", { name: "Recent" }).getByRole("option", { name })).toHaveCount(0);
+    for (const name of ["website", "Daan Visser", "deploys"]) await expect(palette(page).getByRole("group", { name: "Recent" }).getByRole("option", { name })).toHaveCount(0);
     await expect(palette(page).getByRole("group", { name: "Recent" }).getByRole("option", { name: "general" })).toHaveCount(0); // one is there
     await expect(palette(page).getByRole("group", { name: "Actions" }).getByRole("option")).toHaveText([/New message/, /New channel/, /Browse channels/, /Invite people/, /^People/, /Notifications/, /Settings/, /Keyboard shortcuts/, /light theme/, /dark theme/, /Sign out/]);
-    await keys.type("wO");
-    await expect(rows(page)).toHaveText([/^workshop$/, /Workshop bot/, "Search messages for “wO”"]);
-    await expect(rows(page).first().locator("b")).toHaveText("wo");
-    await field.fill("w"); // the last one has it, and does not start with it
-    await expect(rows(page)).toHaveText(["website", "workshop", /Workshop bot/, /^customer-support/, /Jonas Weber@jonas/, /Priya Nair, Jonas Weber/, /New message/, /New channel/, /Browse channels/, "Search messages for “w”"]);
-    await field.fill("photo"); // a public one that Mia is not in
-    await expect(rows(page)).toHaveText(["photography", "Search messages for “photo”"]);
-    await field.fill("summer"); // archived
-    await expect(rows(page)).toHaveText(["Search messages for “summer”"]);
+    await keys.type("dEp");
+    await expect(rows(page)).toHaveText([/^deploys$/, /Deploys/, "Search messages for “dEp”"]);
+    await expect(rows(page).first().locator("b")).toHaveText("dep");
+    await field.fill("b"); // those after the first have it, and do not start with it
+    await expect(rows(page)).toHaveText([/Bram Jansen@bram/, /Deploys/, /Jeroen van Oldenbarnevelt-Hoogendoorn/, /Priya Nair, Bram Jansen/, "website", /Browse channels/, /Keyboard shortcuts/, "Search messages for “b”"]);
+    await field.fill("desi"); // a public one that Sanne is not in
+    await expect(rows(page)).toHaveText(["design", "Search messages for “desi”"]);
+    await field.fill("hack"); // archived
+    await expect(rows(page)).toHaveText(["Search messages for “hack”"]);
     await expect(ready).toHaveCount(1); // Enter goes there
     await field.fill("?"); // punctuation counts when there is nothing else
     await expect(rows(page)).toHaveText(["Search messages for “?”"]);
     await field.fill("-");
-    await expect(rows(page)).toHaveText([/^customer-support/, /Maximiliane von Hohenberg-Lichtenstein/, /Workshop bot/, "Search messages for “-”"]);
+    await expect(rows(page)).toHaveText([/^customer-support/, /Deploys/, /Jeroen van Oldenbarnevelt-Hoogendoorn/, "Search messages for “-”"]);
     await palette(page).getByRole("button", { name: "Clear" }).click();
     await expect(field).toHaveValue("");
     await expect(field).toBeFocused();
@@ -205,8 +205,8 @@ test.describe("with the demo team", () => {
     await keys.press("ControlOrMeta+/");
     await gives("Keyboard shortcuts");
     for (const name of ["Invite people", "New channel"]) { await does(name); await gives(name); }
-    await does("photography"); // no box to write in
-    await expect(page.getByRole("main", { name: "#photography" })).toBeFocused();
+    await does("design"); // no box to write in
+    await expect(page.getByRole("main", { name: "#design" })).toBeFocused();
     await does("Invite people");
     await expect(page.getByRole("dialog", { name: "Invite people" })).toBeVisible();
     await keys.press("ControlOrMeta+k"); // nothing opens over a dialog
@@ -274,7 +274,7 @@ test.describe("with the demo team", () => {
   });
 
   test("Esc on an old message goes to the newest, and takes the focus along when that has to be loaded", async ({ page, server }) => {
-    const { items: [{ id } = { id: 0 }] } = await callerOf(server, MIA)("message.list", { channel: 1, limit: 200 }); // the first of these is several pages back
+    const { items: [{ id } = { id: 0 }] } = await callerOf(server, SANNE)("message.list", { channel: 1, limit: 200 }); // the first of these is several pages back
     await page.goto(`/c/1?m=${id}`);
     const old = page.locator(`article:has([data-message='${id}']), article[data-message='${id}']`), latest = page.getByRole("button", { name: "Jump to latest" });
     await expect(latest).toBeVisible();
@@ -487,7 +487,7 @@ test.describe("with the demo team", () => {
     await keys.press("ArrowDown");
     await expect(side.getByRole("button", { name: "Invite people" })).toBeFocused();
     await keys.press(tab);
-    await expect(side.getByRole("button", { name: "Mia Larsen" })).toBeFocused();
+    await expect(side.getByRole("button", { name: "Sanne de Vries" })).toBeFocused();
     for (const back of [side.getByRole("button", { name: "New message" }), general]) {
       await keys.press(`Shift+${tab}`);
       await expect(back).toBeFocused();
@@ -500,7 +500,7 @@ test.describe("with the demo team", () => {
     const skip = page.getByRole("link", { name: "Skip to the conversation" }), main = page.getByRole("main");
     await skip.focus();
     await expect(skip).toBeInViewport({ ratio: 1 });
-    for (const next of [side.getByRole("button", { name: "Harbour Bikes" }), side.getByRole("button", { name: "Jump to or search" }), side.getByRole("button", { name: "New channel" }), general]) {
+    for (const next of [side.getByRole("button", { name: "Stroopwafel Software" }), side.getByRole("button", { name: "Jump to or search" }), side.getByRole("button", { name: "New channel" }), general]) {
       await keys.press(tab);
       await expect(next).toBeFocused();
     }
@@ -524,7 +524,7 @@ test.describe("with the demo team", () => {
     await page.getByRole("menuitem", { name: "Keyboard shortcuts" }).click();
     await expect(page.getByRole("dialog", { name: "Keyboard shortcuts" })).toBeVisible();
     started.resolve();
-    await expect(page).toHaveTitle("(2) #general · Harbour Bikes");
+    await expect(page).toHaveTitle("(2) #general · Stroopwafel Software");
     await expect(page).toHaveURL(/\/c\/\d+$/);
     await expect(page.locator("main article").last()).toBeAttached();
     await expect(page.getByRole("dialog", { name: "Keyboard shortcuts" })).toBeVisible();
@@ -546,7 +546,7 @@ test.describe("with the demo team", () => {
 
   test("the shortcuts open from the menu too, and list what there is", async ({ page }) => {
     await page.goto("/");
-    const workspace = page.getByRole("button", { name: "Harbour Bikes" }), dialog = page.getByRole("dialog", { name: "Keyboard shortcuts" });
+    const workspace = page.getByRole("button", { name: "Stroopwafel Software" }), dialog = page.getByRole("dialog", { name: "Keyboard shortcuts" });
     await workspace.click();
     await page.getByRole("menuitem", { name: "Keyboard shortcuts" }).click();
     await expect(dialog.getByRole("heading", { level: 3 })).toHaveText(["Everywhere", "In the message box", "On a message"]);
@@ -567,7 +567,7 @@ test.describe("with the demo team", () => {
   });
 
   test("on a phone the palette is a page of its own, and leads on @webkit", async ({ browser, server }) => {
-    const mia = new Person(browser, server, MIA), page = await mia.open("/", { size: "phone" });
+    const sanne = new Person(browser, server, SANNE), page = await sanne.open("/", { size: "phone" });
     await page.getByRole("button", { name: "Jump to or search" }).tap();
     await expect.poll(() => palette(page).boundingBox()).toEqual({ x: 0, y: 0, width: 390, height: 844 }); // once it has come in
     await palette(page).getByRole("button", { name: "Close" }).tap();
@@ -578,7 +578,7 @@ test.describe("with the demo team", () => {
     await expect(page.getByRole("main", { name: "#website" })).toBeFocused();
     await page.goBack();
     await expect(page.getByRole("button", { name: "Jump to or search" })).toBeVisible();
-    await mia.close();
-    expect(mia.watch.take()).toEqual([]);
+    await sanne.close();
+    expect(sanne.watch.take()).toEqual([]);
   });
 });

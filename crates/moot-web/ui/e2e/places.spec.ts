@@ -1,7 +1,7 @@
 import type { Page } from "@playwright/test";
 import { send, message } from "./chat";
 import { expect, test } from "./fixtures";
-import { MIA, Person } from "./person";
+import { SANNE, Person } from "./person";
 import { missing, together, unknown } from "./places";
 import { reason } from "./worker-report";
 
@@ -17,7 +17,7 @@ const sent = async (page: Page, op: string, act: () => Promise<unknown>) => {
 };
 
 test("E7-20 the bell goes back to what the settings say", async ({ server }) => {
-  const mia = await server.setup(), page = await mia.open("/c/general"), second = await mia.open("/c/general");
+  const sanne = await server.setup(), page = await sanne.open("/c/general"), second = await sanne.open("/c/general");
   await bell(page).click();
   await expect(level(page, "As in my settings Mentions")).toBeChecked();
   await level(page, "Nothing").click();
@@ -31,8 +31,8 @@ test("E7-20 the bell goes back to what the settings say", async ({ server }) => 
   await page.reload();
   await bell(page).click();
   await expect(level(page, "As in my settings Mentions")).toBeChecked();
-  await expect.poll(async () => (await mia.api("client.boot", {})).channels[0]!.me!.notify).toBe("default");
-  await mia.api("user.update", { notify: "none" }); // it says what those settings are, also when they change
+  await expect.poll(async () => (await sanne.api("client.boot", {})).channels[0]!.me!.notify).toBe("default");
+  await sanne.api("user.update", { notify: "none" }); // it says what those settings are, also when they change
   await expect(level(page, "As in my settings Nothing")).toBeChecked();
 });
 
@@ -40,15 +40,15 @@ test.describe("in the demo team", () => {
   test.use({ serve: { kind: "team", env: { MOOT_TEST_NOW: "1773325800000" } } });
 
   test("E7-20 a search between two days", async ({ browser, server }) => {
-    const mia = new Person(browser, server, MIA), page = await mia.open("/c/general"), day = (name: string) => page.getByRole("group", { name: "Between two days" }).getByLabel(name, { exact: true });
+    const sanne = new Person(browser, server, SANNE), page = await sanne.open("/c/general"), day = (name: string) => page.getByRole("group", { name: "Between two days" }).getByLabel(name, { exact: true });
     await page.clock.setFixedTime(1_773_325_800_000); // 12 March 2026
-    await page.goto("/search?q=frame");
+    await page.goto("/search?q=export");
     const results = page.getByRole("list", { name: "Results" }).getByRole("link");
     await expect(results.first()).toBeVisible();
     const all = await results.count();
     await button(page, "When: any time").click();
     await page.getByRole("menuitemradio", { name: "Between two days" }).click();
-    await expect(page).toHaveURL(/\/search\?q=frame&since=2026-03-06&until=2026-03-12$/);
+    await expect(page).toHaveURL(/\/search\?q=export&since=2026-03-06&until=2026-03-12$/);
     await expect(button(page, "When: between two days")).toBeVisible();
     await expect(day("From")).toHaveValue("2026-03-06");
     await expect(day("To")).toHaveValue("2026-03-12");
@@ -56,9 +56,9 @@ test.describe("in the demo team", () => {
     const from = Date.UTC(2026, 1, 1), to = Date.UTC(2026, 2, 2);
     await day("From").fill("2026-02-01");
     await expect(page).toHaveURL(/since=2026-02-01/);
-    expect(await sent(page, "message.search", () => day("To").fill("2026-03-01"))).toMatchObject({ query: "frame", from, to }); // both days count
+    expect(await sent(page, "message.search", () => day("To").fill("2026-03-01"))).toMatchObject({ query: "export", from, to }); // both days count
     await expect(page).toHaveURL(/until=2026-03-01$/);
-    const found = await mia.api("message.search", { query: "frame", from, to });
+    const found = await sanne.api("message.search", { query: "export", from, to });
     await expect(results).toHaveCount(found.items.length);
     await button(page, "When: between two days").click(); // what holds already, once more: the days stay
     await page.getByRole("menuitemradio", { name: "Between two days" }).click();
@@ -72,7 +72,7 @@ test.describe("in the demo team", () => {
     await page.reload();
     await expect(day("To")).toHaveValue("2026-03-01");
     await expect(results).toHaveCount(found.items.length);
-    await page.goto("/search?q=frame&since=2026-03-01&until=2026-02-01");
+    await page.goto("/search?q=export&since=2026-03-01&until=2026-02-01");
     await expect(results).toHaveCount(found.items.length);
     expect(await sent(page, "message.search", () => day("To").fill(""))).toMatchObject({ from: Date.UTC(2026, 2, 1), to: null });
     await day("From").fill("");
@@ -82,16 +82,16 @@ test.describe("in the demo team", () => {
     await button(page, "When: between two days").click();
     await page.getByRole("menuitemradio", { name: "Any time" }).click();
     await expect(day("From")).toHaveCount(0);
-    await expect(page).toHaveURL(/\/search\?q=frame$/);
+    await expect(page).toHaveURL(/\/search\?q=export$/);
     await expect(results).toHaveCount(all);
-    await mia.close();
-    expect(mia.watch.take()).toEqual([]);
+    await sanne.close();
+    expect(sanne.watch.take()).toEqual([]);
   });
 });
 
 test("E7-20 an outgoing webhook with a name", async ({ server }) => {
-  const mia = await server.setup(), page = await mia.open("/settings/webhooks");
-  mia.expectErrors(/400/);
+  const sanne = await server.setup(), page = await sanne.open("/settings/webhooks");
+  sanne.expectErrors(/400/);
   await button(page, "New webhook").click();
   await page.getByRole("menuitem", { name: "Outgoing webhook" }).click();
   const url = server.worker ? "https://hooks.example/receive" : "http://127.0.0.1:9/a";
@@ -108,9 +108,9 @@ test("E7-20 an outgoing webhook with a name", async ({ server }) => {
 });
 
 test("E7-20 notes to oneself, from the own profile and from New message", async ({ server }) => {
-  const mia = await server.setup();
+  const sanne = await server.setup();
   await server.join("ben", "Ben Okafor");
-  const page = await mia.open("/c/1/u/1"), profile = page.getByRole("complementary", { name: "Profile" }), rows = page.getByRole("navigation").getByRole("group", { name: "Direct messages" }).getByRole("link");
+  const page = await sanne.open("/c/1/u/1"), profile = page.getByRole("complementary", { name: "Profile" }), rows = page.getByRole("navigation").getByRole("group", { name: "Direct messages" }).getByRole("link");
   await expect(profile.getByRole("button", { name: "Edit profile" })).toBeVisible();
   await profile.getByRole("button", { name: "Message" }).click();
   await expect(page).toHaveURL(/\/c\/\d+$/);
@@ -122,22 +122,22 @@ test("E7-20 notes to oneself, from the own profile and from New message", async 
   await button(page, "New message").click();
   const dialog = page.getByRole("dialog", { name: "New message" }), to = dialog.getByRole("combobox", { name: "To" });
   await to.click();
-  await expect(page.getByRole("option")).toHaveText([/Ben Okafor/, /Mia Larsen \(you\)/]);
+  await expect(page.getByRole("option")).toHaveText([/Ben Okafor/, /Sanne de Vries \(you\)/]);
   await page.getByRole("option", { name: /Ben Okafor/ }).click();
   await expect(page.getByRole("option", { name: /\(you\)/ })).toHaveCount(0);
   await dialog.getByRole("button", { name: /Ben Okafor/ }).click(); // takes him off
-  await to.fill("mia");
-  await page.getByRole("option", { name: /Mia Larsen \(you\)/ }).click();
+  await to.fill("sanne");
+  await page.getByRole("option", { name: /Sanne de Vries \(you\)/ }).click();
   await dialog.getByRole("button", { name: "Open" }).click();
   await expect(page).toHaveURL(notes);
   await expect(message(page, "Order brake pads")).toBeVisible();
-  await expect(rows).toHaveText([/Mia Larsen \(you\)$/]);
-  await expect(page.getByRole("main").getByRole("heading", { level: 1, name: "Mia Larsen (you)" })).toBeVisible();
-  await expect(page.getByRole("textbox", { name: "Message Mia Larsen (you)" })).toBeVisible();
+  await expect(rows).toHaveText([/Sanne de Vries \(you\)$/]);
+  await expect(page.getByRole("main").getByRole("heading", { level: 1, name: "Sanne de Vries (you)" })).toBeVisible();
+  await expect(page.getByRole("textbox", { name: "Message Sanne de Vries (you)" })).toBeVisible();
 });
 
 test("E7-20 an invite for 3 days and 2 people", async ({ server }) => {
-  const mia = await server.setup(), page = await mia.open("/settings/invites");
+  const sanne = await server.setup(), page = await sanne.open("/settings/invites");
   await button(page, "New invite").click();
   const dialog = page.getByRole("dialog", { name: "Invite people" });
   const days = dialog.getByRole("textbox", { name: "How many days it works" });
@@ -147,13 +147,13 @@ test("E7-20 an invite for 3 days and 2 people", async ({ server }) => {
   await dialog.getByRole("textbox", { name: "How many people can use it" }).fill("2");
   expect(await sent(page, "invite.create", () => dialog.getByRole("button", { name: "Create link" }).click())).toMatchObject({ days: 3, max_uses: 2 });
   await expect(dialog).toContainText(", 2 people at most.");
-  const [invite] = (await mia.api("invite.list", {})).items;
+  const [invite] = (await sanne.api("invite.list", {})).items;
   expect(invite).toMatchObject({ max_uses: 2 });
   expect(invite!.expires_at - invite!.created_at).toBe(3 * 86_400_000);
 });
 
 test("a token of the server that manages for 3 days", async ({ server }) => {
-  const mia = await server.setup(), page = await mia.open(`${server.url}/account/tokens`);
+  const sanne = await server.setup(), page = await sanne.open(`${server.url}/account/tokens`);
   await button(page, "New token").click();
   await page.getByRole("textbox", { name: "Name" }).fill("laptop");
   await page.getByRole("radio", { name: "Manage", exact: true }).click();
@@ -165,11 +165,11 @@ test("a token of the server that manages for 3 days", async ({ server }) => {
 });
 
 test("a channel from the list of them", async ({ server }) => {
-  const mia = await server.setup(), page = await mia.open("/channels");
+  const sanne = await server.setup(), page = await sanne.open("/channels");
   await page.getByRole("main").getByRole("button", { name: "New channel" }).click();
-  await page.getByRole("dialog", { name: "New channel" }).getByRole("textbox", { name: "Name" }).fill("workshop");
+  await page.getByRole("dialog", { name: "New channel" }).getByRole("textbox", { name: "Name" }).fill("platform");
   await page.keyboard.press("Enter");
-  await expect(page).toHaveTitle("#workshop · Test");
+  await expect(page).toHaveTitle("#platform · Test");
 });
 
 test("what the end of a full run says of a row, a field and a call that do not fit", () => {
