@@ -1,0 +1,40 @@
+// The front page, and the page around each of the others.
+import { pages, not, quickstart, repo, shot, tabs, to } from './content.js';
+import { message, scene, scenes } from './scenes.js';
+import { monthly } from './costs.js';
+
+const menu = page => `<header class="bar"><a class="brand" href="/"><img src="/favicon.svg" alt="" width="28" height="28">moot</a><nav aria-label="Pages">${['start', 'cloudflare', 'bots', 'agents', 'webhooks', 'api', 'why'].map(k => `<a href="/${k}"${k === page ? ' aria-current="page"' : ''}>${pages[k].nav}</a>`).join('')}<a href="${repo}">GitHub</a></nav></header>`;
+const footer = `<footer><span>Free and open source, MIT or Apache-2.0</span>${to('source', 'Source')}<a href="${repo}">GitHub</a><a href="https://github.com/helico-tech">Made by Helico</a></footer>`;
+const button = (page, text, look = '') => `<a class="btn ${look}" href="/${page}">${text}</a>`;
+const places = [
+  ['On your computer', 'To look around, or for yourself.', 'Docker, or the program for your Mac or Linux.', 'On your own disk.', 'start', 'Start on your computer'],
+  ['On your server', 'For a team, on a machine you look after.', 'A Linux server with Docker, and a name that points to it.', 'On your server. Postgres, AWS S3 and Azure are there if you want them.', 'start', 'Start on your server'],
+  ['On Cloudflare', 'For a team, without a server.', 'A Cloudflare account on the $5 plan, and GitHub or GitLab.', 'In your own Cloudflare account. We can’t see it.', 'cloudflare', 'Start on Cloudflare'],
+];
+const ways = [['In the browser', 'Type it and press Enter. On a phone too.'], ['In a terminal', null, 'moot send deploys "Sluis 2.4 is live."'], ['From a program', null, 'POST /stroopwafel/api/v1/message.send\n{"channel": "deploys", "text": "Sluis 2.4 is live."}'], ['From an agent', null, 'message_send\n{"channel": "deploys", "text": "Sluis 2.4 is live."}']];
+
+export const home = () => `<div class="blue">${menu('home')}<div class="hero"><h1>Team chat you run yourself.</h1>
+    <div><p>Free and open source, for teams that build things. Run it on your laptop, your server or in your Cloudflare account.</p><p>${button('start', 'Get started', 'white')}<a class="btn ghost" href="#try">Try the demo</a></p></div></div></div>
+  <div class="overlap">${shot('chat', 'The made-up company Stroopwafel Software talks in #general, with a thread open beside the conversation', 1440, 900, true)}</div>
+  <main class="front">
+    <section class="live"><div class="intro"><h2>Your scripts and agents are in the room</h2><p>A bot has a name and a place in the channel, like everybody else. This is what that looks like.</p></div>
+      ${tabs('Examples', ['bot', 'hook', 'mcp', 'out', 'allow'].map(k => [scenes[k].tab, scene(k)]))}
+      <p class="more">${to('bots', 'Make a bot')}${to('agents', 'Connect an agent with MCP')}${to('webhooks', 'Use webhooks')}</p></section>
+    <section class="know"><div><h2>You know how it works</h2><p>Channels, threads, direct messages, reactions, mentions, files and search. They are where you expect them.</p><p>Run several teams on one server and sign in once. There are no passwords: you use a passkey, such as your fingerprint.</p><p>The same app works on a phone. Add it to the home screen, and it tells you when somebody needs you.</p></div>${shot('phone', 'The same conversation in #general on a phone', 390, 844)}</section>
+    <section id="try" class="start"><h2>Try it now</h2>${quickstart()}</section>
+    <section><h2>Then pick a place for your own</h2><div class="places">${places.map(([name, line, need, data, page, text]) => `<article><h3>${name}</h3><p class="line">${line}</p><dl><dt>You need</dt><dd>${need}</dd><dt>Your data</dt><dd>${data}</dd></dl>${button(page, text)}</article>`).join('')}</div></section>
+    <section class="costs"><div><h2>Twenty people on Cloudflare, about $6 a month</h2><p>moot is free. You pay Cloudflare, for the whole team and not for each person. This is our estimate.</p><p>${to('cloudflare', 'See how we worked that out')}</p></div>${monthly}</section>
+    <section class="four"><div class="intro"><h2>One message, four ways to send it</h2><p>Everything you can do in the web app, a script or an agent can do too, with the rights you give it.</p></div>
+      <div class="ways">${ways.map(([name, text, c]) => `<div><b>${name}</b>${c ? `<pre><code>${c}</code></pre>` : `<p>${text}</p>`}</div>`).join('')}<div class="result"><b>In #deploys</b>${message('bram', 'Sluis 2.4 is live.')}</div></div><p class="more">${to('api', 'Read about the API and the command line')}</p></section>
+    <section class="leaves"><h2>Small on purpose</h2><p>moot leaves things out, so that what is there stays good.</p><dl class="not">${not.map(([a, b]) => `<div><dt>${a}</dt><dd>${b}</dd></div>`).join('')}</dl><p class="more">${to('why', 'Why we make moot')}</p></section>
+    <section class="source"><h2>Read every line of it</h2><p>The server is Rust, the web app is React, and the reasons behind both are in the repository. MIT or Apache-2.0, as you choose.</p><p><a class="btn white" href="${repo}">See it on GitHub</a>${button('source', 'Run it from source', 'ghost')}</p></section>
+  </main>${footer}`;
+
+const id = h => h.toLowerCase().replace(/[^a-z]+/g, '-').replace(/^-|-$/g, '');
+export const inner = page => {
+  const p = pages[page];
+  return `${menu(page)}<main class="doc"><div class="dochead"><h1>${p.title}</h1><p>${p.topic}</p></div>
+    <nav class="toc" aria-label="On this page">${p.sections.filter(([h]) => h).map(([h]) => `<a href="#${id(h)}">${h}</a>`).join('')}</nav>
+    <div class="body">${p.sections.map(([h, html]) => h ? `<section id="${id(h)}"><h2>${h}</h2>${html}</section>` : `<section>${html}</section>`).join('')}</div></main>${footer}`;
+};
+export const missing = () => `${menu('')}<main class="doc"><div class="dochead"><h1>This page doesn’t exist</h1><p><a href="/">Go to the front page</a></p></div></main>${footer}`;

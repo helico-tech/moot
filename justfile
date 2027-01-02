@@ -6,6 +6,16 @@ ui := "crates/moot-web/ui"
 default:
     @just --list --unsorted
 
+# The product site on :8788, as Cloudflare serves it
+site-preview:
+    node site/build.mjs
+    npx --yes wrangler@4 dev --config site/wrangler.jsonc --port 8788
+
+# Puts the product site on moot.helico.app. Sign in first: npx wrangler@4 login
+site-deploy:
+    node site/build.mjs
+    npx --yes wrangler@4 deploy --config site/wrangler.jsonc
+
 # The server on :8585 with demo data and Vite on :5173, both reloading
 dev: _npm
     node scripts/dev.mjs

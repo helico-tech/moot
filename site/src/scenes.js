@@ -1,0 +1,94 @@
+// Live-like examples: what happens outside moot on the left, what the team sees on the right.
+// The commands, tool names and answers are those of 0.11.0; the people and their messages are made up.
+const people = {
+  sanne: ['Sanne de Vries', 'face-sanne.png'], daan: ['Daan Visser', 'face-daan.png'], priya: ['Priya Nair', 'face-priya.png'], bram: ['Bram Jansen', 'face-bram.png'],
+  fleur: ['Fleur Bakker', '#9a4570', 'FB'], lee: ['Lee', '#2c7a58', 'LE'],
+  sluis: ['Sluis', '#4d5059', 'SL', true], helper: ['Release helper', '#6a4fb0', 'RH', true], oncall: ['On-call bot', '#a8522f', 'OB', true],
+};
+// Steps in order. cmd: typed on the left. out: appears on the left. tool: an agent's call. post: a message in moot. ask: the question in the browser.
+export const scenes = {
+  bot: {
+    tab: 'A bot answers', title: 'Somebody asks, a bot answers', left: 'Your bot, on the HTTP API', channel: 'platform',
+    steps: [
+      ['tool', 'WebSocket /api/v1/events', 'Connected. The bot hears what happens in its channels.'],
+      ['post', 'fleur', '<mark>@oncall</mark> who do I call tonight when Sluis is down?'],
+      ['out', '{"seq": 812, "type": "message.created", "data": {"message": {"id": 563, "text": "@oncall who do I call tonight…'],
+      ['note', 'Your code looks it up in the schedule.'],
+      ['tool', 'POST /api/v1/message.send', '{"channel": 2, "thread_id": 563, "text": "Priya until 08:00, then Daan."}'],
+      ['reply', 'oncall', 'Priya until 08:00, then Daan.'],
+      ['react', '👍', 1],
+    ],
+  },
+  hook: {
+    tab: 'A webhook posts', title: 'Your pipeline says what went live', left: 'The last step of your deploy', channel: 'deploys',
+    steps: [
+      ['note', 'Build 212: tests passed, image pushed, deployed.'],
+      ['cmd', `curl -d '{"text": "Sluis 2.4 is live. 212 tests passed."}' "$MOOT_HOOK"`],
+      ['post', 'sluis', 'Sluis 2.4 is live. 212 tests passed.'],
+      ['out', 'ok'],
+      ['react', '🎉', 3],
+      ['post', 'sanne', 'And it’s not even Friday.'],
+    ],
+  },
+  mcp: {
+    tab: 'An agent helps', title: 'An agent reads, and writes a summary', left: 'Claude Code, connected with MCP', channel: 'website',
+    steps: [
+      ['you', 'What did we decide about build times on the dashboard? Post it in #website.'],
+      ['tool', 'message_search', '{"query": "build times", "channel": "general"}'],
+      ['tool', 'message_list', '{"channel": "general", "thread_id": 542}'],
+      ['note', 'Read 14 replies.'],
+      ['tool', 'message_send', '{"channel": "website", "text": "Build times go next to the queue…"}'],
+      ['post', 'helper', 'Build times go next to the queue. In UTC, with your own time when you hover. Omar’s index goes in first.'],
+      ['post', 'bram', 'That’s the thread in three lines. Thanks.'],
+      ['react', '❤️', 2],
+    ],
+  },
+  out: {
+    tab: 'A webhook listens', title: 'Your own tool hears what happens', left: 'Your program, at the address you gave', channel: 'support',
+    steps: [
+      ['post', 'daan', 'Customer can’t sign in since the update.'],
+      ['out', 'POST /moot\nwebhook-id: 4-812\nwebhook-signature: v1,not-a-real-signature\n{"type": "message.created", "channel": {"name": "support"}, …}'],
+      ['note', 'The signature is right. Your program makes an issue.'],
+      ['out', '200 OK'],
+      ['tool', 'POST /api/v1/message.send', '{"channel": "support", "thread_id": 571, "text": "Issue 318 is open."}'],
+      ['reply', 'sluis', 'Issue 318 is open.'],
+    ],
+  },
+  allow: {
+    tab: 'An agent asks first', title: 'Some things need a person', left: 'An agent, with the token of an admin', channel: null,
+    steps: [
+      ['you', 'Make a webhook for #deploys.'],
+      ['tool', 'webhook_create', '{"kind": "incoming", "name": "Deploys", "channel": "deploys"}'],
+      ['out', 'Somebody has to say yes to this in the browser. Open the link, or give it to them.'],
+      ['ask', 'Create a webhook', '“Deploys”, into #deploys'],
+      ['press'],
+      ['tool', 'webhook_create', '{…, "question": "…"}'],
+      ['note', 'The webhook is there.'],
+    ],
+  },
+};
+
+const esc = s => s.replace(/&/g, '&amp;').replace(/</g, '&lt;');
+const face = ([name, look, initials]) => look.endsWith('.png') ? `<img class="face" src="/img/${look}" width="34" height="34" alt="">` : `<span class="face" style="background:${look}" aria-hidden="true">${initials}</span>`;
+export const message = (who, text, extra = '') => {
+  const p = people[who];
+  return `<div class="msg">${face(p)}<div><p class="who"><b>${p[0]}</b>${p[3] ? '<span class="tag">Bot</span>' : ''}</p><p>${text}</p>${extra}</div></div>`;
+};
+// Everything is in the page from the start, so nothing moves when it appears, and without JavaScript it is all there.
+export function scene(key) {
+  const s = scenes[key], left = [], right = [];
+  s.steps.forEach(([kind, a, b], i) => {
+    const at = `class="step ${kind}" data-i="${i}"`;
+    if (kind === 'cmd') left.push(`<li ${at}><code><i>$ </i><span data-type>${esc(a)}</span></code></li>`);
+    if (kind === 'out') left.push(`<li ${at}><code>${esc(a)}</code></li>`);
+    if (kind === 'note') left.push(`<li ${at}>${a}</li>`);
+    if (kind === 'you') left.push(`<li ${at}><b>You</b><span data-type>${esc(a)}</span></li>`);
+    if (kind === 'tool') left.push(`<li ${at}><b>${a}</b><code>${esc(b)}</code></li>`);
+    if (kind === 'post' || kind === 'reply') right.push(`<li ${at}>${message(a, b)}</li>`);
+    if (kind === 'react') right.push(`<li ${at}><span class="reaction">${a} ${b}</span></li>`);
+    if (kind === 'ask') right.push(`<li ${at}><div class="card"><img src="/favicon.svg" width="28" height="28" alt=""><b>laptop asks: ${a}</b><p>In Stroopwafel Software<br>${b}</p><p class="answers"><span>No</span><span data-allow>Allow</span></p></div></li>`);
+  });
+  return `<figure class="scene" data-scene="${key}"><figcaption><b>${s.title}</b><button data-play class="js">Play again</button></figcaption>
+    <div class="panes"><div class="outside"><h3>${s.left}</h3><ol>${left.join('')}</ol></div>
+    <div class="inside"><h3>${s.channel ? `<i>#</i> ${s.channel}` : 'In your browser'}</h3><ol>${right.join('')}</ol></div></div></figure>`;
+}
