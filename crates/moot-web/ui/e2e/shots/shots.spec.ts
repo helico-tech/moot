@@ -56,8 +56,10 @@ async function photograph(page: Page, screen: Screen, size: Size, theme: Theme):
   return { id: screen.id, size, theme, file, sha256, text: await says(page), findings: findings.map(inWords) };
 }
 
-// Both sizes of a screen after each other: a desktop takes longer, and each shard gets as many of them.
-for (const screen of screens) for (const size of (["desktop", "phone"] as const).filter((size) => (screen.only ?? size) === size)) test.describe(() => {
+// GitHub gives each of three machines a third of this list. Take every third screen, and both its sizes: those of a conversation stand
+// together in the catalogue, and take the longest.
+const mixed = [0, 1, 2].flatMap((third) => screens.filter((_, i) => i % 3 === third));
+for (const screen of mixed) for (const size of (["desktop", "phone"] as const).filter((size) => (screen.only ?? size) === size)) test.describe(() => {
   test.use({ ...SIZES[size], colorScheme: "light", serviceWorkers: screen.workers ? "allow" : "block", serve: { kind: screen.server ?? "team", env: { MOOT_TEST_NOW: String(NOW), ...screen.env } } });
 
   test(`${screen.id} ${size}`, async ({ page, context, server, watch }, info) => {
