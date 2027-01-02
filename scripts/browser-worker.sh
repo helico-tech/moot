@@ -38,9 +38,9 @@ if [ "$command" != webkit ]; then
   build browser --features browser-checks
   if [ "$command" = build ]; then exit 0; fi
 fi
+export MOOT_E2E_WORKER=1 PLAYWRIGHT_NO_COPY_PROMPT=1
 MOOT_E2E_PIN=$(node "$out/browser-worker.mjs" pin)
 export MOOT_E2E_PIN
 cd crates/moot-web/ui
-export MOOT_E2E_WORKER=1 PLAYWRIGHT_NO_COPY_PROMPT=1
 if [ "$command" = test ]; then set -- --project=chromium "$@"; fi
 exec ./node_modules/.bin/playwright test --project=webkit "$@" --trace=off

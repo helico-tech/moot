@@ -19,7 +19,8 @@ const esm = contents => ({ type: 'esm', contents });
 const source = path => readFileSync(join(root, path), 'utf8');
 
 function manifest(unlimited, now) {
-  const dir = join(import.meta.dirname, unlimited ? 'browser' : 'default');
+  // One build for the tests. It has the limits that ship until `browser_fixture` is called.
+  const dir = join(import.meta.dirname, process.env.MOOT_E2E_WORKER ? 'browser' : 'default');
   const modules = Object.fromEntries(['worker', 'push', 'memory', 'storage', 'r2', 'streams', 'presence'].map(name =>
     [`${name}.mjs`, esm(source(`crates/moot-cloudflare/${name}.mjs`))]));
   modules['moot_cloudflare.js'] = esm(readFileSync(join(dir, 'moot_cloudflare.js'), 'utf8'));
@@ -239,6 +240,8 @@ if (import.meta.main) {
       console.log(`Open ${worker.url}/setup (local test certificate). Choose “Use a setup key”.\nKey file: ${path}\nTemporary data. Press Ctrl+C to stop.`);
       await new Promise(done => { process.once('SIGINT', done); process.once('SIGTERM', done); });
     }
-  } catch { console.error('Could not run the local Worker.'); process.exitCode = 1; }
-  finally { await worker.stop(); cleanup(); process.off('exit', cleanup); }
+  } catch (error) {
+    console.error('Could not run the local Worker:', error?.code ?? error?.name); // never its message: it can hold a key
+    process.exitCode = 1;
+  } finally { await worker.stop(); cleanup(); process.off('exit', cleanup); }
 }
