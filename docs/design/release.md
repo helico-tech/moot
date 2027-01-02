@@ -597,7 +597,7 @@ back, so the next run finds a clean tree.
     ```
     For 0.1.0 the last check fails until the owner has made the package public (section 4). The script says so and goes on.
     For any other version it stops.
-13. **Deploy the site** when `site/` changed since the last tag (section 9).
+13. **Deploy the site** when it is there (`site/wrangler.jsonc`, from M6) and `site/` changed since the last tag (section 9).
 14. **Record it.** Check the [published Worker](#cloudflare-distribution) first. `node scripts/progress.mjs release M1 v0.2.0 brew`, `node scripts/progress.mjs now ""`, then
     `git commit -m "Record the release of 0.2.0 [skip ci]" -- work/progress.json` and `git push origin main`. Only that
     file is in it, so it needs no CI run.
