@@ -39,11 +39,11 @@ function compile(crates) {
   execFileSync('npm', ['run', 'build'], { cwd: ui, stdio: 'inherit' });
   const registry = dirname(dirname(crates.find(p => p.source).manifest_path));
   const flags = [`--remap-path-prefix=${registry}=/registry`, `--remap-path-prefix=${process.cwd()}=/moot`];
-  execFileSync('cargo', ['build', '--locked', '--release', '--target-dir', `${out}/build`, '--target', target, '-p', 'moot-cloudflare'], {
+  execFileSync('cargo', ['build', '--locked', '--release', '--target-dir', `${out}/wasm`, '--target', target, '-p', 'moot-cloudflare'], {
     stdio: 'inherit', env: { ...process.env, CARGO_PROFILE_RELEASE_STRIP: 'none', CARGO_ENCODED_RUSTFLAGS: flags.join('\x1f') },
   });
   execFileSync(bindgen, ['--target', 'web', '--no-typescript', '--out-dir', `${out}/bindings`,
-    `${out}/build/${target}/release/moot_cloudflare.wasm`], { stdio: 'inherit' });
+    `${out}/wasm/${target}/release/moot_cloudflare.wasm`], { stdio: 'inherit' });
 }
 
 function tree(directory, prefix = '') {

@@ -9,8 +9,8 @@ target=wasm32-unknown-unknown
 build() {
   dir="$out/provider-$1"
   shift
-  cargo build --locked --release --target-dir "$out/build" --target "$target" -p moot-cloudflare "$@"
-  target/tools/bin/wasm-bindgen --target web --no-typescript --out-dir "$dir" "$out/build/$target/release/moot_cloudflare.wasm"
+  cargo build --locked --release --target-dir "$out/wasm" --target "$target" -p moot-cloudflare "$@"
+  target/tools/bin/wasm-bindgen --target web --no-typescript --out-dir "$dir" "$out/wasm/$target/release/moot_cloudflare.wasm"
 }
 build default
 . scripts/quick.sh

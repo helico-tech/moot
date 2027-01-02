@@ -27,8 +27,8 @@ done
 target=wasm32-unknown-unknown
 build() {
   dir=$1; shift
-  CARGO_PROFILE_RELEASE_STRIP=none cargo build --locked --release --target-dir "$out/build" --target "$target" -p moot-cloudflare "$@"
-  target/tools/bin/wasm-bindgen --target web --no-typescript --out-dir "$out/$dir" "$out/build/$target/release/moot_cloudflare.wasm"
+  CARGO_PROFILE_RELEASE_STRIP=none cargo build --locked --release --target-dir "$out/wasm" --target "$target" -p moot-cloudflare "$@"
+  target/tools/bin/wasm-bindgen --target web --no-typescript --out-dir "$out/$dir" "$out/wasm/$target/release/moot_cloudflare.wasm"
 }
 if [ "$command" != webkit ]; then
   cp scripts/browser-worker.mjs scripts/check-outbound.mjs "$out/"

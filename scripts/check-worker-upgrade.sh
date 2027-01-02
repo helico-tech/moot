@@ -41,10 +41,10 @@ JS
 
 build() {
   target=wasm32-unknown-unknown
-  cargo build --offline --locked --release --target-dir target/check-worker/build --target "$target" \
+  cargo build --offline --locked --release --target-dir target/check-worker/wasm --target "$target" \
     --manifest-path "$1/Cargo.toml" -p moot-cloudflare
   target/tools/bin/wasm-bindgen --target web --no-typescript --out-dir "$out/$2" \
-    "target/check-worker/build/$target/release/moot_cloudflare.wasm"
+    "target/check-worker/wasm/$target/release/moot_cloudflare.wasm"
 }
 . scripts/quick.sh
 build "$src" a
