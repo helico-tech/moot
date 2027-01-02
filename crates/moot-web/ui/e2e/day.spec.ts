@@ -28,10 +28,10 @@ async function jump(page: Page, name: string) {
 
 test("E6-01 a day on three devices", async ({ server }) => {
   const step = test.step;
-  const mia = await step("01 Set up the workshop", () => server.setup());
+  const sanne = await step("01 Set up the workshop", () => server.setup());
   const ben = await step("02 Invite Ben", () => server.join("ben", "Ben Okafor"));
   const cara = await step("03 Invite Cara", () => server.join("cara", "Cara Chen"));
-  const hers = await step("04 Open chat at the desk", () => mia.open("/c/1", { live: true }));
+  const hers = await step("04 Open chat at the desk", () => sanne.open("/c/1", { live: true }));
   const his = await step("05 Open chat on the phone", () => ben.open("/c/1", { size: "phone", live: true }));
   const keys = await step("06 Open chat to use with keys only", () => cara.open("/c/1", { live: true }));
 
@@ -45,42 +45,42 @@ test("E6-01 a day on three devices", async ({ server }) => {
   });
   const root = await step("10 See the three messages live", async () => {
     await Promise.all([hers, his, keys].map((page) => expect(texts(page)).toHaveText([morning, "I have the keys", "I can drive"])));
-    return (await mia.api("message.list", { channel: 1 })).items[0]!.id;
+    return (await sanne.api("message.list", { channel: 1 })).items[0]!.id;
   });
   const edited = "Bring the green van";
   const van = (page: Page) => page.getByRole("article").filter({ hasText: edited });
-  await step("11 Correct which van", () => mia.api("message.edit", { message_id: root, text: edited }));
+  await step("11 Correct which van", () => sanne.api("message.edit", { message_id: root, text: edited }));
   await step("12 React to the correction", () => ben.api("message.react", { message_id: root, emoji: "👍" }));
   await step("13 Discuss it in a thread", () => cara.api("message.send", { channel: 1, thread_id: root, text: "It is out front" }));
   await step("14 See the thread and reaction counts", async () => {
     await expect(van(hers).getByRole("button", { name: /^1 reply/ })).toBeVisible();
     await expect(van(hers).getByRole("group", { name: "Reactions" })).toContainText("1");
   });
-  const note = await step("15 Send a note that is no longer needed", () => mia.api("message.send", { channel: 1, text: "Wait inside" }));
+  const note = await step("15 Send a note that is no longer needed", () => sanne.api("message.send", { channel: 1, text: "Wait inside" }));
   await step("16 Remove the note live", async () => {
     await expect(message(his, "Wait inside")).toBeVisible();
-    await mia.api("message.delete", { message_id: note.id });
+    await sanne.api("message.delete", { message_id: note.id });
     await expect(message(his, "Wait inside")).toHaveCount(0);
   });
 
-  const locker = await step("17 Make a room for the key code", () => mia.api("channel.create", { name: "locker", kind: "private" }));
-  await step("18 Add Ben to the private room", () => mia.api("channel.add_member", { channel: locker.id, user: "ben" }));
-  await step("19 Leave the code in the room", () => mia.api("message.send", { channel: locker.id, text: "The code is 42" }));
+  const locker = await step("17 Make a room for the key code", () => sanne.api("channel.create", { name: "locker", kind: "private" }));
+  await step("18 Add Ben to the private room", () => sanne.api("channel.add_member", { channel: locker.id, user: "ben" }));
+  await step("19 Leave the code in the room", () => sanne.api("message.send", { channel: locker.id, text: "The code is 42" }));
   await step("20 Keep the room out of Cara's sidebar and boot", async () => {
     expect((await cara.api("client.boot", {})).channels.map(({ id }) => id)).not.toContain(locker.id);
     await expect(nav(keys).getByRole("link", { name: /locker/ })).toHaveCount(0);
   });
-  const dm = await step("21 Open a direct message", () => ben.api("dm.open", { users: ["mia"] }));
-  await step("22 Ask Mia to meet outside", async () => {
+  const dm = await step("21 Open a direct message", () => ben.api("dm.open", { users: ["sanne"] }));
+  await step("22 Ask Sanne to meet outside", async () => {
     await ben.api("message.send", { channel: dm.id, text: "Meet me outside" });
     await expect(nav(hers).getByRole("link", { name: /Ben Okafor,.*new for you/ })).toBeVisible();
   });
   const file = await step("23 Upload the route", async () => {
     const pdf = bytes("route.txt", 32, "text/plain");
-    return mia.api("file.upload", { name: pdf.name, type: pdf.mimeType, content: pdf.buffer.toString("base64") });
+    return sanne.api("file.upload", { name: pdf.name, type: pdf.mimeType, content: pdf.buffer.toString("base64") });
   });
   await step("24 Share the route on all three devices", async () => {
-    await mia.api("message.send", { channel: 1, text: "Here is the route", file_ids: [file.file!.id] });
+    await sanne.api("message.send", { channel: 1, text: "Here is the route", file_ids: [file.file!.id] });
     await Promise.all([hers, his, keys].map((page) => expect(page.getByText("route.txt", { exact: true })).toBeVisible()));
   });
   await step("25 Search for the van with keys only", async () => {
@@ -89,7 +89,7 @@ test("E6-01 a day on three devices", async ({ server }) => {
     await keys.keyboard.type("green van");
     await expect(keys.getByText("Bring the green van", { exact: true })).toBeVisible();
   });
-  const plans = await step("26 Open a public room for plans", () => mia.api("channel.create", { name: "plans" }));
+  const plans = await step("26 Open a public room for plans", () => sanne.api("channel.create", { name: "plans" }));
   await step("27 Join it from the phone account", () => ben.api("channel.join", { channel: plans.id }));
   await step("28 Join it from the keyboard account", () => cara.api("channel.join", { channel: plans.id }));
   await step("29 Jump to plans with keys only", () => jump(keys, "plans"));
@@ -100,7 +100,7 @@ test("E6-01 a day on three devices", async ({ server }) => {
   });
   await step("31 Go back to general with keys only", () => jump(keys, "general"));
   await step("32 Set a status and notifications before leaving", () => ben.api("user.update", { status: "On the road", notify: "all" }));
-  const token = await step("33 Give the dispatch program a token", () => mia.api("token.create", { name: "Dispatch" }));
+  const token = await step("33 Give the dispatch program a token", () => sanne.api("token.create", { name: "Dispatch" }));
   await step("34 Hear from the program", async () => {
     const address = server.at("/api/v1/message.send");
     const init = { method: "POST", headers: { authorization: `Bearer ${token.secret}`, "content-type": "application/json" }, body: JSON.stringify({ channel: 1, text: "Dispatch confirmed" }) };
@@ -108,8 +108,8 @@ test("E6-01 a day on three devices", async ({ server }) => {
     expect(answer.status).toBe(200);
     await expect(message(hers, "Dispatch confirmed")).toBeVisible();
   });
-  await step("35 Revoke the program's token", () => mia.api("token.revoke", { token_id: token.token.id }));
-  await step("36 Make a separate workspace for tomorrow", () => mia.api("workspace.create", { name: "Tomorrow", address: "tomorrow" }));
+  await step("35 Revoke the program's token", () => sanne.api("token.revoke", { token_id: token.token.id }));
+  await step("36 Make a separate workspace for tomorrow", () => sanne.api("workspace.create", { name: "Tomorrow", address: "tomorrow" }));
   await step("37 Visit the other workspace and come back", async () => {
     await nav(hers).getByRole("button", { name: "Test", exact: true }).click();
     await hers.getByRole("menuitem", { name: "Tomorrow" }).click();
@@ -117,9 +117,9 @@ test("E6-01 a day on three devices", async ({ server }) => {
     await hers.getByRole("menuitem", { name: /^Test/ }).click();
     await expect(message(hers, "Dispatch confirmed")).toBeVisible();
   });
-  await step("38 Mention Ben and Cara in plans, leaving it unread", () => mia.api("message.send", { channel: plans.id, text: "@ben @cara the van is back" }));
+  await step("38 Mention Ben and Cara in plans, leaving it unread", () => sanne.api("message.send", { channel: plans.id, text: "@ben @cara the van is back" }));
   await step("39 See the same general history as the server", async () => {
-    for (const [one, page] of [[mia, hers], [ben, his], [cara, keys]] as const) {
+    for (const [one, page] of [[sanne, hers], [ben, his], [cara, keys]] as const) {
       const history = (await one.api("message.list", { channel: 1 })).items.filter(({ deleted_at }) => deleted_at === null);
       await expect(main(page).locator("[data-slot=message-text]")).toHaveText(history.map(({ text, edited_at }) => text + (edited_at ? " (edited)" : "")));
       await expect(van(page).getByRole("button", { name: /^1 reply/ })).toBeVisible();
@@ -129,13 +129,13 @@ test("E6-01 a day on three devices", async ({ server }) => {
   await step("40 Live unread marks and mention counts match a fresh boot", async () => {
     await his.getByRole("button", { name: "Back to your conversations" }).tap();
     const check = async () => {
-      for (const [one, page] of [[mia, hers], [ben, his], [cara, keys]] as const) {
+      for (const [one, page] of [[sanne, hers], [ben, his], [cara, keys]] as const) {
         const boot = await one.api("client.boot", {});
         for (const { name, me } of boot.channels.filter((channel) => channel.me && channel.name)) {
           const label = name + (me!.mention_count ? `, ${me!.mention_count} new for you` : me!.unread_count ? ", unread" : "");
           await expect(nav(page).getByRole("link", { name: label, exact: true })).toBeVisible();
         }
-        await expect(nav(page).getByRole("link", { name: one === mia ? "plans, unread" : "plans, 1 new for you", exact: true })).toBeVisible();
+        await expect(nav(page).getByRole("link", { name: one === sanne ? "plans, unread" : "plans, 1 new for you", exact: true })).toBeVisible();
       }
     };
     await check();
@@ -200,9 +200,9 @@ test("E6-03 chat through an upgrade, then go back", async ({ browser }) => {
   await withReleasedMoot(async (last) => {
     const server = await hosted({ binary: last }, browser);
     try {
-      const mia = await server.setup(), ben = await server.join("ben", "Ben Okafor");
-      mia.expectErrors(/ERR_CONNECTION_REFUSED/, /404\b.*\/assets\//);
-      const page = await mia.open("/c/1", { live: true }), opened = await documentLoads(page);
+      const sanne = await server.setup(), ben = await server.join("ben", "Ben Okafor");
+      sanne.expectErrors(/ERR_CONNECTION_REFUSED/, /404\b.*\/assets\//);
+      const page = await sanne.open("/c/1", { live: true }), opened = await documentLoads(page);
       await send(page, "Before the upgrade");
       await expect.poll(async () => (await ben.api("message.list", { channel: 1 })).items.map(({ text }) => text)).toEqual(["Before the upgrade"]);
       await server.stop();
@@ -219,18 +219,18 @@ test("E6-03 chat through an upgrade, then go back", async ({ browser }) => {
       await page.getByRole("link", { name: "Back to chat" }).click();
       await page.getByRole("button", { name: "Add an emoji" }).click();
       await expect(page.getByRole("dialog", { name: "Emoji" }).getByRole("option").first()).toBeVisible();
-      expect(mia.watch.take()).toEqual([]);
+      expect(sanne.watch.take()).toEqual([]);
 
-      const { id } = await mia.api("workspace.create", { name: "Later", address: "later" });
-      await mia.in("/later")("message.send", { channel: 1, text: "Keep this folder" });
-      await mia.close();
+      const { id } = await sanne.api("workspace.create", { name: "Later", address: "later" });
+      await sanne.in("/later")("message.send", { channel: 1, text: "Keep this folder" });
+      await sanne.close();
       await server.stop();
       const saved = await takeOut(server, id);
       using db = new DatabaseSync(path.join(saved, "moot.db"), { readOnly: true });
       expect(db.prepare("SELECT text FROM messages").get()?.text).toBe("Keep this folder");
       await server.start({}, last);
-      expect((await mia.api("workspace.list", {})).items.map(({ address }) => address)).toEqual(["test"]);
-      expect((await mia.api("message.list", { channel: 1 })).items[0]?.text).toBe("Before the upgrade");
+      expect((await sanne.api("workspace.list", {})).items.map(({ address }) => address)).toEqual(["test"]);
+      expect((await sanne.api("message.list", { channel: 1 })).items[0]?.text).toBe("Before the upgrade");
     } finally {
       for (const person of server.people) await person.close();
       await server.remove();
@@ -262,8 +262,8 @@ function listen(socket: WebSocket) {
 }
 
 test("E6-04 twenty people see every message once", async ({ server }) => {
-  const mia = await server.setup();
-  const people = [mia, ...await Promise.all(Array.from({ length: 19 }, (_, i) => server.join(`rider-${i + 1}`, `Rider ${i + 1}`)))];
+  const sanne = await server.setup();
+  const people = [sanne, ...await Promise.all(Array.from({ length: 19 }, (_, i) => server.join(`rider-${i + 1}`, `Rider ${i + 1}`)))];
   const sockets: WebSocket[] = [];
   try {
     const [pages, programs] = await Promise.all([
@@ -305,10 +305,10 @@ test("E6-04 twenty people see every message once", async ({ server }) => {
         }
       }));
     }
-    const order = (await mia.api("message.list", { channel: 1, limit: 200 })).items.map(({ text }) => text);
+    const order = (await sanne.api("message.list", { channel: 1, limit: 200 })).items.map(({ text }) => text);
     expect(order.toSorted()).toEqual(wanted.sort());
     // This final event tells every program it has seen the whole burst, including any extra message.
-    await mia.api("channel.update", { channel: 1, topic: finished });
+    await sanne.api("channel.update", { channel: 1, topic: finished });
     await Promise.all([
       ...pages.map((page) => expect(texts(page)).toHaveText(order)),
       ...programs.map(async ({ stream }) => {
