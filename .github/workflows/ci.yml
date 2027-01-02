@@ -4,12 +4,14 @@ on:
   push:
     branches: [main, "try/**"]
   pull_request:
+  schedule:
+    - cron: "17 1 * * *"   # each night on main, the same as a push to try/stress
 
 permissions:
   contents: read
 
 concurrency:
-  group: ci-${{ github.ref }}
+  group: ci-${{ github.event_name == 'schedule' && 'night' || github.ref }}
   # A newer push makes the older run useless. Never on main: scripts/release.sh waits for the run of its own commit.
   cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
@@ -17,17 +19,21 @@ env:
   CARGO_TERM_COLOR: always
   CARGO_INCREMENTAL: "0"
   CARGO_PROFILE_DEV_DEBUG: line-tables-only
+  # Look for the tests that fail now and then: each several times, and on a machine with too much to do. "yes" or nothing.
+  STRESS: ${{ (github.event_name == 'schedule' || github.ref_name == 'try/stress') && 'yes' || '' }}
 
 jobs:
   rust:
     runs-on: ubuntu-latest
-    timeout-minutes: 30   # a test that hangs must not run for GitHub's own 6 hours
+    timeout-minutes: 60   # a test that hangs must not run for GitHub's own 6 hours
     steps:
       - uses: actions/checkout@v7
       - run: rustup toolchain install   # the one in rust-toolchain.toml
       - uses: Swatinem/rust-cache@v2
       - uses: extractions/setup-just@v4
       - run: just rust
+      - if: env.STRESS
+        run: for i in 1 2 3 4 5; do RUST_TEST_THREADS=16 cargo test --workspace --locked --no-fail-fast || exit 1; done
 
   # What needs a Linux machine or a release build, beside the tests instead of after them.
   host:
@@ -147,8 +153,11 @@ jobs:
         run: npx playwright install --with-deps webkit
         working-directory: crates/moot-web/ui
       # No account, deployment, secrets or browser recordings, including on fork PRs.
-      # A push to try/stress runs every browser test five times, to find all that fail now and then in one go.
-      - run: just ${{ matrix.recipe }}${{ startsWith(matrix.recipe, 'e2e') && github.ref_name == 'try/stress' && ' --repeat-each=5' || '' }}
+      - run: just ${{ matrix.recipe }}${{ startsWith(matrix.recipe, 'e2e') && env.STRESS && ' --repeat-each=5' || '' }}
+      - if: env.STRESS && (matrix.recipe == 'test-cloudflare-steps 1' || matrix.recipe == 'test-cloudflare-steps 2')
+        run: |
+          for i in 1 2 3 4; do yes > /dev/null & done   # a slow machine
+          for i in 1 2 3; do just ${{ matrix.recipe }} || exit 1; done
       - if: startsWith(matrix.recipe, 'e2e')   # only names of operations, fields and paths
         run: echo "calls=calls-worker-$(echo '${{ matrix.recipe }}' | tr -dc 0-9)" >> "$GITHUB_ENV"
       - if: startsWith(matrix.recipe, 'e2e')
@@ -282,4 +291,4 @@ jobs:
           pattern: calls-*
           path: target/calls
           merge-multiple: true
-      - run: just e2e-whole native ${{ github.ref_name != 'try/stress' && 'worker' || '' }}
+      - run: just e2e-whole native ${{ !env.STRESS && 'worker' || '' }}

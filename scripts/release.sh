@@ -25,12 +25,19 @@ step() {
 wait_for() { # workflow file, commit
   local id=""
   for _ in $(seq 1 30); do
-    id="$(gh run list --workflow "$1" --commit "$2" --limit 1 --json databaseId --jq '.[0].databaseId // empty')"
+    id="$(gh run list --workflow "$1" --commit "$2" --event push --limit 1 --json databaseId --jq '.[0].databaseId // empty')"
     [ -z "$id" ] || break
     sleep 5
   done
   [ -n "$id" ] || { echo "release: no $1 run for $2" >&2; return 1; }
   gh run watch "$id" --exit-status --interval 20
+}
+
+# GitHub ran everything on this very commit, on main or on a branch try/..., and all of it passed.
+tested() {
+  local runs # no answer is no proof
+  runs="$(gh run list --workflow ci.yml --commit "$1" --event push --status success --json headBranch \
+    --jq 'map(select(.headBranch != "try/stress")) | length')" && [ "${runs:-0}" -gt 0 ]
 }
 
 # ---- 1. Check
@@ -105,9 +112,15 @@ if ! grep -qxF "$tag" <<< "$tags"; then
   trap - EXIT
   rm -f "$before"
 
-  # ---- 2. Test
-  gate ci ci
-  gate e2e e2e shots speed
+  # ---- 2. Test. What GitHub has tested does not run here again. Speed does: GitHub's machines are too uneven.
+  if tested "$(git rev-parse HEAD)"; then
+    echo "release: GitHub has tested this commit"
+    gate ci
+    gate e2e speed
+  else
+    gate ci ci
+    gate e2e e2e shots speed
+  fi
   clean || stop "the working tree changed while the tests ran: git status"
 
   # ---- 3. Set the version, 4. close the changelog section

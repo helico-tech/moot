@@ -555,8 +555,9 @@ back, so the next run finds a clean tree.
      The gates `design` and `security` are `pass`.
    - `gh auth status` works. `git ls-remote https://github.com/helico-tech/homebrew-tap.git` works. The tap has
      `Formula/moot.rb`.
-2. **Test.** `just ci`, then gate `ci`. `just e2e`, `just shots` and `just speed`, then gate `e2e`. A failure sets the
-   gate to `fail` and stops.
+2. **Test.** Has GitHub tested this very commit, on `main` or on a branch `try/...`, and is its `ci.yml` green? Then only `just speed` runs here. So push first,
+   also after a fix. Otherwise `just ci`, then gate `ci`, and `just e2e`, `just shots` and `just speed`, then gate `e2e`. A failure sets the gate to `fail` and stops.
+   A run of `try/stress` or of the night does not count: it leaves one check out.
 3. **Set the version.**
    ```sh
    sed -i.bak "/^\[workspace.package\]/,/^\[/ s/^version = .*/version = \"$version\"/" Cargo.toml && rm Cargo.toml.bak
