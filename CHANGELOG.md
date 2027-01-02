@@ -12,6 +12,8 @@ What changed for people who use or host moot. Newest first.
 - If you host moot, the [host checklist](docs/design/release.md#checklist-for-a-host) explains how to block webhooks from reaching your own public addresses.
 - **moot on Cloudflare:** the page that makes a setup or rescue key [opens with one click](https://helico-tech.github.io/moot/key). You no longer have to download it first.
 - Fixed: on a phone, a press on the arrow back while a page was still loading could do nothing.
+- **The demo is another team.** `moot serve --demo` now shows Stroopwafel Software, a company that makes an app for invoices, at `/stroopwafel`. Its conversations read like those of a real team.
+- `Commands: moot channel list-members`, `Commands: moot channel mark-read`, `Commands: moot channel set-notify`, `Commands: moot channel show`, `Commands: moot message list`, `Commands: moot message search`, `Commands: moot message send`, `Commands: moot read`, `Commands: moot search`, `Commands: moot send`, `Commands: moot typing start`, `Commands: moot user update`: the examples and the help name channels and people of the new demo. Migration: no change needed, the commands work as before.
 
 ## 0.11.0 (2027-01-02)
 

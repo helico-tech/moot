@@ -2,7 +2,7 @@ import type { Page, Route } from "@playwright/test";
 import { box, tabBack } from "./chat";
 import { expect, test } from "./fixtures";
 import { documentLoads } from "./navigation";
-import { MIA, Person, signIn } from "./person";
+import { SANNE, Person, signIn } from "./person";
 
 // The frame around every screen (ui.md, sections 3 and 5.2). How it looks is in the pictures of `home`, `settings` and `not-found`.
 
@@ -46,7 +46,7 @@ test("E0-08 the theme follows the system, or the choice", async ({ server }) => 
 });
 
 test("another tab follows a change of the theme", async ({ server }) => {
-  const mia = await server.setup(), page = await mia.open("/settings"), other = await mia.open("/settings");
+  const sanne = await server.setup(), page = await sanne.open("/settings"), other = await sanne.open("/settings");
   await other.emulateMedia({ colorScheme: "light" });
   await expect(other.getByRole("radio", { name: "System" })).toBeChecked();
   await page.getByRole("radio", { name: "Dark" }).click();
@@ -97,7 +97,7 @@ test("E0-10 an unknown address has a way home", async ({ server, page: stranger,
 });
 
 test("`/` leads to the conversation that was open last, and a name to its channel", async ({ server }) => {
-  const mia = await server.setup(), page = await mia.open("/c/general");
+  const sanne = await server.setup(), page = await sanne.open("/c/general");
   await expect(home(page)).toBeVisible();
   await expect(page).toHaveURL(/\/c\/\d+$/);
   const general = new URL(page.url()).pathname;
@@ -110,7 +110,7 @@ test("`/` leads to the conversation that was open last, and a name to its channe
 });
 
 test("the way from a channel's name to its id takes the focus from nothing", async ({ server }) => {
-  const mia = await server.setup(), page = await mia.open("/kit/lists");
+  const sanne = await server.setup(), page = await sanne.open("/kit/lists");
   // Somebody is on a row of the sidebar as soon as it is there, which is just before the address changes.
   await page.addInitScript(() => {
     const look = new MutationObserver(() => {
@@ -128,8 +128,8 @@ test("the way from a channel's name to its id takes the focus from nothing", asy
 });
 
 test("a part of the app that does not load says so in its pane, and the rest works on @webkit", async ({ server }) => {
-  const mia = await server.setup(), page = await mia.open("/kit/lists");
-  mia.expectErrors(/502/, /import|module script/i);
+  const sanne = await server.setup(), page = await sanne.open("/kit/lists");
+  sanne.expectErrors(/502/, /import|module script/i);
   const part = "**/assets/Settings*", main = page.getByRole("main"), broken = main.getByRole("heading", { name: "Something broke here", level: 2 });
   const opened = await documentLoads(page);
   await page.route(part, (route) => route.fulfill({ status: 502 }));
@@ -170,9 +170,9 @@ async function holdLater(page: Page) {
 const settled = (page: Page) => page.evaluate(() => new Promise((then) => setTimeout(() => requestAnimationFrame(() => setTimeout(then)))));
 
 test("the dialogs come once the first screen is there, without a press or a key", async ({ server }) => {
-  const mia = await server.setup();
-  await mia.api("message.send", { channel: 1, text: "Hello" });
-  const page = await mia.open("/kit/lists"), LIST = "**/api/v1/message.list", at: string[] = [];
+  const sanne = await server.setup();
+  await sanne.api("message.send", { channel: 1, text: "Hello" });
+  const page = await sanne.open("/kit/lists"), LIST = "**/api/v1/message.list", at: string[] = [];
   page.on("request", (request) => { const name = /later-parts|message\.list/.exec(request.url())?.[0]; if (name) at.push(name); });
   let answer!: () => void;
   const held = new Promise<void>((go) => { answer = go; });
@@ -187,14 +187,14 @@ test("the dialogs come once the first screen is there, without a press or a key"
   await (await come).finished();
   expect(at).toEqual(["message.list", "later-parts"]);
   // So it opens also when there is no connection any more.
-  mia.expectErrors(/ERR_INTERNET_DISCONNECTED/);
+  sanne.expectErrors(/ERR_INTERNET_DISCONNECTED/);
   await page.context().setOffline(true);
   await page.getByRole("navigation").getByRole("button", { name: "Invite people" }).click();
   await expect(page.getByRole("dialog", { name: "Invite people" })).toBeVisible();
 });
 
 test("a dialog that is slow to come opens for the last press, and over nothing that somebody has gone on to", async ({ server }) => {
-  const mia = await server.setup(), { id: crew } = await mia.api("channel.create", { name: "crew", kind: "public" }), page = await mia.open("/kit/lists");
+  const sanne = await server.setup(), { id: crew } = await sanne.api("channel.create", { name: "crew", kind: "public" }), page = await sanne.open("/kit/lists");
   const side = page.getByRole("navigation"), dialogs = page.locator("[data-slot=dialog][data-open]"), add = side.getByRole("button", { name: "New channel" }), invite = side.getByRole("button", { name: "Invite people" });
   const start = async (at = "/c/1") => {
     await page.unrouteAll({ behavior: "ignoreErrors" });
@@ -304,7 +304,7 @@ test("a dialog that is slow to come opens for the last press, and over nothing t
 });
 
 test("what is typed behind the keys of a new message is for that, however slow it comes", async ({ server }) => {
-  const mia = await server.setup(), page = await mia.open("/kit/lists"), keys = page.keyboard, to = page.getByRole("combobox", { name: "To" }), dialog = page.getByRole("dialog", { name: "New message" });
+  const sanne = await server.setup(), page = await sanne.open("/kit/lists"), keys = page.keyboard, to = page.getByRole("combobox", { name: "To" }), dialog = page.getByRole("dialog", { name: "New message" });
   await server.join("ben", "Ben Okafor");
   await server.join("cara", "Cara Lind");
   const start = async () => {
@@ -352,14 +352,14 @@ test("what is typed behind the keys of a new message is for that, however slow i
   await settled(page);
   await expect(dialog).toHaveCount(0);
   await expect(box(page)).toHaveValue("The van is back.");
-  expect((await mia.api("message.list", { channel: 1 })).items).toEqual([]);
+  expect((await sanne.api("message.list", { channel: 1 })).items).toEqual([]);
 });
 
 test("a dialog that does not come says so, to whoever still waits for it", async ({ server }) => {
-  const mia = await server.setup(), page = await mia.open("/kit/lists"), dialog = page.getByRole("dialog", { name: "Invite people" });
+  const sanne = await server.setup(), page = await sanne.open("/kit/lists"), dialog = page.getByRole("dialog", { name: "Invite people" });
   const invite = page.getByRole("navigation").getByRole("button", { name: "Invite people" }), failed = page.getByRole("alert").filter({ hasText: "That didn’t work. Try again." });
   let opened = 0;
-  mia.expectErrors(/502/, /import|module script/i);
+  sanne.expectErrors(/502/, /import|module script/i);
   await page.route(LATER, (route) => route.fulfill({ status: 502 }));
   await page.goto("/");
   await expect(home(page)).toBeVisible();
@@ -397,9 +397,9 @@ test("a dialog that does not come says so, to whoever still waits for it", async
 });
 
 test("what breaks says so in its own place, and the rest goes on @webkit", async ({ server }) => {
-  const mia = await server.setup(), page = await mia.open("/kit/lists");
-  mia.expectErrors(/TypeError|is not|undefined|error occurred/i);
-  await mia.api("message.send", { channel: 1, text: "Hello" });
+  const sanne = await server.setup(), page = await sanne.open("/kit/lists");
+  sanne.expectErrors(/TypeError|is not|undefined|error occurred/i);
+  await sanne.api("message.send", { channel: 1, text: "Hello" });
   const main = page.getByRole("main"), broken = page.getByRole("heading", { name: "Something broke here", level: 2 });
   // The messages: the header, the sidebar and the way to another page are still there.
   const LIST = "**/api/v1/message.list", BOOT = "**/api/v1/client.boot";
@@ -442,7 +442,7 @@ test("what breaks says so in its own place, and the rest goes on @webkit", async
 });
 
 test("a page that is left while a part of it is on its way does not say that the part failed @webkit", async ({ server }) => {
-  const mia = await server.setup(), page = await mia.open("/c/1"), asked = Promise.withResolvers<void>(), late = Promise.withResolvers<void>();
+  const sanne = await server.setup(), page = await sanne.open("/c/1"), asked = Promise.withResolvers<void>(), late = Promise.withResolvers<void>();
   await page.route(/\/assets\/Lists-/, async (route) => {
     asked.resolve();
     await late.promise;
@@ -456,7 +456,7 @@ test("a page that is left while a part of it is on its way does not say that the
 }); // and nothing on the console: `server` looks
 
 test("leaving while a part of the app is on its way is no failure, and who stays still gets it @webkit", async ({ server }) => {
-  const mia = await server.setup(), page = await mia.open("/kit/lists"), part = "**/assets/Settings*", system = page.getByRole("radio", { name: "System" });
+  const sanne = await server.setup(), page = await sanne.open("/kit/lists"), part = "**/assets/Settings*", system = page.getByRole("radio", { name: "System" });
   /** Holds back the next answer with the part. */
   const hold = async () => {
     const asked = Promise.withResolvers<Route>();
@@ -469,7 +469,7 @@ test("leaving while a part of the app is on its way is no failure, and who stays
   await expect(home(page)).toBeVisible();
 
   const held = await hold();
-  mia.expectErrors(/^failed: .*Settings-/, /Failed to load resource|access control/); // the one that is cut off below
+  sanne.expectErrors(/^failed: .*Settings-/, /Failed to load resource|access control/); // the one that is cut off below
   let opened = 0;
   page.on("domcontentloaded", () => { opened++; });
   await page.evaluate(() => { dispatchEvent(new Event("beforeunload")); }); // as for a download
@@ -491,8 +491,8 @@ test("leaving while a part of the app is on its way is no failure, and who stays
 });
 
 test("a part of the app that is gone after an upgrade brings the new app", async ({ server }) => {
-  const mia = await server.setup(), page = await mia.open("/kit/lists");
-  mia.expectErrors(/404/, /import/);
+  const sanne = await server.setup(), page = await sanne.open("/kit/lists");
+  sanne.expectErrors(/404/, /import/);
   let opened = 0;
   page.on("domcontentloaded", () => { opened++; });
   await page.route("**/assets/Settings*", (route) => route.fulfill({ status: 404 }), { times: 1 });
@@ -502,8 +502,8 @@ test("a part of the app that is gone after an upgrade brings the new app", async
 });
 
 test("with the network gone the app stays, and goes on when it is back @webkit", async ({ server }) => {
-  const mia = await server.setup(), page = await mia.open("/kit/lists"), context = page.context();
-  mia.expectErrors(/internet|connection|network|TLS handshake|INCOMPLETE_CHUNKED|import|module script|could not connect|WebKit encountered an internal error/i);
+  const sanne = await server.setup(), page = await sanne.open("/kit/lists"), context = page.context();
+  sanne.expectErrors(/internet|connection|network|TLS handshake|INCOMPLETE_CHUNKED|import|module script|could not connect|WebKit encountered an internal error/i);
   const broken = page.getByRole("heading", { name: "Something broke here" }), system = page.getByRole("radio", { name: "System" });
   const opened = await documentLoads(page);
   const settings = async () => {
@@ -529,10 +529,10 @@ test("with the network gone the app stays, and goes on when it is back @webkit",
 });
 
 for (const [width, height] of [[1280, 900], [1280, 420], [390, 844], [390, 480]] as const) test(`toasts leave a dialog free, also below the bar: ${width}×${height}`, async ({ server }) => {
-  const mia = await server.setup(), { id: message_id } = await mia.api("message.send", { channel: 1, text: "Lunch?" }), page = await mia.open("/c/1"), context = page.context();
-  for (const emoji of ["🎉", "👍", "👀"]) await mia.api("message.react", { message_id, emoji });
+  const sanne = await server.setup(), { id: message_id } = await sanne.api("message.send", { channel: 1, text: "Lunch?" }), page = await sanne.open("/c/1"), context = page.context();
+  for (const emoji of ["🎉", "👍", "👀"]) await sanne.api("message.react", { message_id, emoji });
   await page.setViewportSize({ width, height });
-  mia.expectErrors(/400/, /ERR_INTERNET_DISCONNECTED/, /ERR_CONNECTION_REFUSED/);
+  sanne.expectErrors(/400/, /ERR_INTERNET_DISCONNECTED/, /ERR_CONNECTION_REFUSED/);
   const chips = page.getByRole("group", { name: "Reactions" }).getByRole("button", { name: /you reacted$/ }), toasts = page.locator("[data-slot=toast]").filter({ visible: true }), dialog = page.locator("[data-slot=dialog]");
   // What was pressed before the dialog opens is refused when it is there.
   let refuse: (() => void)[] = [], says = (n: number) => `The server is busy with number ${n}.`;
@@ -632,13 +632,13 @@ test.describe("with the demo team", () => {
     const tab = browserName === "webkit" ? "Alt+Tab" : "Tab"; // Safari's way to the buttons
     const { version } = JSON.parse((await server.cli(["server", "info", "--json"])).stdout);
     await page.goto("/");
-    const workspace = page.getByRole("button", { name: "Harbour Bikes" }), menu = page.getByRole("menu"), main = page.getByRole("main");
+    const workspace = page.getByRole("button", { name: "Stroopwafel Software" }), menu = page.getByRole("menu"), main = page.getByRole("main");
     await expect(home(page)).toBeVisible();
-    await expect(page).toHaveTitle("(2) #general · Harbour Bikes");
+    await expect(page).toHaveTitle("(2) #general · Stroopwafel Software");
     await expect(box(page)).toBeFocused();
     await tabBack(page, workspace, tab);
     await page.keyboard.press("Enter");
-    await expect(menu.getByRole("menuitem")).toHaveText([/^Canal Rowing Club/, /^Harbour Bikes/, "Invite people", "Browse channels", "Settings", "Keyboard shortcuts", "New workspace", "Server settings"]);
+    await expect(menu.getByRole("menuitem")).toHaveText([/^Canal Rowing Club/, /^Stroopwafel Software/, "Invite people", "Browse channels", "Settings", "Keyboard shortcuts", "New workspace", "Server settings"]);
     await expect(menu).toContainText(`moot ${version}`);
     await page.keyboard.press("Escape");
     await expect(menu).toHaveCount(0);
@@ -650,7 +650,7 @@ test.describe("with the demo team", () => {
     await expect(menu.getByRole("menuitem", { name: "Settings", exact: true })).toBeFocused();
     await page.keyboard.press("Enter");
     await expect(page).toHaveURL(server.at("/settings/profile"));
-    await expect(page).toHaveTitle("(2) Profile · Harbour Bikes");
+    await expect(page).toHaveTitle("(2) Profile · Stroopwafel Software");
     await expect(menu).toHaveCount(0);
     await expect(main).toBeFocused(); // what was pressed is gone
     const first = page.getByRole("button", { name: "Change picture" });
@@ -684,19 +684,19 @@ test.describe("with the demo team", () => {
     gate.resolve();
     await expect(page.getByRole("heading", { name: "Settings" })).toBeVisible();
     await page.mouse.up();
-    await expect(page.getByRole("main", { name: "Harbour Bikes" }).getByRole("link", { name: "general" })).toBeVisible();
+    await expect(page.getByRole("main", { name: "Stroopwafel Software" }).getByRole("link", { name: "general" })).toBeVisible();
     await page.goBack(); // it gave way once, and not to the page before as well
     await expect(page.getByRole("heading", { name: "People" })).toBeVisible();
   });
 
   test("a phone shows one pane at a time, and its back works @webkit", async ({ page, server }) => {
-    const list = page.getByRole("main", { name: "Harbour Bikes" }), general = list.getByRole("link", { name: "general" }), channel = home(page);
+    const list = page.getByRole("main", { name: "Stroopwafel Software" }), general = list.getByRole("link", { name: "general" }), channel = home(page);
     const back = (name: string) => page.getByRole("button", { name }).click();
     await page.setViewportSize(PHONE);
     await page.goto("/");
     await expect(general).toBeVisible();
     await expect(page).toHaveURL(server.at("/"));
-    await expect(page).toHaveTitle("(2) Harbour Bikes");
+    await expect(page).toHaveTitle("(2) Stroopwafel Software");
     await general.click();
     await expect(box(page)).toBeFocused();
     await expect(page.getByRole("navigation")).toHaveCount(0);
@@ -706,7 +706,7 @@ test.describe("with the demo team", () => {
     await expect(channel).toBeVisible();
     await page.goBack();
 
-    await page.getByRole("button", { name: "Harbour Bikes" }).click();
+    await page.getByRole("button", { name: "Stroopwafel Software" }).click();
     await page.getByRole("menuitem", { name: "Settings", exact: true }).click();
     await expect(page.getByRole("heading", { name: "Settings" })).toBeVisible();
     await expect(page.getByRole("navigation")).toHaveCount(0);
@@ -722,7 +722,7 @@ test.describe("with the demo team", () => {
     await expect(general).toBeVisible();
     await page.goBack();
     await expect(page.getByRole("heading", { name: "This page doesn’t exist" })).toBeVisible();
-    await expect(page.locator("[data-slot=page-header]")).toHaveText("Harbour Bikes");
+    await expect(page.locator("[data-slot=page-header]")).toHaveText("Stroopwafel Software");
     await back("Back to chat");
     await expect(general).toBeVisible();
 
@@ -783,7 +783,7 @@ test.describe("with the demo team", () => {
   });
 
   test("on a phone Back closes a sheet first, and the next one leaves the page @webkit", async ({ browser, server }) => {
-    const mia = new Person(browser, server, MIA), page = await mia.open("/", { size: "phone" }), menu = page.getByRole("menu");
+    const sanne = new Person(browser, server, SANNE), page = await sanne.open("/", { size: "phone" }), menu = page.getByRole("menu");
     await page.getByRole("link", { name: "website, 1 new for you", exact: true }).tap();
     await expect(page.getByRole("main", { name: "#website" })).toBeVisible();
     await page.getByRole("button", { name: "More", exact: true }).tap();
@@ -797,11 +797,11 @@ test.describe("with the demo team", () => {
     await expect(page.getByRole("main", { name: "#website" })).toBeVisible();
     await page.goBack();
     await expect(page.getByRole("navigation")).toBeVisible();
-    await mia.close();
+    await sanne.close();
   });
 
   test("on the first page of a visit Back closes what is open too, and only the next one leaves moot @webkit", async ({ browser, server, page: desktop }) => {
-    const mia = new Person(browser, server, MIA), phone = await mia.open("/kit/foundations", { size: "phone" }), back = (page: Page) => page.evaluate(() => history.back());
+    const sanne = new Person(browser, server, SANNE), phone = await sanne.open("/kit/foundations", { size: "phone" }), back = (page: Page) => page.evaluate(() => history.back());
     await phone.goto("/");
     const sheet = phone.getByRole("dialog", { name: "New message" }), to = sheet.getByRole("combobox");
     for (let times = 0; times < 2; times++) {
@@ -813,7 +813,7 @@ test.describe("with the demo team", () => {
     }
     await back(phone);
     await expect(phone).toHaveURL("/kit/foundations");
-    await mia.close();
+    await sanne.close();
 
     // Closed in another way, it takes no Back along. Nor does one that led to another page.
     await desktop.goto("/kit/foundations");
@@ -869,21 +869,21 @@ test.describe("with the demo team", () => {
     const form = page.getByRole("dialog", { name: "New message" });
     await page.getByRole("button", { name: "New message" }).click();
     await expect(form.getByRole("combobox", { name: "To" })).toBeFocused();
-    await page.keyboard.type("tom");
-    await expect(page.getByRole("option", { name: "Tom Becker" })).toHaveAttribute("data-highlighted"); // Enter picks nobody who is not in sight
+    await page.keyboard.type("daan");
+    await expect(page.getByRole("option", { name: "Daan Visser" })).toHaveAttribute("data-highlighted"); // Enter picks nobody who is not in sight
     await page.keyboard.press("Enter");
-    await expect(form.getByRole("button", { name: "Remove Tom Becker" })).toBeVisible();
+    await expect(form.getByRole("button", { name: "Remove Daan Visser" })).toBeVisible();
     await page.setViewportSize({ width: 900, height: 400 });
     await expect(page.locator("[data-slot=composer]")).toBeAttached(); // `/` has given way to a conversation
     await expect(page).toHaveURL(/\/c\/\d+$/);
-    await expect(form.getByRole("button", { name: "Remove Tom Becker" })).toBeVisible();
+    await expect(form.getByRole("button", { name: "Remove Daan Visser" })).toBeVisible();
   });
 
   test("settings are there at once when they are opened from the menu", async ({ page }) => {
     await page.goto("/");
     await expect(page.getByRole("log").getByRole("article").last()).toBeVisible(); // the conversation says that it is loading too
     const file = page.waitForResponse("**/assets/Settings*");
-    await page.getByRole("button", { name: "Harbour Bikes" }).click();
+    await page.getByRole("button", { name: "Stroopwafel Software" }).click();
     await (await file).finished();
     // Whether the page ever says that it is loading: nothing is. For how long says more of the machine than of the page.
     await page.evaluate(() => {

@@ -109,8 +109,8 @@ Secret. Its keys appear as files under `/run/secrets/moot` with mode `0440`. Set
 not its contents. Restart the pod after changing the Secret alone.
 
 **Checks and links.** The startup probe checks `/healthz` every five seconds for up to an hour during upgrades. Readiness and
-liveness use the same path. The setup link is not in the log. `kubectl -n moot exec moot-0 -- moot sign-in-link tom` makes a
-one-time link for `tom`. Restrict access to `exec`: someone who can make these links can sign in as anyone.
+liveness use the same path. The setup link is not in the log. `kubectl -n moot exec moot-0 -- moot sign-in-link daan` makes a
+one-time link for `daan`. Restrict access to `exec`: someone who can make these links can sign in as anyone.
 
 **Prometheus.** Use a cluster that enforces NetworkPolicy. Set `metrics.enabled=true` and `metrics.from` to the namespace of
 Prometheus. This opens `0.0.0.0:9464` in the pod and port 9464 on the Service, never on the route. Scrape

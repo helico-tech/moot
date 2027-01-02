@@ -2,7 +2,7 @@ import type { Output } from "../src/api/client";
 import { expect, test } from "./fixtures";
 
 test("How it is: copy the check, log more for a while, see it again and end it", async ({ server }) => {
-  const mia = await server.setup(), page = await mia.open("/server/workspaces");
+  const sanne = await server.setup(), page = await sanne.open("/server/workspaces");
   const check = page.waitForResponse("**/api/v1/server.check");
   await page.getByRole("link", { name: "How it is" }).click();
   const { report } = await (await check).json() as Output<"server.check">;
@@ -10,7 +10,7 @@ test("How it is: copy the check, log more for a while, see it again and end it",
   await page.evaluate(() => { navigator.clipboard.writeText = async (text) => { document.body.dataset.copied = text; }; });
   await page.getByRole("button", { name: "Copy for a bug report" }).click();
   expect(await page.evaluate(() => document.body.dataset.copied)).toBe(report);
-  expect(report).not.toMatch(/Mia|localhost|Test/);
+  expect(report).not.toMatch(/Sanne|localhost|Test/);
   await page.evaluate(() => { navigator.clipboard.writeText = () => Promise.reject(new DOMException("No.", "NotAllowedError")); });
   await page.getByRole("button", { name: "Copy for a bug report" }).click();
   await expect(page.getByRole("group", { name: "Copy for a bug report" }).locator("code")).toHaveText(report);
@@ -21,7 +21,7 @@ test("How it is: copy the check, log more for a while, see it again and end it",
   await log.fill("http=debug,push=debug");
   await slow.fill("200ms");
   await duration.fill("25h");
-  mia.expectErrors(/400/);
+  sanne.expectErrors(/400/);
   await more.click();
   await expect(duration).toHaveAttribute("aria-invalid", "true");
   await duration.fill("2h");
@@ -39,7 +39,7 @@ test("How it is: copy the check, log more for a while, see it again and end it",
   await end.click();
   await expect(page.getByText(/^Now:/)).toHaveText("Now: info · Slow requests: 1s");
   await expect(end).toHaveCount(0);
-  expect((await mia.api("server.check", {})).log.by_id).toBeNull();
+  expect((await sanne.api("server.check", {})).log.by_id).toBeNull();
   await slow.fill("300ms");
   await more.click();
   await expect(active).toBeVisible();
@@ -47,7 +47,7 @@ test("How it is: copy the check, log more for a while, see it again and end it",
 });
 
 test("older problems and finding one by request number", async ({ server }) => {
-  const mia = await server.setup(), page = await mia.open("/server/workspaces");
+  const sanne = await server.setup(), page = await sanne.open("/server/workspaces");
   const entry = await page.locator('script[src*="/assets/index-"]').first().getAttribute("src");
   const script = new URL(entry!, server.url).pathname;
   const numbers = [];
@@ -71,20 +71,20 @@ test("older problems and finding one by request number", async ({ server }) => {
 });
 
 test("a server warning reaches an admin on the phone, not a member", async ({ server, page: login }) => {
-  const mia = await server.setup(), ben = await server.join("ben", "Ben Okafor");
+  const sanne = await server.setup(), ben = await server.join("ben", "Ben Okafor");
   if (server.worker) {
     // There is no process that can end uncleanly. Three provider failures raise an admin warning.
-    await server.restart({ MOOT_OIDC_ISSUER: "http://localhost:1", MOOT_OIDC_CLIENT_ID: "moot", MOOT_OIDC_CLIENT_SECRET: "not-a-real-secret", MOOT_OIDC_NAME: "Harbour ID" });
+    await server.restart({ MOOT_OIDC_ISSUER: "http://localhost:1", MOOT_OIDC_CLIENT_ID: "moot", MOOT_OIDC_CLIENT_SECRET: "not-a-real-secret", MOOT_OIDC_NAME: "Stroopwafel ID" });
     for (let n = 0; n < 3; n++) {
       await login.goto("/login");
-      await login.getByRole("button", { name: "Sign in with Harbour ID" }).click();
-      await expect(login.getByText(/can’t reach Harbour ID/)).toBeVisible();
+      await login.getByRole("button", { name: "Sign in with Stroopwafel ID" }).click();
+      await expect(login.getByText(/can’t reach Stroopwafel ID/)).toBeVisible();
     }
   } else {
     await server.crash();
     await server.start();
   }
-  const page = await mia.open("/", { size: "phone" }), member = await ben.open("/", { size: "phone" });
+  const page = await sanne.open("/", { size: "phone" }), member = await ben.open("/", { size: "phone" });
   const workspace = page.getByRole("button", { name: "Test", exact: true });
   await expect(workspace).toHaveAccessibleDescription("The server needs attention.");
   await workspace.click();

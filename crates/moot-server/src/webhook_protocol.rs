@@ -112,8 +112,8 @@ mod tests {
             ("Build 212 passed", "Build 212 passed"),
             ("<https://x|label>", "[label](https://x)"),
             (
-                "See <http://ci.example/212?a=1&amp;b=2|build 212>, by <https://x|Mia &amp; Tom>.",
-                "See [build 212](http://ci.example/212?a=1&b=2), by [Mia & Tom](https://x).",
+                "See <http://ci.example/212?a=1&amp;b=2|build 212>, by <https://x|Sanne &amp; Daan>.",
+                "See [build 212](http://ci.example/212?a=1&b=2), by [Sanne & Daan](https://x).",
             ),
             ("1 &lt; 2 &amp;&amp; 3 &gt; 2", "1 < 2 && 3 > 2"),
             // Once, not twice.

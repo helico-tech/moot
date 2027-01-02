@@ -77,7 +77,7 @@ function You() {
       <Field label="Name" error={wrong.name}>
         <Input autoComplete="name" value={shown.name} onValueChange={setName} />
       </Field>
-      <Field label="Status" hint="What you are doing, such as “At the workshop”." error={wrong.status}>
+      <Field label="Status" hint="What you are doing, such as “In the office”." error={wrong.status}>
         <Input ref={line} autoComplete="off" value={shown.status} onValueChange={setStatus} />
       </Field>
       <Button type="submit" variant="primary" loading={sending} className="self-start">Save changes</Button>

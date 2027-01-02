@@ -1,7 +1,7 @@
 import { createContext, useEffect } from "react";
 import { count } from "@/lib/format";
 
-/** How many messages are for you. The browser's tab says it on every page: "(3) #general · Harbour Bikes". */
+/** How many messages are for you. The browser's tab says it on every page: "(3) #general · Stroopwafel Software". */
 export const ForYou = createContext(0);
 export const titled = (title: string, forYou: number) => (forYou > 0 ? `(${count(forYou)}) ${title}` : title);
 

@@ -92,8 +92,8 @@ done < <(sed -n '/^#   install/,/^#$/s/^#   //p' moot.service)
 both_are_at https://chat.example.com
 refuses 1 setup-link --database sqlite
 refuses 1 sign-in-link --help
-refuses 4 sign-in-link tom
-grep -q 'nobody called @tom' why
+refuses 4 sign-in-link daan
+grep -q 'nobody called @daan' why
 test -f /var/lib/moot/server.db
 is "$(stat -Lc %a /var/lib/moot) $(stat -c %a /etc/moot.env)" "700 600"
 database="$(stat -c %i /var/lib/moot/server.db)"
@@ -140,7 +140,7 @@ mv saved /etc/moot.env
 cat >> "$file" << 'EOF'
 oidc_issuer = "https://id.example.com"
 oidc_client_id = "moot"
-oidc_name = "Harbour ID"
+oidc_name = "Stroopwafel ID"
 oidc_client_secret_file = "/etc/moot/oidc-secret"
 EOF
 (umask 077 && echo not-a-real-secret > /etc/moot/oidc-secret)
@@ -156,7 +156,7 @@ moot-admin config > out
 grep -q '^oidc_client_secret_file = "/run/credentials/moot-admin-.*\.service/oidc"' out
 ! grep -q 'not-a-real-' out || fail "secret in config"
 restart
-says '"provider":"Harbour ID"'
+says '"provider":"Stroopwafel ID"'
 both_are_at https://service.example.com
 mv /etc/moot/oidc-secret saved
 refuses any config
@@ -177,7 +177,7 @@ refuses 2 config
 grep -q MOOT_POSTGRES_URL why
 refuses 2 setup-link
 grep -q MOOT_POSTGRES_URL why
-refuses 2 sign-in-link tom
+refuses 2 sign-in-link daan
 grep -q MOOT_POSTGRES_URL why
 wrong_start
 log | grep -F MOOT_POSTGRES_URL

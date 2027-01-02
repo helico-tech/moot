@@ -446,7 +446,7 @@ What stands on the button, after "Sign in with".
 - **Used by:** serve (except the demo), config
 - **Accepted values:** Text, 1–40 characters after trimming, without control characters.
 - **Default:** Not set
-- **Example:** `oidc_name = "Harbour ID"`
+- **Example:** `oidc_name = "Stroopwafel ID"`
 - **Rules:** The name is public on the sign-in page. Set all four login provider settings or none. Empty flags and file values are errors. Blank variables count as unset. The demo rejects this flag and ignores inherited variables. Restart serve to apply changes.
 
 ## Logging and metrics
@@ -569,7 +569,7 @@ Choose the server or workspace for a saved login.
 - **Used by:** login, logout
 - **Accepted values:** HTTP or HTTPS origin, optionally followed by one workspace of ASCII letters, digits or hyphens. A trailing slash is optional.
 - **Default:** Required for login. The current login for logout.
-- **Example:** `moot login https://chat.example.com/harbour-bikes`
+- **Example:** `moot login https://chat.example.com/stroopwafel`
 - **Rules:** An empty address is invalid. If the positional address and --server are both given, they must agree. A workspace login becomes current. A server login does not displace a different current login. Applies on the next command.
 
 ### `login_token`
@@ -958,7 +958,7 @@ What stands on the button, after "Sign in with"
 
 - **Accepted values:** 1 to 40 characters on one line.
 - **Default:** Unset
-- **Example:** `config: {oidc_name: "Harbour ID"}`
+- **Example:** `config: {oidc_name: "Stroopwafel ID"}`
 - **Rules:** Use a nonblank name people recognize. Set all four config.oidc_ keys and secretName together, or omit the provider.
 
 ### `Helm config.log`

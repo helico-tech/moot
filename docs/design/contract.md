@@ -93,7 +93,7 @@ One word means one thing. A test, `names_have_the_form`, looks at every field of
 | Rule | So |
 |---|---|
 | **An id says so,** in an input as in an answer | `id`, `thread_id`, `file_ids`. A noun alone (`channel`, `user`, `author`) takes a name too |
-| **An address ends in `url`,** and is joined to the address of the server as every library does it: it is whole, or a path from the root of the server | `File.url` is `/harbour-bikes/files/12/plan.pdf`; `open_url`, `post_url` |
+| **An address ends in `url`,** and is joined to the address of the server as every library does it: it is whole, or a path from the root of the server | `File.url` is `/stroopwafel/files/12/plan.pdf`; `open_url`, `post_url` |
 | **`_at` is a time** | `created_at`. What ends has `expires_at`, and what goes on as something less has `_until`: `manage_until` |
 | **`_by` is the id of a user.** Else the name says what it is | `created_by`; `invited_by_name` |
 | **What is for somebody and who is named are two things** | `for_user_ids` is everyone a message is for: `mention_count` counts those, the level `mentions` is about them, and so is `moot watch --mentions`. `named_user_ids` is who is named in its text |
@@ -372,7 +372,7 @@ Whoever makes a token says it, and it is one of three:
 - Tokens from before 0.7.0 may `write`.
 
 The refusal is `forbidden`, with the page in `open_url`: "This token may not do that. Make one that can:
-https://chat.example.com/harbour-bikes/settings/tokens", and at the server https://chat.example.com/account/tokens. A bot's hears "This token may not do that. An admin makes another one under
+https://chat.example.com/stroopwafel/settings/tokens", and at the server https://chat.example.com/account/tokens. A bot's hears "This token may not do that. An admin makes another one under
 Settings, Bots."
 
 **Some rows depend on what they hit,** and there the handler says it: somebody else's message or file, a channel that somebody else made, a
@@ -403,8 +403,8 @@ the answer says what would:
 ```json
 { "error": { "code": "invalid", "field": "sure",
              "message": "Delete a message for everyone? Nothing happened yet. Send sure when you mean it.",
-             "about": { "action": "Delete a message for everyone", "workspace": "Harbour Bikes",
-                        "lines": ["@tom in #website, 3 December: “The new rack is in.”", "and 2 files"],
+             "about": { "action": "Delete a message for everyone", "workspace": "Stroopwafel Software",
+                        "lines": ["@daan in #website, 3 December: “Version 2.4 is live.”", "and 2 files"],
                         "input": { "message_id": 4210 } } } }
 ```
 
@@ -420,21 +420,21 @@ the answer says what would:
 
 | Row | Its lines |
 |---|---|
-| `message.delete` | @tom in #website, 3 December: “The new rack is in.” · and 2 files (without text: @tom in #website, 3 December: 2 files. In a direct message: @tom in a direct message, …) |
-| `file.delete` | “plan.pdf”, 2 MB, from @tom in #website (or: from @tom, not sent yet) |
+| `message.delete` | @daan in #website, 3 December: “Version 2.4 is live.” · and 2 files (without text: @daan in #website, 3 December: 2 files. In a direct message: @daan in a direct message, …) |
+| `file.delete` | “plan.pdf”, 2 MB, from @daan in #website (or: from @daan, not sent yet) |
 | `channel.archive` | #website, 11 people |
 | `channel.leave`, a private one only | #money. You can come back only when someone adds you. (the last one in it: #money. Nobody else is in it. Once you leave, nobody can read it any more.) |
 | `channel.add_member`, a private one only | @priya, into #money. They can then read all 1,240 messages in it. (one: the one message in it. None: what is written in it.) |
 | `channel.remove_member` | @priya, out of #website (yourself: as `channel.leave`, so only at a private one. The bot that a webhook posts with there: · Its webhook stops until somebody adds the bot again.) |
 | `user.deactivate` | @priya, “Priya Nair” · Open invite links stop working, so make new ones. Bots whose token they made, and webhooks they made, stop until an admin makes new ones. · If they are a server admin, they can still get in with a sign-in link. A server admin can take that away first, in Server settings, People. (a bot: @deploys, “Deploys” · Its tokens stop working at once, and it can’t post any more.) |
-| `token.revoke`, `account.revoke_token` | “laptop”, of @mia, last used 2 hours ago · This is the one that you are using. |
-| `invite.revoke` | made by @tom, 3 of 10 used, works until 10 January |
+| `token.revoke`, `account.revoke_token` | “laptop”, of @sanne, last used 2 hours ago · This is the one that you are using. |
+| `invite.revoke` | made by @daan, 3 of 10 used, works until 10 January |
 | `webhook.delete` | “Deploys”, into #deploys (one on a private channel that the caller is not in: into a private channel; outgoing: to status.example.com) |
 
 | Where | How one meets it |
 |---|---|
 | Web app | its dialog says it, and the button sends `sure`. What comes after the first line of `user.deactivate`, and of `channel.remove_member` for a bot, it asks for first and shows as it is |
-| Terminal | it prints "Delete a message for everyone?", the lines below it and "In Harbour Bikes.", and asks "Go on? [y/N]". Yes sends `sure`. Anything else: "Nothing happened.", exit 2. `--sure` skips the question. Without a terminal, and with `--json`, it does not ask and does not guess: it says what the server says, with the same lines, exit 2 |
+| Terminal | it prints "Delete a message for everyone?", the lines below it and "In Stroopwafel Software.", and asks "Go on? [y/N]". Yes sends `sure`. Anything else: "Nothing happened.", exit 2. `--sure` skips the question. Without a terminal, and with `--json`, it does not ask and does not guess: it says what the server says, with the same lines, exit 2 |
 | Agent | the same error, until it sends `input` with `sure`. The tool has the destructive hint, so many clients ask their person first |
 
 The server cannot see whether a person stood behind a `sure`. It stops a slip, not somebody who wants to.
@@ -457,25 +457,25 @@ this." The app shows the passkey and calls again.
              "message": "Somebody has to say yes to this in the browser. Open the link, or give it to them. Then send the same again, with question.",
              "open_url": "https://chat.example.com/account/allow#<one secret>", "question": "<another secret>", "expires_at": 1798382413000,
              "prove": null,
-             "about": { "action": "Create an access token", "workspace": "Harbour Bikes",
-                        "lines": ["“laptop”, for @mia, may manage until 3 January"],
+             "about": { "action": "Create an access token", "workspace": "Stroopwafel Software",
+                        "lines": ["“laptop”, for @sanne, may manage until 3 January"],
                         "input": { "name": "laptop", "user": 1, "may": "manage", "manage_days": 7 } } } }
 ```
 
 | Row | Its lines |
 |---|---|
-| `token.create`, `account.create_token` | “laptop”, for @mia, may manage until 3 January (or: may write. may read) |
+| `token.create`, `account.create_token` | “laptop”, for @sanne, may manage until 3 January (or: may write. may read) |
 | `invite.create` | 10 people, for 7 days (one: 1 person, for 1 day) |
 | `user.set_role` | @priya, “Priya Nair”: from member to admin (from admin or owner to member: · Bots whose token they made, and webhooks they made, stop until an admin makes new ones. To owner: · An owner can do everything you can, also change your role or deactivate you.) |
 | `webhook.create` | “Deploys”, into #deploys (outgoing: “Deploys”, to status.example.com. It gets what is written in public channels.) |
-| `account.sign_in_link` | @tom. Whoever opens the link is @tom. |
-| `account.set_admin` | @tom, “Tom Becker”: a server admin from now on · Server admins make and delete workspaces, and make sign-in links. With such a link one can sign in as anybody here. (or: no server admin any more · Every sign-in link that nobody has used yet stops working. Make new ones.) |
+| `account.sign_in_link` | @daan. Whoever opens the link is @daan. |
+| `account.set_admin` | @daan, “Daan Visser”: a server admin from now on · Server admins make and delete workspaces, and make sign-in links. With such a link one can sign in as anybody here. (or: no server admin any more · Every sign-in link that nobody has used yet stops working. Make new ones.) |
 | `workspace.delete` | /canal-rowing, “Canal Rowing Club”, 12 people (one: 1 person) · For 14 days a server admin can restore it. |
 | `auth.revoke_session` | Safari on iPhone, last used 3 days ago (the one that asks: · This is the one that you are using.) |
 | `passkey.delete` | “Safari on iPhone”. It signs you out everywhere but here, and your access tokens of the server end. |
-| `provider.disconnect` | Harbour ID. It signs you out everywhere but here, and your access tokens of the server end. |
+| `provider.disconnect` | Stroopwafel ID. It signs you out everywhere but here, and your access tokens of the server end. |
 | `passkey.create` | “Safari on iPhone”, when it gets a name |
-| `provider.connect` | Harbour ID |
+| `provider.connect` | Stroopwafel ID |
 | `push.subscribe` | To the browser in which you say yes. |
 
 A host stands there as a whole: whose it is one sees at its end.
@@ -562,7 +562,7 @@ The help of a command, the text of a tool and the document have the same words, 
 5. **Defaults and maxima** are never typed: they come from the schema. One that is a rule stands in the same brackets, `[default: you]`.
 6. **What a command is about has a place, what one may leave out is a flag.** `update` takes every new value as a flag. A flag is its field
    without `_id` or `_ids`: `thread_id` is `--thread`, `file_ids` is `--files`. In `< >` stands the kind of thing.
-7. **An example** for every row, a line with `$`, with the people, the channels and the ids of the demo, as Mia. Each one runs. One that asks for
+7. **An example** for every row, a line with `$`, with the people, the channels and the ids of the demo, as Sanne. Each one runs. One that asks for
    `sure` stands there without `--sure`: the terminal asks. The two of `provider` need a server with a login provider. `moot serve --demo`
    has none, so the test gives its own demo one. In a demo a deleted workspace cannot come back, so the example of `workspace.restore` is
    only shown. The address `chat.example.com` and the invite link are made up. Whoever types them puts their own there, and so does the test.
@@ -603,17 +603,17 @@ The first page of `moot help` has six titles: Chat; People and workspaces; Bots 
 programs. The help of a command shows its details, its arguments with their defaults and maxima, its examples, and under "With every
 command" `--server` and `--json`.
 
-`--server <url>` says which workspace or server a command asks, before or after the command: `https://chat.example.com/harbour-bikes`,
+`--server <url>` says which workspace or server a command asks, before or after the command: `https://chat.example.com/stroopwafel`,
 or `https://chat.example.com`. It takes precedence over the saved login. Without it, the last login decides, never the folder you are in.
 `serve`, `config`, `setup-link` and `sign-in-link` use [local settings](settings.md#3-the-order) and refuse `--server` (exit 2).
 A command never uses a proxy for `localhost` or another loopback address, whether typed, saved or in an invite link.
 
 | | |
 |---|---|
-| Nobody said where, and nobody is signed in | "Sign in first: moot login https://chat.example.com/harbour-bikes, with the address of your workspace.", exit 3 |
+| Nobody said where, and nobody is signed in | "Sign in first: moot login https://chat.example.com/stroopwafel, with the address of your workspace.", exit 3 |
 | The same, for a command of the server | "Sign in to the server first: moot login https://chat.example.com, with the address of your server.", exit 3 |
 | The last login was signed out and that of a server is left, for a command of the server | "Say which server: --server https://chat.example.com", with ", or --server …" for each other one, exit 2 |
-| Nobody is signed in at that workspace | "Sign in first: moot login https://chat.example.com/harbour-bikes", exit 3 |
+| Nobody is signed in at that workspace | "Sign in first: moot login https://chat.example.com/stroopwafel", exit 3 |
 | A server without a workspace, for a command of a workspace | "Say which workspace: --server https://chat.example.com/<workspace>", exit 2 |
 | `moot server info` only, with no `--server` and no saved logins | asks `http://localhost:8484` without signing in |
 
@@ -1205,7 +1205,7 @@ empty one in its place:
 | Missing | Says |
 |---|---|
 | `server.db`, while there is something in `workspaces/` | `server.db is missing in <folder>. Put it back from a backup.` |
-| the `moot.db` of a workspace that is `ready` | `The data of /harbour-bikes is missing: <folder>/workspaces/1/moot.db. Put it back from a backup.` |
+| the `moot.db` of a workspace that is `ready` | `The data of /stroopwafel is missing: <folder>/workspaces/1/moot.db. Put it back from a backup.` |
 
 A workspace that is deleted is not opened, so a folder of it that is missing stops nothing.
 
@@ -1401,7 +1401,7 @@ struct Workspace {
 struct User {
   id: Id, kind: UserKind, handle: String, name: String, role: Role,
   status: String,                 // "" when not set
-  avatar_url: String?,            // "/harbour-bikes/files/12/anna.png", from the root of the server
+  avatar_url: String?,            // "/stroopwafel/files/12/anna.png", from the root of the server
   created_at: Time,
   deactivated_at: Time?,          // set: not let in here, not offered for mentions, old messages stay
 }
@@ -1454,7 +1454,7 @@ struct Reaction { emoji: Emoji, user_ids: Vec<Id> }   // in the order they react
 struct File {
   id: Id, user_id: Id, message_id: Id?, name: String, type: String, size: u64,
   width: u32?, height: u32?,      // images: what the browser that uploaded it measured, turned the way the photo says
-  url: String,                    // "/harbour-bikes/files/12/plan.pdf", from the root of the server
+  url: String,                    // "/stroopwafel/files/12/plan.pdf", from the root of the server
   created_at: Time,
 }
 
@@ -1525,7 +1525,7 @@ reference that leads nowhere. "Events: none" is written out for an operation tha
 |---|---|---|
 | account | the caller is signed in on this server | `unauthorized` |
 | server admin | the account is one | `forbidden`, "Only a server admin can do this." |
-| fresh | the session showed a passkey in the last 10 minutes ([rules](#a-fresh-session)) | `needs_person`, `prove` is `passkey`, "Use your passkey again to do this."; for who has only the login provider `prove` is `provider`, "Sign in with Harbour ID again to do this." |
+| fresh | the session showed a passkey in the last 10 minutes ([rules](#a-fresh-session)) | `needs_person`, `prove` is `passkey`, "Use your passkey again to do this."; for who has only the login provider `prove` is `provider`, "Sign in with Stroopwafel ID again to do this." |
 | member | the caller has an active user in this workspace | `not_found`, as for no workspace |
 | admin | the caller's role is `owner` or `admin` | `forbidden` |
 | can read (channel) | it is public, or the caller is a member. **No operation shows an admin more**: a private channel or a DM they are not in does not exist for them | `not_found` |
@@ -1691,7 +1691,7 @@ start, when the tab is shown again, when the switcher opens, and once a minute w
   once; `handle` says whose link it is.
 - **Never an id.** Somebody has one number as an account and another in each workspace, and they look alike. The handle is the same everywhere.
 - Who: account, for themselves; a server admin for anybody. Errors: `forbidden` for somebody else, whether there is somebody or not;
-  `not_found`, field `account`, "There is nobody called @tom on this server."
+  `not_found`, field `account`, "There is nobody called @daan on this server."
 - Replaces the earlier link of that account.
 - It works for an hour, and for 10 minutes when a token asked for it.
 - moot keeps who made it: when they sign out, end one of their sessions or remove a passkey, it stops working.
@@ -1819,7 +1819,7 @@ has the address of the workspace in it.
 | Errors | |
 |---|---|
 | `invalid`, field `url`, "This link is for another server: https://chat.b.example." | another host or port |
-| `invalid`, field `url`, "This is no invite link. One looks like https://chat.example.com/harbour-bikes/invite#…" | anything else |
+| `invalid`, field `url`, "This is no invite link. One looks like https://chat.example.com/stroopwafel/invite#…" | anything else |
 | `not_found`, "This invite link doesn’t work." | nobody has that secret, or there is no workspace at that address: word for word the same |
 | `gone` | it has ended, as in the [errors](#errors) |
 
@@ -2408,8 +2408,8 @@ Edits, deletes, reactions and joining notify nobody. "Notified" means:
   2 minutes ([presence](#presence)). The page itself never raises a system notification; only the service worker
   does, and it shows every push it gets.
 
-A push carries `{"title", "body", "tag", "url"}`. `url` is where a press leads: `/harbour-bikes/c/7?m=42`, and for a reply
-`/harbour-bikes/c/7/t/40?m=42`. Title: `Anna in #plans`, or `Anna` in a DM; with ` · Harbour Bikes` behind it when the person is
+A push carries `{"title", "body", "tag", "url"}`. `url` is where a press leads: `/stroopwafel/c/7?m=42`, and for a reply
+`/stroopwafel/c/7/t/40?m=42`. Title: `Anna in #plans`, or `Anna` in a DM; with ` · Stroopwafel Software` behind it when the person is
 in more than one workspace. Body: the text on one line, a link as its label, without `` ` ``, `*`, `~` and a `#` or `>` that
 starts a line, cut to 140 characters, the last of them `…`; or `Sent plan.pdf` with no text, and `Sent plan.pdf, rack.png` for more files.
 Tag: `<workspace id>-message-<id>`. TTL 12 hours, header `Urgency: high`. The VAPID `sub` is the public URL when it is HTTPS, else
@@ -2540,7 +2540,7 @@ WebAuthn through `webauthn-rs`; how, is in [passkeys.md](../references/passkeys.
 
 - What the server asks for: a discoverable credential, user verification `required`, no attestation; the user id is the account's
   16 random bytes, the name their handle, the display name their name. At `localhost` the name has the port behind it, from 0.5.0:
-  `mia (localhost:8484)`. A browser offers the passkeys of every port of `localhost` in one list.
+  `sanne (localhost:8484)`. A browser offers the passkeys of every port of `localhost` in one list.
   For somebody who has an account, the passkeys that work here are in `excludeCredentials`.
 - What it checks: the challenge, the origin (scheme, host and port), the host name, the signature, user verification, and that the
   credential is new or belongs to the account that the answer names.
@@ -2896,8 +2896,8 @@ and in `seq` order. The body is the same object as on the stream, and beside it 
 
 ```json
 {"seq":812,"type":"message.created","at":1773325800000,"data":{"message":{…},"thread":null},
- "workspace":{"id":1,"address":"harbour-bikes","name":"Harbour Bikes","url":"https://chat.example.com/harbour-bikes"},
- "missed":false,"channel":{"id":7,"name":"website",…},"user":{"id":2,"kind":"human","handle":"tom","name":"Tom Becker",…}}
+ "workspace":{"id":1,"address":"stroopwafel","name":"Stroopwafel Software","url":"https://chat.example.com/stroopwafel"},
+ "missed":false,"channel":{"id":7,"name":"website",…},"user":{"id":2,"kind":"human","handle":"daan","name":"Daan Visser",…}}
 ```
 
 - `workspace.url` starts with `MOOT_URL`, or else with `http://localhost:` and the port. The address of a file in `data` joins to it.

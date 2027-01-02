@@ -7,7 +7,7 @@ export function useTypists(channel: number, { users }: Pick<Boot, "users">) {
   return useTyping(channel).map((id) => users.find((user) => user.id === id)?.name ?? "Somebody");
 }
 
-/** "Priya Nair and Tom Becker are typing…". A long name gives way, each by itself: the short one beside it stays whole, and so does the rest. */
+/** "Priya Nair and Daan Visser are typing…". A long name gives way, each by itself: the short one beside it stays whole, and so does the rest. */
 export const Typing = ({ who }: { who: string[] }) => {
   const [one, two] = who.length > 2 ? ["Several people"] : who;
   return (

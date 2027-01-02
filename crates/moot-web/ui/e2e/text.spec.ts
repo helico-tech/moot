@@ -14,7 +14,7 @@ const MARKS: [typed: string, element: string, shows: string][] = [
 ];
 
 test("E1-11 Markdown and hostile text @webkit", async ({ server }) => {
-  const mia = await server.setup(), page = await mia.open("/"), field = box(page), last = texts(page).last(), left: string[] = [];
+  const sanne = await server.setup(), page = await sanne.open("/"), field = box(page), last = texts(page).last(), left: string[] = [];
   page.on("request", (request) => { if (!request.url().startsWith(server.url)) left.push(request.url()); });
   await page.evaluate(() => addEventListener("securitypolicyviolation", ({ violatedDirective }) => { (window as { broke?: string }).broke = violatedDirective; }));
 
@@ -35,8 +35,8 @@ test("E1-11 Markdown and hostile text @webkit", async ({ server }) => {
   }
   // The names that a server takes show as typed too.
   for (const text of HOSTILE.filter((text) => text !== "\0")) {
-    await mia.api("channel.update", { channel: 1, topic: text });
-    await mia.api("workspace.update", { name: text.slice(0, 80) });
+    await sanne.api("channel.update", { channel: 1, topic: text });
+    await sanne.api("workspace.update", { name: text.slice(0, 80) });
     const shown = text.replace("\u202e", "");
     await expect(page.getByRole("banner").or(page.locator("header")).getByText(shown, { exact: true })).toBeVisible();
     await expect(page.getByRole("navigation").getByRole("button").first()).toHaveText(shown.slice(0, 80));
@@ -48,10 +48,10 @@ test("E1-11 Markdown and hostile text @webkit", async ({ server }) => {
 });
 
 test("a link opens beside moot, and one to moot in place", async ({ server }) => {
-  const mia = await server.setup(), page = await mia.open("/c/1");
-  await mia.api("message.send", { channel: 1, text: `first ${server.at("/c/1?m=1")}` });
+  const sanne = await server.setup(), page = await sanne.open("/c/1");
+  await sanne.api("message.send", { channel: 1, text: `first ${server.at("/c/1?m=1")}` });
   await page.context().route("https://example.com/**", (route) => route.fulfill({ body: "elsewhere" }));
-  await mia.api("message.send", { channel: 1, text: "then https://example.com/a" });
+  await sanne.api("message.send", { channel: 1, text: "then https://example.com/a" });
   await page.evaluate(() => { (window as { same?: boolean }).same = true; });
   await texts(page).first().getByRole("link").click();
   await expect(page).toHaveURL(server.at("/c/1?m=1"));
@@ -63,10 +63,10 @@ test("a link opens beside moot, and one to moot in place", async ({ server }) =>
 });
 
 test("what is wide scrolls in itself, and text keeps its measure", async ({ server }) => {
-  const mia = await server.setup(), wide = "word ".repeat(60).trim();
-  for (const text of [wide, `\`\`\`\n${wide}\n\`\`\``, `|${"cell|".repeat(20)}\n|${"-|".repeat(20)}\n|${"verylongword|".repeat(20)}`]) await mia.api("message.send", { channel: 1, text });
+  const sanne = await server.setup(), wide = "word ".repeat(60).trim();
+  for (const text of [wide, `\`\`\`\n${wide}\n\`\`\``, `|${"cell|".repeat(20)}\n|${"-|".repeat(20)}\n|${"verylongword|".repeat(20)}`]) await sanne.api("message.send", { channel: 1, text });
   for (const size of ["desktop", "phone"] as const) {
-    const page = await mia.open("/c/1", { size }), [text, code, table] = [texts(page).nth(0).locator("p"), texts(page).nth(1).locator("pre"), texts(page).nth(2).locator("table")];
+    const page = await sanne.open("/c/1", { size }), [text, code, table] = [texts(page).nth(0).locator("p"), texts(page).nth(1).locator("pre"), texts(page).nth(2).locator("table")];
     await expect(table).toBeVisible();
     for (const [el, most] of [[text, 680], [code, 800], [table, 800]] as const) {
       const [width, whole] = await el.evaluate((el) => [el.getBoundingClientRect().width, el.scrollWidth]);
@@ -80,13 +80,13 @@ test("what is wide scrolls in itself, and text keeps its measure", async ({ serv
 });
 
 test("the messages are one stop for Tab, and what is in one comes after it @webkit", async ({ server, browserName }) => {
-  const mia = await server.setup(), tab = browserName === "webkit" ? "Alt+Tab" : "Tab"; // Safari's way to the links
+  const sanne = await server.setup(), tab = browserName === "webkit" ? "Alt+Tab" : "Tab"; // Safari's way to the links
   for (const text of ["old https://example.com/old", "```\nold code\n```", ...Array.from({ length: 12 }, (_, i) => `line ${i}\n\nmore\n\nand more`), `new https://example.com/new ${server.at("/c/1?m=1")} #general`, "last"]) {
-    const { id } = await mia.api("message.send", { channel: 1, text });
-    if (/^(old|new) /.test(text)) await mia.api("message.react", { message_id: id, emoji: "🎉" });
-    if (/^(old|new) /.test(text)) await mia.api("message.send", { channel: 1, text: "a reply", thread_id: id });
+    const { id } = await sanne.api("message.send", { channel: 1, text });
+    if (/^(old|new) /.test(text)) await sanne.api("message.react", { message_id: id, emoji: "🎉" });
+    if (/^(old|new) /.test(text)) await sanne.api("message.send", { channel: 1, text: "a reply", thread_id: id });
   }
-  const page = await mia.open("/c/1"), log = page.getByRole("log"), link = (name: string) => log.getByRole("link", { name });
+  const page = await sanne.open("/c/1"), log = page.getByRole("log"), link = (name: string) => log.getByRole("link", { name });
   const below = () => log.evaluate((el) => el.scrollHeight - el.scrollTop - el.clientHeight);
   await expect(message(page, "last")).toBeInViewport();
   await expect(link("example.com/old")).toBeAttached(); // in the page, and out of sight, as are the buttons above it

@@ -260,7 +260,7 @@ mod tests {
 
     use super::*;
 
-    const HERE: &str = "http://127.0.0.1:1/harbour-bikes";
+    const HERE: &str = "http://127.0.0.1:1/stroopwafel";
 
     fn client(url: String) -> Client {
         Client::new(url.into(), Some("moot_not-a-real-token".into())).unwrap()
@@ -312,7 +312,7 @@ mod tests {
             drop(accept_async(listener.accept().await.unwrap().0).await.unwrap());
             std::future::pending::<()>().await;
         });
-        let client = client(format!("http://{addr}/harbour-bikes"));
+        let client = client(format!("http://{addr}/stroopwafel"));
         let mut watch = watch(&client);
         for says in ["the server went silent", "no answer (moot watch does not use a proxy)", "the connection broke"] {
             let end = timeout(Duration::from_secs(5), watch.follow()).await.expect("it waits for ever");

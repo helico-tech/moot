@@ -26,14 +26,14 @@ export type Reacting = {
 type Of = Message["reactions"][number];
 const list = new Intl.ListFormat("en-GB", { type: "conjunction" });
 
-/** "Tom Becker, Priya Nair and you". You come last. */
+/** "Daan Visser, Priya Nair and you". You come last. */
 export function who({ user_ids }: Of, { me, people }: Pick<Reacting, "me" | "people">) {
   const others = user_ids.filter((id) => id !== me).map((id) => people.get(id)?.name ?? "Somebody"), more = others.length - NAMED;
   const names = more > 1 ? [...others.slice(0, NAMED), `${more} others`] : others; // one more takes no more room than "1 other"
   return list.format(user_ids.includes(me) ? [...names, "you"] : names);
 }
 
-type Props = Reacting & { message: Message; /** "Tom Becker’s" */ whose: string; /** Whether one can add another. */ adds: boolean };
+type Props = Reacting & { message: Message; /** "Daan Visser’s" */ whose: string; /** Whether one can add another. */ adds: boolean };
 
 /** Below the text of a message: ui.md, section 6, "Reactions". */
 export function Reactions({ message, whose, adds, ...by }: Props) {

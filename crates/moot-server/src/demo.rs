@@ -20,25 +20,41 @@ const DAY: i64 = 24 * HOUR;
 const TEAM_AGE: i64 = 300 * DAY;
 
 /// Everyone who can still sign in, and the bot.
-const EVERYONE: &[&str] =
-    &["mia", "tom", "priya", "jonas", "aiko", "sam", "lucia", "omar", "lee", "maximiliane-hohenberg", "workshop-bot"];
+const EVERYONE: &[&str] = &[
+    "sanne",
+    "daan",
+    "priya",
+    "bram",
+    "aiko",
+    "sam",
+    "fleur",
+    "omar",
+    "lee",
+    "jeroen-van-oldenbarnevelt",
+    "deploys-bot",
+];
 /// How many days ago a channel was made, its name, its topic, and who is in it. The first of them made it.
 type Channels = &'static [(i64, &'static str, &'static str, &'static [&'static str])];
 const CHANNELS: Channels = &[
-    (290, "workshop", "What is on the stand, and photos of it", &["tom", "mia", "priya", "sam", "aiko", "omar", "lee"]),
-    (280, "website", "The shop’s pages, prices and texts", &["tom", "mia", "priya", "jonas", "lucia"]),
-    (240, "deploys", "What went live, and when", &["jonas", "mia", "tom", "priya", "workshop-bot"]),
-    (230, "random", "Anything that has nothing to do with bikes", EVERYONE),
+    (
+        290,
+        "platform",
+        "What the app runs on: servers, database and tests",
+        &["daan", "sanne", "priya", "sam", "aiko", "omar", "lee"],
+    ),
+    (280, "website", "Our pages, prices and texts", &["daan", "sanne", "priya", "bram", "fleur"]),
+    (240, "deploys", "What went live, and when", &["bram", "sanne", "daan", "priya", "deploys-bot"]),
+    (230, "random", "Anything that has nothing to do with work", EVERYONE),
     (
         70,
-        "customer-support-and-warranty-claims-europe-2026",
-        "Claims, returns and spare parts",
-        &["lucia", "mia", "maximiliane-hohenberg", "omar"],
+        "customer-support-and-refund-requests-europe-2026",
+        "Refunds, and questions that need more than one of us",
+        &["fleur", "sanne", "jeroen-van-oldenbarnevelt", "omar"],
     ),
-    (12, "ideas", "", &["priya", "mia", "lee"]),
-    (270, "summer-fair-2025", "Our stand at the summer fair", &["priya", "mia", "tom", "sam"]),
-    (60, PRIVATE, "What we earn, owe and buy", &["mia", "tom", "lucia"]),
-    (90, "photography", "Pictures of bikes, and how to take them", &["aiko", "sam", "priya"]),
+    (12, "ideas", "", &["priya", "sanne", "lee"]),
+    (270, "hackathon-2025", "Two days to build what isn’t on our plan", &["priya", "sanne", "daan", "sam"]),
+    (60, PRIVATE, "What we earn, owe and buy", &["sanne", "daan", "fleur"]),
+    (90, "design", "How the app looks: pages, icons and colours", &["aiko", "sam", "priya"]),
 ];
 
 /// The one that only its people know of: whoever made it adds the others.
@@ -48,117 +64,120 @@ const PRIVATE: &str = "money";
 type Talk = &'static [(&'static str, &'static str)];
 const TALK: Talk = &[
     ("general", include_str!("../demo/general.txt")),
-    ("workshop", include_str!("../demo/workshop.txt")),
+    ("platform", include_str!("../demo/platform.txt")),
     ("website", include_str!("../demo/website.txt")),
     ("deploys", include_str!("../demo/deploys.txt")),
     ("random", include_str!("../demo/random.txt")),
     (
-        "customer-support-and-warranty-claims-europe-2026",
-        include_str!("../demo/customer-support-and-warranty-claims-europe-2026.txt"),
+        "customer-support-and-refund-requests-europe-2026",
+        include_str!("../demo/customer-support-and-refund-requests-europe-2026.txt"),
     ),
-    ("summer-fair-2025", include_str!("../demo/summer-fair-2025.txt")),
+    ("hackathon-2025", include_str!("../demo/hackathon-2025.txt")),
     (PRIVATE, include_str!("../demo/money.txt")),
-    ("photography", include_str!("../demo/photography.txt")),
+    ("design", include_str!("../demo/design.txt")),
 ];
 
 /// The direct messages: who opened each, and with whom. It was opened just before the first thing in it.
 const DIRECT: &[(&str, &[&str], &str)] = &[
-    ("mia", &["tom"], include_str!("../demo/dm-tom.txt")),
-    ("priya", &["mia", "jonas"], include_str!("../demo/dm-priya-jonas.txt")),
-    ("maximiliane-hohenberg", &["mia"], include_str!("../demo/dm-maximiliane.txt")),
-    ("noor", &["mia"], include_str!("../demo/dm-noor.txt")),
+    ("sanne", &["daan"], include_str!("../demo/dm-daan.txt")),
+    ("priya", &["sanne", "bram"], include_str!("../demo/dm-priya-bram.txt")),
+    ("jeroen-van-oldenbarnevelt", &["sanne"], include_str!("../demo/dm-jeroen.txt")),
+    ("noor", &["sanne"], include_str!("../demo/dm-noor.txt")),
 ];
 
 /// What they sent each other: its name in `demo/`, what is in it, its type, and the width and the height of a picture. All of it
 /// is drawn, written or made for moot.
 type Files = &'static [(&'static str, &'static [u8], &'static str, Option<(u16, u16)>)];
 const FILES: Files = &[
-    ("tandem.webp", include_bytes!("../demo/tandem.webp"), "image/webp", Some((1600, 900))),
-    ("wall.webp", include_bytes!("../demo/wall.webp"), "image/webp", Some((4000, 300))),
-    ("wheel.webp", include_bytes!("../demo/wheel.webp"), "image/webp", Some((900, 1200))),
-    ("chain.webp", include_bytes!("../demo/chain.webp"), "image/webp", Some((1200, 900))),
-    ("close.webp", include_bytes!("../demo/close.webp"), "image/webp", Some((900, 1200))),
-    ("bench.webp", include_bytes!("../demo/bench.webp"), "image/webp", Some((1200, 1200))),
-    ("street.webp", include_bytes!("../demo/street.webp"), "image/webp", Some((1600, 1000))),
-    ("rack.pdf", include_bytes!("../demo/rack.pdf"), "application/pdf", None),
-    ("rack.zip", include_bytes!("../demo/rack.zip"), "application/zip", None),
-    ("tandem.wav", include_bytes!("../demo/tandem.wav"), "audio/wav", None),
+    ("architecture.webp", include_bytes!("../demo/architecture.webp"), "image/webp", Some((1600, 900))),
+    ("week.webp", include_bytes!("../demo/week.webp"), "image/webp", Some((4000, 300))),
+    ("whiteboard.webp", include_bytes!("../demo/whiteboard.webp"), "image/webp", Some((900, 1200))),
+    ("reminder.webp", include_bytes!("../demo/reminder.webp"), "image/webp", Some((1200, 900))),
+    ("phone.webp", include_bytes!("../demo/phone.webp"), "image/webp", Some((900, 1200))),
+    ("year.webp", include_bytes!("../demo/year.webp"), "image/webp", Some((1200, 1200))),
+    ("invoices.webp", include_bytes!("../demo/invoices.webp"), "image/webp", Some((1600, 1000))),
+    ("invoices.pdf", include_bytes!("../demo/invoices.pdf"), "application/pdf", None),
+    ("export.zip", include_bytes!("../demo/export.zip"), "application/zip", None),
+    ("paid.wav", include_bytes!("../demo/paid.wav"), "audio/wav", None),
     ("prices.csv", include_bytes!("../demo/prices.csv"), "text/csv", None),
 ];
 
-/// How long ago Mia last read a channel in which something is new since: 3 messages, 128 and a few. Everybody has read the rest.
-const LEFT_BY_MIA: &[(&str, i64)] = &[("website", DAY), ("deploys", 110 * DAY), ("random", 3 * DAY)];
+/// How long ago Sanne last read a channel in which something is new since: 3 messages, 128 and a few. Everybody has read the rest.
+const LEFT_BY_SANNE: &[(&str, i64)] = &[("website", DAY), ("deploys", 110 * DAY), ("random", 3 * DAY)];
 
 /// The same three at the rowing club: 3 new messages in one channel, and one for her in the other.
-const AT_THE_CLUB: Channels = &[(35, "boats", "What is free, broken or being repaired", &["vera", "tom", "mia"])];
+const AT_THE_CLUB: Channels = &[(35, "boats", "What is free, broken or being repaired", &["vera", "daan", "sanne"])];
 const CLUB_TALK: Talk =
     &[("general", include_str!("../demo/canal-general.txt")), ("boats", include_str!("../demo/canal-boats.txt"))];
 const LEFT_AT_THE_CLUB: &[(&str, i64)] = &[("general", DAY), ("boats", DAY)];
 
-/// The one that Mia hears nothing of.
+/// The one that Sanne hears nothing of.
 const QUIET: &str = "random";
 
 /// What everybody thinks of Noor's last message, in the order in which it came.
 const FOR_NOOR: &[(&str, &[&str])] = &[
-    ("❤️", &["priya", "lucia", "mia", "tom", "aiko", "sam", "omar", "lee", "maximiliane-hohenberg"]),
-    ("😢", &["lucia", "sam", "jonas"]),
-    ("👏", &["tom", "maximiliane-hohenberg", "jonas", "omar"]),
-    ("👋", &["mia", "lee"]),
+    ("❤️", &["priya", "fleur", "sanne", "daan", "aiko", "sam", "omar", "lee", "jeroen-van-oldenbarnevelt"]),
+    ("😢", &["fleur", "sam", "bram"]),
+    ("👏", &["daan", "jeroen-van-oldenbarnevelt", "bram", "omar"]),
+    ("👋", &["sanne", "lee"]),
     ("🙏", &["omar", "aiko"]),
-    ("☕", &["jonas"]),
-    ("💐", &["priya", "aiko", "lucia"]),
-    ("🚲", &["sam"]),
-    ("🍀", &["maximiliane-hohenberg"]),
-    ("🎉", &["lee", "tom"]),
+    ("☕", &["bram"]),
+    ("💐", &["priya", "aiko", "fleur"]),
+    ("🚆", &["sam"]),
+    ("🍀", &["jeroen-van-oldenbarnevelt"]),
+    ("🎉", &["lee", "daan"]),
     ("💪", &["lee"]),
-    ("🦆", &["sam", "aiko"]),
+    ("🧇", &["sam", "aiko"]),
 ];
 
 /// Who is in a workspace: handle, name and role. The first one owns it.
 type People = &'static [(&'static str, &'static str, Role)];
 
-/// Everyone at Harbour Bikes, and last the bot.
+/// Everyone at Stroopwafel Software, and last the bot.
 const TEAM: People = &[
-    ("mia", "Mia Larsen", Role::Owner),
-    ("tom", "Tom Becker", Role::Admin),
+    ("sanne", "Sanne de Vries", Role::Owner),
+    ("daan", "Daan Visser", Role::Admin),
     ("priya", "Priya Nair", Role::Member),
-    ("jonas", "Jonas Weber", Role::Member),
+    ("bram", "Bram Jansen", Role::Member),
     ("aiko", "Aiko Tanaka 田中愛子", Role::Member),
     ("sam", "Sam O'Neill", Role::Member),
-    ("lucia", "Lucía Fernández", Role::Member),
+    ("fleur", "Fleur Daniëls", Role::Member),
     ("omar", "عمر حداد", Role::Member),
     ("lee", "Lee", Role::Member),
-    ("maximiliane-hohenberg", "Maximiliane von Hohenberg-Lichtenstein", Role::Member),
-    ("noor", "Noor de Vries", Role::Member),
-    (BOT, "Workshop bot", Role::Member),
+    ("jeroen-van-oldenbarnevelt", "Jeroen van Oldenbarnevelt-Hoogendoorn", Role::Member),
+    ("noor", "Noor el Amrani", Role::Member),
+    (BOT, "Deploys", Role::Member),
 ];
 
 /// It is the bot of the incoming webhook for `#deploys`.
-const BOT: &str = "workshop-bot";
+const BOT: &str = "deploys-bot";
 
-/// Who has a picture at Harbour Bikes. They are drawn: nobody looks like this.
+/// Who has a picture at Stroopwafel Software. They are drawn: nobody looks like this.
 const PICTURES: &[(&str, &[u8])] = &[
-    ("mia", include_bytes!("../demo/mia.png")),
-    ("tom", include_bytes!("../demo/tom.png")),
+    ("sanne", include_bytes!("../demo/sanne.png")),
+    ("daan", include_bytes!("../demo/daan.png")),
     ("priya", include_bytes!("../demo/priya.png")),
-    ("jonas", include_bytes!("../demo/jonas.png")),
+    ("bram", include_bytes!("../demo/bram.png")),
 ];
 
-/// The other workspace, so that there is something to switch to. Two of the team are in it, and Mia has another name there.
-const ROWERS: People =
-    &[("vera", "Vera Lindqvist", Role::Owner), ("tom", "Tom Becker", Role::Member), ("mia", "Mia (cox)", Role::Member)];
+/// The other workspace, so that there is something to switch to. Two of the team are in it, and Sanne has another name there.
+const ROWERS: People = &[
+    ("vera", "Vera Lindqvist", Role::Owner),
+    ("daan", "Daan Visser", Role::Member),
+    ("sanne", "Sanne (cox)", Role::Member),
+];
 
 /// Everyone with an account: the team, and who is only at the other one.
 fn accounts() -> impl Iterator<Item = (&'static str, &'static str)> {
     TEAM.iter().filter(|(handle, ..)| *handle != BOT).chain(ROWERS.first()).map(|&(handle, name, _)| (handle, name))
 }
 
-/// The passkeys of Mia: what each is called, its host name, and how many days ago it was made and last used. Without a name it is that of
+/// The passkeys of Sanne: what each is called, its host name, and how many days ago it was made and last used. Without a name it is that of
 /// the demo itself. Nobody has their other half.
 const PASSKEYS: &[(&str, Option<&str>, i64, i64)] =
     &[("Safari on Mac", None, 90, 3), ("Safari on iPhone", Some("chat.old.example"), 200, 95)];
 
-/// Where Mia is signed in, beside whoever looks as her: what the browser says it is, whether it was with the first of the
+/// Where Sanne is signed in, beside whoever looks as her: what the browser says it is, whether it was with the first of the
 /// passkeys, and how long ago she signed in and was last there.
 const SESSIONS: &[(&str, bool, i64, i64)] = &[
     (
@@ -176,15 +195,15 @@ const SESSIONS: &[(&str, bool, i64, i64)] = &[
     ("Mozilla/5.0 (X11; Linux x86_64; rv:135.0) Gecko/20100101 Firefox/135.0", false, 40 * DAY, 10 * DAY),
 ];
 
-/// The access tokens of Mia: what each is called, what it may do, how many days ago it was made, and how long ago it was last used.
+/// The access tokens of Sanne: what each is called, what it may do, how many days ago it was made, and how long ago it was last used.
 const TOKENS: &[(&str, May, i64, Option<i64>)] = &[
     ("laptop", May::Write, 60, Some(2 * HOUR)),
-    ("stock-count script", May::Read, 12, None),
+    ("daily report", May::Read, 12, None),
     ("clean-up", May::Manage, 1, Some(20 * HOUR)),
 ];
 
-/// What Mia is signed in with, so that her page has something to show.
-fn sign_in_mia(tx: &store::Transaction, account_id: i64, here: &str, now: Time) -> Result<()> {
+/// What Sanne is signed in with, so that her page has something to show.
+fn sign_in_sanne(tx: &store::Transaction, account_id: i64, here: &str, now: Time) -> Result<()> {
     let mut first = None;
     for (n, &(name, host, made, used)) in (0..).zip(PASSKEYS) {
         let mut key: Value = serde_json::from_str(include_str!("../demo/passkey.json"))?;
@@ -208,13 +227,13 @@ fn sign_in_mia(tx: &store::Transaction, account_id: i64, here: &str, now: Time) 
 /// The two webhooks. Nobody has the token of the first, and [`crate::hooks::Senders`] sends nothing for the second.
 fn webhooks(tx: &store::Transaction, now: Time) -> Result<()> {
     let id = |handle: &str| store::user(tx, &UserRef::Handle(handle.into())).map(|user| user.id);
-    let (mia, tom, bot) = (id("mia")?, id("tom")?, id(BOT)?);
-    let channel_id = store::readable(tx, &ChannelRef::Name("deploys".into()), mia)?;
+    let (sanne, daan, bot) = (id("sanne")?, id("daan")?, id(BOT)?);
+    let channel_id = store::readable(tx, &ChannelRef::Name("deploys".into()), sanne)?;
     // The hash of nothing that anybody can send.
     let incoming = Way::Incoming { channel_id, user_id: bot, hash: &[1; 32] };
-    store::add_webhook(tx, "Workshop bot", incoming, mia, Time(now.0 - 240 * DAY))?;
-    let outgoing = Way::Outgoing { url: "https://status.harbour-bikes.example/moot", secret: "whsec_not/a/real/key" };
-    store::add_webhook(tx, "status.harbour-bikes.example", outgoing, tom, Time(now.0 - 40 * DAY))?;
+    store::add_webhook(tx, "Deploys", incoming, sanne, Time(now.0 - 240 * DAY))?;
+    let outgoing = Way::Outgoing { url: "https://status.stroopwafel.example/moot", secret: "whsec_not/a/real/key" };
+    store::add_webhook(tx, "status.stroopwafel.example", outgoing, daan, Time(now.0 - 40 * DAY))?;
     Ok(())
 }
 
@@ -233,28 +252,28 @@ pub async fn server(settings: Settings) -> Result<Server> {
     let everyone = server.accounts.write(move |tx, _| {
         for (handle, name) in accounts() {
             let Some(uid) = uid(handle) else { continue };
-            let person = NewAccount { uid, handle, name, server_admin: handle == "mia" };
+            let person = NewAccount { uid, handle, name, server_admin: handle == "sanne" };
             let id = store::add_account(tx, &person, start)?;
-            if handle == "mia" {
-                sign_in_mia(tx, id, &here, now)?;
+            if handle == "sanne" {
+                sign_in_sanne(tx, id, &here, now)?;
             }
         }
         Ok(())
     });
     everyone.await?;
 
-    let bikes = workspace(&server, "harbour-bikes", "Harbour Bikes", TEAM, start).await?;
-    let noor = id_of(&bikes, "noor").await?;
-    let there = vec![id_of(&bikes, "tom").await?, id_of(&bikes, "priya").await?];
-    bikes.streams.keep(there);
-    let tokens = bikes.store.write(move |tx, _| {
-        let mia = store::user(tx, &UserRef::Handle("mia".into()))?.id;
+    let company = workspace(&server, "stroopwafel", "Stroopwafel Software", TEAM, start).await?;
+    let noor = id_of(&company, "noor").await?;
+    let there = vec![id_of(&company, "daan").await?, id_of(&company, "priya").await?];
+    company.streams.keep(there);
+    let tokens = company.store.write(move |tx, _| {
+        let sanne = store::user(tx, &UserRef::Handle("sanne".into()))?.id;
         for (n, &(name, may, made, used)) in (1..).zip(TOKENS) {
             let made = Time(now.0 - made * DAY);
             let manage_until = (may == May::Manage).then_some(Time(made.0 + 7 * DAY));
             // The hash of nothing that anybody can send.
             let hash = &[n; 32];
-            let new = store::NewToken { user_id: mia, name, hash, may, manage_until, created_by: mia };
+            let new = store::NewToken { user_id: sanne, name, hash, may, manage_until, created_by: sanne };
             let token = store::add_token(tx, &new, made)?;
             if let Some(used) = used {
                 store::use_token(tx, token, Time(now.0 - used), now)?;
@@ -263,18 +282,18 @@ pub async fn server(settings: Settings) -> Result<Server> {
         Ok(())
     });
     tokens.await?;
-    at_the_shop(&bikes).await?;
-    bikes.store.write(move |tx, _| webhooks(tx, now)).await?;
+    at_the_office(&company).await?;
+    company.store.write(move |tx, _| webhooks(tx, now)).await?;
     // Not with the operation, which takes the time of now: it was the evening of her last day.
     let left = Time(server.clock.now().0 - 21 * HOUR);
-    bikes.store.write(move |tx, _| store::deactivate(tx, noor, left)).await?;
+    company.store.write(move |tx, _| store::deactivate(tx, noor, left)).await?;
     let stayed: Vec<_> = TEAM.iter().filter_map(|&(handle, ..)| uid(handle).filter(|_| handle != "noor")).collect();
-    let id = bikes.id;
+    let id = company.id;
     server.accounts.write(move |tx, _| store::set_memberships(tx, id, &stayed)).await?;
 
     let rowing = workspace(&server, "canal-rowing", "Canal Rowing Club", ROWERS, start).await?;
     at_the_club(&rowing).await?;
-    server.add(bikes);
+    server.add(company);
     server.add(rowing);
     Ok(server)
 }
@@ -341,13 +360,13 @@ fn channels(channels: Channels, talk: Talk) -> Vec<Deed> {
     deeds
 }
 
-/// Everybody has read everything, but for what Mia left.
-fn read(channels: Channels, everyone: &'static [&'static str], left_by_mia: &[(&str, i64)]) -> Vec<Deed> {
+/// Everybody has read everything, but for what Sanne left.
+fn read(channels: Channels, everyone: &'static [&'static str], left_by_sanne: &[(&str, i64)]) -> Vec<Deed> {
     let mut deeds: Vec<Deed> = Vec::new();
     for (channel, people) in channels.iter().map(|&(_, name, _, people)| (name, people)).chain([("general", everyone)])
     {
         for &handle in people {
-            let left = left_by_mia.iter().find(|(name, _)| handle == "mia" && *name == channel);
+            let left = left_by_sanne.iter().find(|(name, _)| handle == "sanne" && *name == channel);
             let ago = left.map_or(0, |&(_, ago)| ago);
             deeds.push((ago, handle, "channel.mark_read", json!({"channel": channel})));
         }
@@ -365,24 +384,24 @@ async fn at_the_club(app: &App) -> Result<()> {
     let mut deeds = channels(AT_THE_CLUB, CLUB_TALK);
     let topic = json!({"channel": "general", "topic": "Outings, times and who is coming"});
     deeds.push((299 * DAY, "vera", "channel.update", topic));
-    deeds.extend(read(AT_THE_CLUB, &["vera", "tom", "mia"], LEFT_AT_THE_CLUB));
+    deeds.extend(read(AT_THE_CLUB, &["vera", "daan", "sanne"], LEFT_AT_THE_CLUB));
     do_all(app, deeds).await
 }
 
-/// And at Harbour Bikes.
-async fn at_the_shop(app: &App) -> Result<()> {
-    let topic = "Who is where, deliveries and visitors. News for everyone at Harbour Bikes.";
+/// And at Stroopwafel Software.
+async fn at_the_office(app: &App) -> Result<()> {
+    let topic = "Who is where, new versions and visitors. News for everyone at Stroopwafel Software.";
     let mut deeds = channels(CHANNELS, TALK);
-    deeds.push((299 * DAY, "mia", "channel.update", json!({"channel": "general", "topic": topic})));
+    deeds.push((299 * DAY, "sanne", "channel.update", json!({"channel": "general", "topic": topic})));
     for &(handle, picture) in PICTURES {
         let ago = 298 * DAY;
         let (then, _, user) = back_then(app, ago, handle).await?;
         let file = files::add(&then, user.id, "me.png", picture, Some("image/png"), None).await?;
         deeds.push((ago, handle, "user.update", json!({"avatar_id": file.id})));
     }
-    deeds.push((5 * HOUR, "priya", "user.update", json!({"status": "At the workshop"})));
-    deeds.push((200 * DAY, "tom", "channel.archive", json!({"channel": "summer-fair-2025", "sure": true})));
-    // He takes back what others have answered already.
+    deeds.push((5 * HOUR, "priya", "user.update", json!({"status": "In the office"})));
+    deeds.push((200 * DAY, "daan", "channel.archive", json!({"channel": "hackathon-2025", "sure": true})));
+    // He takes back a question that has been answered.
     deeds.push((2 * HOUR, "sam", "message.delete", json!({"message_id": 2 * HOUR + 12 * MINUTE, "sure": true})));
     // Its id is known once it is there, so until then a deed has its place in `DIRECT`.
     for (i, &(opener, others, talk)) in DIRECT.iter().enumerate() {
@@ -394,17 +413,17 @@ async fn at_the_shop(app: &App) -> Result<()> {
             deeds.push((ago, handle, "message.send", input));
         }
         for handle in others.iter().copied().chain([opener]) {
-            // Tom’s last one is new for her.
-            let ago = if (handle, opener, i) == ("mia", "mia", 0) { 30 * MINUTE } else { 0 };
+            // Daan’s last one is new for her.
+            let ago = if (handle, opener, i) == ("sanne", "sanne", 0) { 30 * MINUTE } else { 0 };
             deeds.push((ago, handle, "channel.mark_read", json!({"dm": i})));
         }
     }
-    // He puts right what he said half a minute before.
+    // He adds to what he said half a minute before.
     deeds.push((
         33 * MINUTE + MINUTE / 2,
-        "tom",
+        "daan",
         "message.edit",
-        json!({"message_id": 34 * MINUTE, "text": "We say 15."}),
+        json!({"message_id": 34 * MINUTE, "text": "No new errors, and memory use is the same."}),
     ));
     // One each second, right after she wrote it.
     let hearts = FOR_NOOR.iter().flat_map(|&(emoji, people)| people.iter().map(move |&handle| (emoji, handle)));
@@ -412,10 +431,10 @@ async fn at_the_shop(app: &App) -> Result<()> {
     for (i, (emoji, handle)) in (1..).zip(hearts) {
         deeds.push((wrote - i * 1000, handle, "message.react", json!({"message_id": wrote, "emoji": emoji})));
     }
-    deeds.push((DAY, "tom", "invite.create", json!({})));
+    deeds.push((DAY, "daan", "invite.create", json!({})));
     deeds.push((3 * HOUR, "priya", "invite.create", json!({"days": 1, "max_uses": 1})));
-    deeds.extend(read(CHANNELS, EVERYONE, LEFT_BY_MIA));
-    deeds.push((9 * DAY, "mia", "channel.set_notify", json!({"channel": QUIET, "notify": "none"})));
+    deeds.extend(read(CHANNELS, EVERYONE, LEFT_BY_SANNE));
+    deeds.push((9 * DAY, "sanne", "channel.set_notify", json!({"channel": QUIET, "notify": "none"})));
     do_all(app, deeds).await
 }
 
@@ -486,7 +505,7 @@ fn messages(talk: &str) -> Vec<Said<'_>> {
     all
 }
 
-/// A message starts with a line such as `8d 05:18 tom Morning everyone.`: 8 days, 5 hours and 18 minutes ago. Any other line
+/// A message starts with a line such as `8d 05:18 daan Morning everyone.`: 8 days, 5 hours and 18 minutes ago. Any other line
 /// is the next one of the same message.
 fn start_of(line: &str) -> Option<(i64, &str, &str)> {
     let mut parts = line.splitn(4, ' ');

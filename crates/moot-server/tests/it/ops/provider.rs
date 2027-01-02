@@ -10,7 +10,7 @@ mod connect {
         let ben = with_a_passkey(&s, "ben").await;
         for _ in 0..2 {
             let asked = ben.needs_a_yes("provider.connect", nothing()).await;
-            assert_eq!(asked["about"]["lines"], serde_json::json!(["Harbour ID"]));
+            assert_eq!(asked["about"]["lines"], serde_json::json!(["Stroopwafel ID"]));
         }
         assert_eq!(ben.call("account.show", nothing()).await["connected"], false);
         through(&small, &ben, "provider.start", nothing(), "9").await;

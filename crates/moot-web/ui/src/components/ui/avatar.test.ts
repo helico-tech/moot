@@ -3,11 +3,11 @@ import { initials } from "./avatar";
 
 test("the initials of a name", () => {
   for (const [name, both] of [
-    ["Mia Larsen", "ML"],
-    ["Noor de Vries", "NV"],
-    ["Maximiliane von Hohenberg-Lichtenstein", "MH"],
+    ["Sanne de Vries", "SV"],
+    ["Noor el Amrani", "NA"],
+    ["Jeroen van Oldenbarnevelt-Hoogendoorn", "JO"],
     ["Aiko Tanaka 田中愛子", "AT"],
-    ["Workshop bot", "WB"],
+    ["Deploys", "DE"],
     ["Lee", "LE"],
     ["émile  zola ", "ÉZ"],
     ["عمر حداد", "عح"],

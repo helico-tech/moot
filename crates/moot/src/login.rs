@@ -25,9 +25,9 @@ pub fn command() -> Command {
                    tokens. For a server it is /account/tokens at its address. From then on commands go to the workspace of \
                    your last login.";
     let examples = [
-        "moot login https://chat.example.com/harbour-bikes",
+        "moot login https://chat.example.com/stroopwafel",
         "moot login https://chat.example.com",
-        "moot login https://chat.example.com/harbour-bikes < file-with-the-token",
+        "moot login https://chat.example.com/stroopwafel < file-with-the-token",
     ];
     help::page(
         Command::new("login")

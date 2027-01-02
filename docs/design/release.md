@@ -978,7 +978,7 @@ Nobody has tried it with a real provider yet, only the tests with made-up ones (
 oidc_issuer = "https://id.example.com"           # to the letter as the provider writes it, also a slash at the end
 oidc_client_id = "moot"
 oidc_client_secret_file = "~/.config/moot/oidc-secret"
-oidc_name = "Harbour ID"                         # the button: Sign in with Harbour ID
+oidc_name = "Stroopwafel ID"                         # the button: Sign in with Stroopwafel ID
 ```
 
 | Installed with | `oidc_client_secret_file` | And |
@@ -994,7 +994,7 @@ program, where a file is safer. Whoever can read the file with the variables has
 `<issuer>/.well-known/openid-configuration` must open in a browser, and `issuer` in it is what you write here. The server itself has
 to reach that address too. When it does not work, the log says why.
 
-- **An account there is no way in by itself.** A new person needs an invite, and presses "Sign in with Harbour ID" there. Somebody
+- **An account there is no way in by itself.** A new person needs an invite, and presses "Sign in with Stroopwafel ID" there. Somebody
   who has a passkey already connects it in Settings, Account.
 - **When somebody leaves**, taking their account away at the provider does not sign them out of moot. They stay signed in until
   their session ends, 90 days after they last used it, or somebody acts: deactivate them in each workspace, as in point 10 of

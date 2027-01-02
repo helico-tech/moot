@@ -234,7 +234,7 @@ settings! {
     oidc_client_secret: Option<Secret> as Secret, Login, "file", "", "~/.config/moot/oidc-secret",
         SECRET_FILE, secret_rules!(login_rules!("Use the secret registered with the issuer."));
     /// What stands on the button, after "Sign in with"
-    oidc_name: Option<Name> as Name, Login, "text", "", "Harbour ID",
+    oidc_name: Option<Name> as Name, Login, "text", "", "Stroopwafel ID",
         "Text, 1–40 characters after trimming, without control characters.",
         login_rules!("The name is public on the sign-in page.");
     /// How much the log says: error, warn, info or debug, for all of it or for a part

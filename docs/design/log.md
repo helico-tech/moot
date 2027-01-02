@@ -232,7 +232,7 @@ server.set_log(log): Edit, ServerAdmin, manage, another, SetLog => LogLevels, no
 server.list_actions(): Query, ServerAdmin, manage, same, ListActions => Page<Action>;
 
 /// List what admins did in this workspace
-/// $ moot workspace list-actions --user tom
+/// $ moot workspace list-actions --user daan
 workspace.list_actions(): Query, Admin, manage, same, ListActions => Page<Action>;
 ```
 
@@ -370,7 +370,7 @@ A failed request is not reported: the server knows it already. A lost connection
 
 ## 5. Who did what
 
-Server admins read `/server/actions`. Workspace admins read Settings → “Who did what”. Both lists are kept for one year. Filter by handle or id, or ask `moot server list-actions` or `moot workspace list-actions --user tom`. A token needs `manage` to read either list. Changing the log level is a server action too.
+Server admins read `/server/actions`. Workspace admins read Settings → “Who did what”. Both lists are kept for one year. Filter by handle or id, or ask `moot server list-actions` or `moot workspace list-actions --user daan`. A token needs `manage` to read either list. Changing the log level is a server action too.
 
 **Yes, and not in the log.** The log goes when its files turn, and the admins of a workspace cannot read it. A server admin has no rights inside a workspace, so what happened there belongs to those who run it.
 
@@ -387,7 +387,7 @@ Not written, though the row has `manage`, `passkey` or `browser`: `auth.revoke_s
 
 - **How:** the row in the table has a word for it, `noted` or `noted_for_others`. The action is written in the same transaction, through `Out`, as events are. The handler says only what it was done to. Who, the key and the operation come from the request. (`server.set_log` is the one exception, for a full disk.)
 - **A test** goes through all rows. One with the word writes one action when it works, and none when it is refused. One with `manage`, `passkey` or `browser` that changes something and has no word must stand in the list of nine above, by name. So a new one cannot be forgotten.
-- **To read:** `workspace.list_actions` for its admins, Settings → "Who did what"; `server.list_actions` for server admins. "Tom took Ben out, with the token deploy, 27 December 16:08."
+- **To read:** `workspace.list_actions` for its admins, Settings → "Who did what"; `server.list_actions` for server admins. "Daan took Ben out, with the token deploy, 27 December 16:08."
 - **Private stays private:** never a text. For a message or a channel that is private: "a message in a private channel", unless whoever asks is in it.
 - **Kept a year**, then removed by the clean-up. It is of people, so the page and the docs say so. On from the start, and nobody can turn it off or remove a line.
 - **A sign-in link that somebody else made for you** stands in your own account too, by whom and when: a server admin with such a link can sign in as you. It is a part of `account.show`, so all three have it.
@@ -397,7 +397,7 @@ Not written, though the row has `manage`, `passkey` or `browser`: `auth.revoke_s
 
 **Never, at any level:** what people write or search for · names, handles, e-mail · names of files, channels and workspaces · passwords, tokens, cookies, links with a secret, passkeys · the address of a push or a webhook · the body of a request or an answer · the path of a request · the sentence of a refusal, since it quotes the input · SQL and its values · the browser's name · the home folder and the user of the machine.
 
-**Who asks for what, all day, is not in the log either.** The web app calls by itself when somebody opens a channel, reads or searches. With a person in each line the access log would be a diary: when Mia is awake, when she reads. So `http.request`, `http.refused`, `stream.closed`, `push.sent` and `push.skipped` name no person, no account and no token.
+**Who asks for what, all day, is not in the log either.** The web app calls by itself when somebody opens a channel, reads or searches. With a person in each line the access log would be a diary: when Sanne is awake, when she reads. So `http.request`, `http.refused`, `stream.closed`, `push.sent` and `push.skipped` name no person, no account and no token.
 They have the number of the request, which is enough to follow one failure. A person (an id) stands only where something failed, was slow, or hit a limit; at a sign-in; when a browser gets no more pushes; and at an action on the server.
 `debug` still says how much goes on and when. In a team of two that says a lot, so the page and the help of `set-log` say it: "With http=debug the log says what is asked and when, and not by whom."
 

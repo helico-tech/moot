@@ -15,9 +15,9 @@ const below = (page: Page) => log(page).evaluate((el) => el.scrollHeight - el.sc
 const drafts = (page: Page) => page.evaluate(() => Object.entries(localStorage).filter(([key]) => /draft|unsent/.test(key)));
 
 test("E1-04 a message arrives without reloading @webkit", async ({ server }) => {
-  const mia = await server.setup(), ben = await server.join("ben", "Ben Okafor"), page = await mia.open("/"), his = await ben.open("/");
+  const sanne = await server.setup(), ben = await server.join("ben", "Ben Okafor"), page = await sanne.open("/"), his = await ben.open("/");
   const said = [];
-  for (const n of [1, 2, 3]) for (const [who, where] of [["Mia", page], ["Ben", his]] as const) {
+  for (const n of [1, 2, 3]) for (const [who, where] of [["Sanne", page], ["Ben", his]] as const) {
     said.push(`${who} ${n}`);
     await send(where, `${who} ${n}`);
     await expect(box(where)).toHaveValue("");
@@ -28,7 +28,7 @@ test("E1-04 a message arrives without reloading @webkit", async ({ server }) => 
 });
 
 test("E1-16 on a phone @webkit", async ({ server }) => {
-  const mia = await server.setup(), ben = await server.join("ben", "Ben Okafor"), page = await mia.open("/", { size: "phone" }), general = page.getByRole("link", { name: "general" });
+  const sanne = await server.setup(), ben = await server.join("ben", "Ben Okafor"), page = await sanne.open("/", { size: "phone" }), general = page.getByRole("link", { name: "general" });
   for (let n = 1; n <= 20; n++) await ben.api("message.send", { channel: 1, text: `number ${n}` });
   for (const back of [() => page.goBack(), () => button(page, "Back to your conversations").tap()]) {
     await general.tap();
@@ -58,7 +58,7 @@ test("E1-16 on a phone @webkit", async ({ server }) => {
 });
 
 test("E1-18 too long, empty", async ({ server }) => {
-  const mia = await server.setup(), page = await mia.open("/"), long = "a".repeat(7999);
+  const sanne = await server.setup(), page = await sanne.open("/"), long = "a".repeat(7999);
   let sent = 0;
   page.on("request", (request) => { if (request.url().endsWith("message.send")) sent++; });
   await box(page).fill("a".repeat(7499));
@@ -89,11 +89,11 @@ test("E1-18 too long, empty", async ({ server }) => {
   await box(page).press("Enter");
   await expect(texts(page)).toHaveText([`${long}🎉`]);
   await expect(page.getByText("Not sent.")).toHaveCount(0);
-  await expect.poll(async () => (await mia.api("message.list", { channel: 1 })).items.map(({ text }) => [...text].length)).toEqual([8000]);
+  await expect.poll(async () => (await sanne.api("message.list", { channel: 1 })).items.map(({ text }) => [...text].length)).toEqual([8000]);
 });
 
 test("E1-19 fast typing", async ({ server }) => {
-  const mia = await server.setup(), ben = await server.join("ben", "Ben Okafor"), page = await mia.open("/"), his = await ben.open("/");
+  const sanne = await server.setup(), ben = await server.join("ben", "Ben Okafor"), page = await sanne.open("/"), his = await ben.open("/");
   await expect(box(page)).toBeFocused();
   await expect(box(his)).toBeFocused();
   const said = Array.from({ length: 20 }, (_, n) => `message ${n + 1}`);
@@ -107,8 +107,8 @@ test("E1-19 fast typing", async ({ server }) => {
 });
 
 test("what does not get through says so, and is back after a reload @webkit", async ({ server }) => {
-  const mia = await server.setup(), ben = await server.join("ben", "Ben Okafor"), page = await mia.open("/"), his = await ben.open("/");
-  mia.expectErrors(/500/);
+  const sanne = await server.setup(), ben = await server.join("ben", "Ben Okafor"), page = await sanne.open("/"), his = await ben.open("/");
+  sanne.expectErrors(/500/);
   await page.route(SEND, (route) => route.fulfill(SAY_NO));
   await send(page, "first");
   await send(page, "second");
@@ -133,8 +133,8 @@ test("what does not get through says so, and is back after a reload @webkit", as
 });
 
 test("a message whose answer is lost arrives once, however often one tries", async ({ server }) => {
-  const mia = await server.setup(), ben = await server.join("ben", "Ben Okafor"), page = await mia.open("/kit/lists"), his = await ben.open("/");
-  mia.expectErrors(/message\.send.*ERR_FAILED/, /Failed to load resource/);
+  const sanne = await server.setup(), ben = await server.join("ben", "Ben Okafor"), page = await sanne.open("/kit/lists"), his = await ben.open("/");
+  sanne.expectErrors(/message\.send.*ERR_FAILED/, /Failed to load resource/);
   // The server hears her, and she hears nothing of it: not the answer, and not the event.
   await page.routeWebSocket(/\/api\/v1\/events/, () => {});
   await page.route(SEND, async (route) => { await route.fetch(); await route.abort(); });
@@ -166,7 +166,7 @@ test("a message whose answer is lost arrives once, however often one tries", asy
 });
 
 test("a message that takes its time is dim, and after fifteen seconds not sent", async ({ server }) => {
-  const mia = await server.setup(), page = await mia.open("/");
+  const sanne = await server.setup(), page = await sanne.open("/");
   const held = Promise.withResolvers<void>();
   await page.route(SEND, async (route) => { await held.promise; await route.continue().catch(() => {}); });
   await expect(box(page)).toBeFocused();
@@ -188,15 +188,15 @@ test("a message that takes its time is dim, and after fifteen seconds not sent",
 });
 
 test("who has gone somewhere else is told that a message was not sent @webkit", async ({ server }) => {
-  const mia = await server.setup(), ben = await server.join("ben", "Ben Okafor"), { id } = await mia.api("channel.create", { name: "plans" }), page = await mia.open("/");
+  const sanne = await server.setup(), ben = await server.join("ben", "Ben Okafor"), { id } = await sanne.api("channel.create", { name: "plans" }), page = await sanne.open("/");
   const at = await ben.api("message.send", { channel: 1, text: "Shall we?" }), toasts = page.locator("[data-slot=toast]");
   const row = (name: string) => page.getByRole("navigation").getByRole("link", { name, exact: true });
-  mia.expectErrors(/message\.send.*(ERR_FAILED|Blocked by Web Inspector|access control)/i, /Failed to load resource/); // Chrome's words for a request that the test stops, and WebKit's
+  sanne.expectErrors(/message\.send.*(ERR_FAILED|Blocked by Web Inspector|access control)/i, /Failed to load resource/); // Chrome's words for a request that the test stops, and WebKit's
   let held = Promise.withResolvers<void>();
   await page.route(SEND, async (route) => { await held.promise; await route.abort(); });
   await expect(message(page, "Shall we?")).toBeVisible();
   // The message can appear before the list settles at the end and marks it read.
-  await expect.poll(async () => (await mia.api("channel.show", { channel: 1 })).me!.last_read_id).toBe(at.id);
+  await expect.poll(async () => (await sanne.api("channel.show", { channel: 1 })).me!.last_read_id).toBe(at.id);
   await send(page, "one");
   await send(page, "two");
   await row("plans").click();
@@ -234,11 +234,11 @@ test("who has gone somewhere else is told that a message was not sent @webkit", 
 });
 
 test("a dialog makes way for the page that a toast above it opens", async ({ server }) => {
-  const mia = await server.setup(), ben = await server.join("ben", "Ben Okafor"), page = await mia.open("/c/1"), keys = page.keyboard;
+  const sanne = await server.setup(), ben = await server.join("ben", "Ben Okafor"), page = await sanne.open("/c/1"), keys = page.keyboard;
   const at = await ben.api("message.send", { channel: 1, text: "Shall we?" }), open = page.locator("[data-slot=toast]").getByRole("button", { name: "Open" }), dialog = page.locator("[data-slot=dialog]");
   const sidebar = page.getByRole("navigation"), reply = page.getByRole("textbox", { name: "Reply in thread" });
-  await mia.api("channel.create", { name: "plans" });
-  mia.expectErrors(/403/);
+  await sanne.api("channel.create", { name: "plans" });
+  sanne.expectErrors(/403/);
   let refuse: () => void = () => {};
   await page.route(SEND, async (route) => { await new Promise<void>((go) => { refuse = go; }); await route.fulfill({ status: 403 }); });
   /** Opens the dialog, and then the message is refused that was sent before. */
@@ -282,11 +282,11 @@ test("a dialog makes way for the page that a toast above it opens", async ({ ser
 });
 
 test("a menu and the picker of a message leave the cursor in the thread that a toast opens", async ({ server }) => {
-  const mia = await server.setup(), ben = await server.join("ben", "Ben Okafor"), page = await mia.open("/c/1"), keys = page.keyboard;
+  const sanne = await server.setup(), ben = await server.join("ben", "Ben Okafor"), page = await sanne.open("/c/1"), keys = page.keyboard;
   const at = await ben.api("message.send", { channel: 1, text: "Shall we?" }), row = message(page, "Shall we?").first(), open = page.locator("[data-slot=toast]").getByRole("button", { name: "Open" });
   const thread = page.getByRole("complementary"), reply = page.getByRole("textbox", { name: "Reply in thread" }), layers = page.locator("[data-slot=menu], [data-slot=popover]");
   await page.emulateMedia({ reducedMotion: "no-preference" }); // they fade away, and give the focus back only when they are gone
-  mia.expectErrors(/403/);
+  sanne.expectErrors(/403/);
   let refuse: () => void = () => {};
   await page.route(SEND, async (route) => { await new Promise<void>((go) => { refuse = go; }); await route.fulfill({ status: 403 }); });
 
@@ -317,7 +317,7 @@ test("a menu and the picker of a message leave the cursor in the thread that a t
 });
 
 test("each conversation keeps its draft, until it is sent @webkit", async ({ server }) => {
-  const mia = await server.setup(), { id } = await mia.api("channel.create", { name: "plans" }), page = await mia.open("/");
+  const sanne = await server.setup(), { id } = await sanne.api("channel.create", { name: "plans" }), page = await sanne.open("/");
   const to = (name: string) => page.getByRole("navigation").getByRole("link", { name }).click();
   await expect(box(page)).toBeFocused();
   await page.keyboard.type("for everyone");
@@ -332,7 +332,7 @@ test("each conversation keeps its draft, until it is sent @webkit", async ({ ser
   await expect(box(page)).toHaveValue("for everyone and more");
   await box(page).press("Enter");
   await expect(texts(page)).toHaveText(["for everyone and more"]);
-  await expect.poll(async () => (await mia.api("message.list", { channel: 1 })).count).toBe(1); // it shows before the server has it, and a page that is left stops its requests
+  await expect.poll(async () => (await sanne.api("message.list", { channel: 1 })).count).toBe(1); // it shows before the server has it, and a page that is left stops its requests
   await page.goto(`/c/${id}`);
   await expect(box(page, "plans")).toHaveValue("for the plan");
   await to("general");
@@ -340,9 +340,9 @@ test("each conversation keeps its draft, until it is sent @webkit", async ({ ser
 });
 
 test("somebody else who signs in sees no draft, and the same person has theirs", async ({ server }) => {
-  const mia = await server.setup(), ben = await server.join("ben", "Ben Okafor");
-  const page = await mia.open("/"), device = await passkeys(page);
-  mia.expectErrors(/401/, /500/);
+  const sanne = await server.setup(), ben = await server.join("ben", "Ben Okafor");
+  const page = await sanne.open("/"), device = await passkeys(page);
+  sanne.expectErrors(/401/, /500/);
   const signInAs = async (person: Person) => {
     await device.forget();
     await device.has(person);
@@ -359,7 +359,7 @@ test("somebody else who signs in sees no draft, and the same person has theirs",
   await expect(page.getByText("Not sent.")).toBeVisible();
   await page.keyboard.type("Ben must not see this");
   await ends();
-  await signInAs(mia);
+  await signInAs(sanne);
   await expect(box(page)).toHaveValue("Ben must not see this");
   await expect(message(page, "not for Ben")).toContainText("Not sent.");
 
@@ -380,7 +380,7 @@ test("somebody else who signs in sees no draft, and the same person has theirs",
 });
 
 test("the keys of the box, and its size @webkit", async ({ server, browserName }) => {
-  const mia = await server.setup(), page = await mia.open("/"), high = async () => (await composer(page).boundingBox())!.height;
+  const sanne = await server.setup(), page = await sanne.open("/"), high = async () => (await composer(page).boundingBox())!.height;
   await expect(box(page)).toBeFocused();
   expect(await high()).toBe(74);
   await page.keyboard.type("one");
@@ -447,8 +447,8 @@ test("the keys of the box, and its size @webkit", async ({ server, browserName }
 });
 
 test("on a phone the box grows in whole lines too, and what it is for ends in … where it does not fit @webkit", async ({ server }) => {
-  const mia = await server.setup(), name = "customer-support-and-warranty-claims-europe-2026", { id } = await mia.api("channel.create", { name, topic: "" });
-  const page = await mia.open(`/c/${id}`, { size: "phone" }), all = page.getByRole("group", { name: `Message #${name}` }), what = all.getByText(`Message #${name}`);
+  const sanne = await server.setup(), name = "customer-support-and-refund-requests-europe-2026", { id } = await sanne.api("channel.create", { name, topic: "" });
+  const page = await sanne.open(`/c/${id}`, { size: "phone" }), all = page.getByRole("group", { name: `Message #${name}` }), what = all.getByText(`Message #${name}`);
   await expect(what).toBeVisible();
   expect(await what.evaluate((el) => [el.scrollWidth > el.clientWidth, getComputedStyle(el).textOverflow])).toEqual([true, "ellipsis"]);
   expect((await all.boundingBox())!.height).toBe(44);
@@ -462,7 +462,7 @@ test("on a phone the box grows in whole lines too, and what it is for ends in �
 });
 
 test("on a phone the line that one types is whole in a box that is full, and in sight when the box gets lower", async ({ server }) => {
-  const mia = await server.setup(), page = await mia.open("/c/1", { size: "phone" }), field = box(page);
+  const sanne = await server.setup(), page = await sanne.open("/c/1", { size: "phone" }), field = box(page);
   /** How far the last line is above the lower edge of what the mask shows, and the first one that shows is below the upper. */
   const cut = () => field.evaluate((el: HTMLTextAreaElement) => new Promise<number[]>((resolve) => {
     // Let the composer observe each size. Two changes in one frame can cancel each other out.
@@ -492,9 +492,9 @@ test("on a phone the line that one types is whole in a box that is full, and in 
 });
 
 test("sending goes to the newest message, wherever one was reading", async ({ server }) => {
-  const mia = await server.setup(), ids: number[] = [];
-  for (let n = 1; n <= 120; n++) ids.push((await mia.api("message.send", { channel: 1, text: `number ${n}` })).id);
-  const page = await mia.open("/c/1"), top = () => log(page).evaluate((el) => { el.scrollTop = 0; });
+  const sanne = await server.setup(), ids: number[] = [];
+  for (let n = 1; n <= 120; n++) ids.push((await sanne.api("message.send", { channel: 1, text: `number ${n}` })).id);
+  const page = await sanne.open("/c/1"), top = () => log(page).evaluate((el) => { el.scrollTop = 0; });
   await expect(message(page, "number 120")).toBeInViewport();
   await top();
   await expect(button(page, "Jump to latest")).toBeVisible();
@@ -513,9 +513,9 @@ test("sending goes to the newest message, wherever one was reading", async ({ se
 });
 
 test("sending goes to the newest message, also while more of the old ones are on their way @webkit", async ({ server }) => {
-  const mia = await server.setup(), ids: number[] = [];
-  for (let n = 1; n <= 200; n++) ids.push((await mia.api("message.send", { channel: 1, text: `number ${n}` })).id);
-  const page = await mia.open("/kit/lists"), last = () => texts(page).allTextContents().then((all) => all.slice(-2));
+  const sanne = await server.setup(), ids: number[] = [];
+  for (let n = 1; n <= 200; n++) ids.push((await sanne.api("message.send", { channel: 1, text: `number ${n}` })).id);
+  const page = await sanne.open("/kit/lists"), last = () => texts(page).allTextContents().then((all) => all.slice(-2));
   /** Holds back the next answer about the messages `where`, until it is let go. */
   const hold = async (where: "after" | "around") => {
     const asked = Promise.withResolvers<void>(), late = Promise.withResolvers<void>();
@@ -570,9 +570,9 @@ test("sending goes to the newest message, also while more of the old ones are on
 });
 
 test("sending goes to the newest message, also when the server has it before the page has heard of it", async ({ server }) => {
-  const mia = await server.setup(), ids: number[] = [];
-  for (let n = 1; n <= 120; n++) ids.push((await mia.api("message.send", { channel: 1, text: `number ${n}` })).id);
-  const page = await mia.open("/kit/lists");
+  const sanne = await server.setup(), ids: number[] = [];
+  for (let n = 1; n <= 120; n++) ids.push((await sanne.api("message.send", { channel: 1, text: `number ${n}` })).id);
+  const page = await sanne.open("/kit/lists");
   await page.waitForLoadState("networkidle"); // or she leaves a page that is still loading a part of the app
   // The cache tells the page of a change with a timer of 0 ms, but for what I write, which shows at once. A browser that is busy can have the server's answer first: WebKit had on GitHub.
   await page.addInitScript(() => {
@@ -611,9 +611,9 @@ test("sending goes to the newest message, also when the server has it before the
 });
 
 test("while the messages cannot be loaded one can write, and then they come", async ({ server }) => {
-  const mia = await server.setup(), page = await mia.open("/kit/lists");
-  mia.expectErrors(/500/);
-  await mia.api("message.send", { channel: 1, text: "before" });
+  const sanne = await server.setup(), page = await sanne.open("/kit/lists");
+  sanne.expectErrors(/500/);
+  await sanne.api("message.send", { channel: 1, text: "before" });
   await page.route(LIST, (route) => route.fulfill(SAY_NO));
   await page.goto("/c/1");
   await expect(page.getByRole("heading", { name: "Can’t load these messages" })).toBeVisible();
@@ -623,9 +623,9 @@ test("while the messages cannot be loaded one can write, and then they come", as
 });
 
 test("without a connection one sees what one wrote, also where the messages could not be loaded @webkit", async ({ server }) => {
-  const mia = await server.setup(), page = await mia.open("/kit/lists"), cantLoad = page.getByRole("heading", { name: "Can’t load these messages" });
-  mia.expectErrors(/message\.(send|list)/, /Failed to load resource|access control/);
-  const first = (await mia.api("message.send", { channel: 1, text: "before" })).id;
+  const sanne = await server.setup(), page = await sanne.open("/kit/lists"), cantLoad = page.getByRole("heading", { name: "Can’t load these messages" });
+  sanne.expectErrors(/message\.(send|list)/, /Failed to load resource|access control/);
+  const first = (await sanne.api("message.send", { channel: 1, text: "before" })).id;
   for (const what of [LIST, SEND]) await page.route(what, (route) => route.abort());
   await page.goto(`/c/1?m=${first}`);
   await expect(cantLoad).toBeVisible();
@@ -665,9 +665,9 @@ test("without a connection one sees what one wrote, also where the messages coul
 });
 
 test("what the server has taken stays in sight until the messages are there @webkit", async ({ server }) => {
-  const mia = await server.setup(), page = await mia.open("/kit/lists"), cantLoad = page.getByRole("heading", { name: "Can’t load these messages" });
-  mia.expectErrors(/500/);
-  await mia.api("message.send", { channel: 1, text: "before" });
+  const sanne = await server.setup(), page = await sanne.open("/kit/lists"), cantLoad = page.getByRole("heading", { name: "Can’t load these messages" });
+  sanne.expectErrors(/500/);
+  await sanne.api("message.send", { channel: 1, text: "before" });
   const late = Promise.withResolvers<void>();
   await page.route(LIST, async (route) => { await late.promise; await route.fulfill(SAY_NO); });
   await page.goto("/c/1");
@@ -693,10 +693,10 @@ test("what the server has taken stays in sight until the messages are there @web
 });
 
 test("without a connection one sees what one wrote among old messages, and the newest come when it is back @webkit", async ({ server }) => {
-  const mia = await server.setup(), ids: number[] = [];
-  for (let n = 1; n <= 120; n++) ids.push((await mia.api("message.send", { channel: 1, text: `number ${n}` })).id);
-  mia.expectErrors(/api\/v1\//, /Failed to load resource|access control/);
-  const page = await mia.open(`/c/1?m=${ids[9]}`), all = "**/api/v1/*", last = (n: number) => texts(page).allTextContents().then((all) => all.slice(-n));
+  const sanne = await server.setup(), ids: number[] = [];
+  for (let n = 1; n <= 120; n++) ids.push((await sanne.api("message.send", { channel: 1, text: `number ${n}` })).id);
+  sanne.expectErrors(/api\/v1\//, /Failed to load resource|access control/);
+  const page = await sanne.open(`/c/1?m=${ids[9]}`), all = "**/api/v1/*", last = (n: number) => texts(page).allTextContents().then((all) => all.slice(-n));
   await expect(message(page, "number 10")).toBeInViewport();
   await page.route(all, (route) => route.abort());
   for (const text of ["one", "two"]) {
@@ -732,7 +732,7 @@ const REFUSED = /ERR_CONNECTION_REFUSED|could not connect|connection|network|TLS
 const bar = (page: Page) => page.getByRole("main").locator("[data-slot=page-bar]");
 
 test("E1-13 reconnect after a restart @webkit", async ({ server }) => {
-  const mia = await server.setup(), ben = await server.join("ben", "Ben Okafor"), page = await ben.open("/"), opened = await documentLoads(page);
+  const sanne = await server.setup(), ben = await server.join("ben", "Ben Okafor"), page = await ben.open("/"), opened = await documentLoads(page);
   ben.expectErrors(REFUSED);
   await expect(page.getByText("This is the start of #general.")).toBeVisible();
   await page.waitForLoadState("networkidle");
@@ -741,7 +741,7 @@ test("E1-13 reconnect after a restart @webkit", async ({ server }) => {
   await expect(message(page, "wait for me")).toContainText("Not sent.");
   await server.start();
   const three = ["one", "two", "three"];
-  for (const text of three) await mia.api("message.send", { channel: 1, text });
+  for (const text of three) await sanne.api("message.send", { channel: 1, text });
   await expect(texts(page)).toHaveText([...three, "wait for me"], { timeout: 15_000 });
   await expect(bar(page)).toHaveCount(0);
   await expect(message(page, "wait for me")).toContainText("Not sent.");
@@ -749,7 +749,7 @@ test("E1-13 reconnect after a restart @webkit", async ({ server }) => {
   await expect(page.getByText("Not sent.")).toHaveCount(0);
   await expect(texts(page)).toHaveText([...three, "wait for me"]);
   // The page shows it before the server has it.
-  await expect.poll(async () => (await mia.api("message.list", { channel: 1 })).items.map(({ text }) => text)).toEqual([...three, "wait for me"]);
+  await expect.poll(async () => (await sanne.api("message.list", { channel: 1 })).items.map(({ text }) => text)).toEqual([...three, "wait for me"]);
   expect(await opened()).toBe(0);
 });
 
@@ -758,18 +758,18 @@ test.describe(() => {
   test.use({ serve: { env: { MOOT_TEST_NOW: String(NOW) } } });
 
   test("E1-14 @clock a very old tab", async ({ server }) => {
-    const mia = await server.setup(), ben = await server.join("ben", "Ben Okafor"), page = await ben.open("/", { live: true }), context = page.context();
+    const sanne = await server.setup(), ben = await server.join("ben", "Ben Okafor"), page = await ben.open("/", { live: true }), context = page.context();
     ben.expectErrors(REFUSED, /ERR_INTERNET_DISCONNECTED/);
     await page.clock.setFixedTime(NOW);
     await expect(box(page)).toBeVisible(); // what comes before the page is there is unread, and it opens at that
-    for (let n = 1; n <= 80; n++) await mia.api("message.send", { channel: 1, text: `number ${n}` });
+    for (let n = 1; n <= 80; n++) await sanne.api("message.send", { channel: 1, text: `number ${n}` });
     await expect(message(page, "number 80")).toBeInViewport();
     await page.waitForLoadState("networkidle");
     const opened = await documentLoads(page), told: string[] = [];
     page.on("websocket", (socket) => socket.on("framereceived", ({ payload }) => told.push((JSON.parse(String(payload)) as { type: string }).type)));
     await context.setOffline(true);
     const three = ["one", "two", "three"];
-    for (const text of three) await mia.api("message.send", { channel: 1, text });
+    for (const text of three) await sanne.api("message.send", { channel: 1, text });
     await server.stop();
     await server.start({ MOOT_TEST_NOW: String(NOW + MONTH) });
     await page.clock.setFixedTime(NOW + MONTH);
@@ -779,14 +779,14 @@ test.describe(() => {
     expect(told[0]).toBe("reset");
     await expect(button(page, "Ben Okafor")).toBeVisible();
     await send(page, "Good morning"); // the stream goes on
-    await mia.api("message.send", { channel: 1, text: "Slept well?" });
+    await sanne.api("message.send", { channel: 1, text: "Slept well?" });
     await expect(message(page, "Slept well?")).toBeVisible();
     expect(await opened()).toBe(0);
   });
 
   test("@clock who was taken out of the channel on the page meanwhile goes home, and is told", async ({ server }) => {
-    const mia = await server.setup(), ben = await server.join("ben", "Ben Okafor"), { id } = await mia.api("channel.create", { name: "money", kind: "private" });
-    await mia.api("channel.add_member", { channel: id, user: "ben" });
+    const sanne = await server.setup(), ben = await server.join("ben", "Ben Okafor"), { id } = await sanne.api("channel.create", { name: "money", kind: "private" });
+    await sanne.api("channel.add_member", { channel: id, user: "ben" });
     const page = await ben.open(`/c/${id}`, { live: true }), told: string[] = [];
     ben.expectErrors(REFUSED, /ERR_INTERNET_DISCONNECTED/, /404 .*message\.list/); // it can ask for the messages before it hears that the channel is not theirs
     await page.clock.setFixedTime(NOW);
@@ -794,8 +794,8 @@ test.describe(() => {
     await page.waitForLoadState("networkidle");
     page.on("websocket", (socket) => socket.on("framereceived", ({ payload }) => told.push((JSON.parse(String(payload)) as { type: string }).type)));
     await page.context().setOffline(true);
-    await mia.api("channel.remove_member", { channel: id, user: "ben" });
-    await mia.api("message.send", { channel: 1, text: "meanwhile" }); // the newest event is always kept
+    await sanne.api("channel.remove_member", { channel: id, user: "ben" });
+    await sanne.api("message.send", { channel: 1, text: "meanwhile" }); // the newest event is always kept
     await server.stop();
     await server.start({ MOOT_TEST_NOW: String(NOW + MONTH) });
     await page.clock.setFixedTime(NOW + MONTH);
@@ -806,17 +806,17 @@ test.describe(() => {
   });
 
   test("@clock what a page has missed is not read before it is there", async ({ server }) => {
-    const mia = await server.setup(), ben = await server.join("ben", "Ben Okafor"), page = await ben.open("/", { live: true }), context = page.context();
+    const sanne = await server.setup(), ben = await server.join("ben", "Ben Okafor"), page = await ben.open("/", { live: true }), context = page.context();
     ben.expectErrors(REFUSED, /ERR_INTERNET_DISCONNECTED/, /500/);
     await page.clock.setFixedTime(NOW);
     const unread = async () => (await ben.api("channel.show", { channel: 1 })).me!.unread_count;
-    await mia.api("message.send", { channel: 1, text: "before" });
+    await sanne.api("message.send", { channel: 1, text: "before" });
     await expect(message(page, "before")).toBeInViewport();
     await expect.poll(unread).toBe(0);
     await page.waitForLoadState("networkidle");
     await context.setOffline(true);
     const three = ["one", "two", "three"];
-    for (const text of three) await mia.api("message.send", { channel: 1, text });
+    for (const text of three) await sanne.api("message.send", { channel: 1, text });
     await server.stop();
     await server.start({ MOOT_TEST_NOW: String(NOW + MONTH) });
     let marks = 0, asked = 0;
@@ -825,7 +825,7 @@ test.describe(() => {
     await context.setOffline(false);
     await expect.poll(() => asked).toBeGreaterThan(1);
     // One that the stream brings stands right after the old ones, and is no reason to think that all is there.
-    await mia.api("message.send", { channel: 1, text: "four" });
+    await sanne.api("message.send", { channel: 1, text: "four" });
     await expect(message(page, "four")).toBeInViewport();
     const before = asked;
     await expect.poll(() => asked, { timeout: 10_000 }).toBeGreaterThan(before + 1);
@@ -837,11 +837,11 @@ test.describe(() => {
   });
 
   test("@clock who reads old messages keeps their place when the stream starts over", async ({ server }) => {
-    const mia = await server.setup(), ben = await server.join("ben", "Ben Okafor"), page = await ben.open("/", { live: true }), context = page.context();
+    const sanne = await server.setup(), ben = await server.join("ben", "Ben Okafor"), page = await ben.open("/", { live: true }), context = page.context();
     ben.expectErrors(REFUSED, /ERR_INTERNET_DISCONNECTED/);
     await page.clock.setFixedTime(NOW);
     await expect(box(page)).toBeVisible(); // what comes before the page is there is unread, and it opens at that
-    for (let n = 1; n <= 80; n++) await mia.api("message.send", { channel: 1, text: `number ${n}` });
+    for (let n = 1; n <= 80; n++) await sanne.api("message.send", { channel: 1, text: `number ${n}` });
     await expect(message(page, "number 80")).toBeInViewport();
     const old = message(page, "number 10"); // not among the newest 50
     await expect(async () => { // up until it is on the screen
@@ -853,9 +853,9 @@ test.describe(() => {
     await page.waitForLoadState("networkidle");
     const top = async () => (await old.boundingBox())!.y, before = await top();
     await context.setOffline(true);
-    const { id } = (await mia.api("message.list", { channel: 1, limit: 200 })).items.find(({ text }) => text === "number 10")!;
-    await mia.api("message.delete", { message_id: id + 1 });
-    await mia.api("message.send", { channel: 1, text: "meanwhile" });
+    const { id } = (await sanne.api("message.list", { channel: 1, limit: 200 })).items.find(({ text }) => text === "number 10")!;
+    await sanne.api("message.delete", { message_id: id + 1 });
+    await sanne.api("message.send", { channel: 1, text: "meanwhile" });
     await server.stop();
     await server.start({ MOOT_TEST_NOW: String(NOW + MONTH) });
     await context.setOffline(false);
@@ -882,7 +882,7 @@ test("E1-15 silent connection", async ({ server }) => {
   });
   if (!server.worker) await new Promise<void>((done) => relay.listen(0, "127.0.0.1", done));
   try {
-    const mia = await server.setup(), ben = await server.join("ben", "Ben Okafor"), page = await ben.open("/kit/lists");
+    const sanne = await server.setup(), ben = await server.join("ben", "Ben Okafor"), page = await ben.open("/kit/lists");
     await page.clock.install();
     if (server.worker) {
       // Its HTTPS listener already relays the bytes, with the original Host, Origin and cookie.
@@ -894,14 +894,14 @@ test("E1-15 silent connection", async ({ server }) => {
       await page.context().addCookies([{ ...cookie!, name: `moot_session_${address.port}` }]);
       await page.goto(`http://localhost:${address.port}/test`);
     }
-    await mia.api("message.send", { channel: 1, text: "before" });
+    await sanne.api("message.send", { channel: 1, text: "before" });
     await expect(message(page, "before")).toBeVisible();
     await page.waitForLoadState("networkidle");
 
     server.worker?.pause();
     deaf = true;
     for (const end of ends) end.unpipe().pause();
-    await mia.api("message.send", { channel: 1, text: "into the silence" });
+    await sanne.api("message.send", { channel: 1, text: "into the silence" });
     await page.clock.runFor(30_000);
     await expect(bar(page)).toHaveCount(0);
     await page.clock.runFor(5_000); // 35 s since the last sign of life: it is lost
@@ -927,9 +927,9 @@ test("E1-15 silent connection", async ({ server }) => {
 });
 
 test("a bar moves no message, and none is out of reach below it @webkit", async ({ server }) => {
-  const mia = await server.setup(), page = await mia.open("/kit/lists");
-  for (let n = 1; n <= 48; n++) await mia.api("message.send", { channel: 1, text: `number ${n}` });
-  mia.expectErrors(REFUSED);
+  const sanne = await server.setup(), page = await sanne.open("/kit/lists");
+  for (let n = 1; n <= 48; n++) await sanne.api("message.send", { channel: 1, text: `number ${n}` });
+  sanne.expectErrors(REFUSED);
   await page.goto("/c/1");
   const log = page.getByRole("log"), top = async (text: string) => (await message(page, text).boundingBox())!.y;
   await expect(message(page, "number 48")).toBeInViewport();
@@ -955,8 +955,8 @@ test("a bar moves no message, and none is out of reach below it @webkit", async 
 });
 
 test("after 30 seconds the bar says when it tries again, and one can do it at once @webkit", async ({ server }) => {
-  const mia = await server.setup(), page = await mia.open("/kit/lists");
-  mia.expectErrors(REFUSED);
+  const sanne = await server.setup(), page = await sanne.open("/kit/lists");
+  sanne.expectErrors(REFUSED);
   await page.clock.install();
   await page.goto("/c/1/people");
   const pane = page.getByRole("complementary"), now = button(page, "Try now");
@@ -985,7 +985,7 @@ test("after 30 seconds the bar says when it tries again, and one can do it at on
 });
 
 test("the bar is there when moot was updated, and Reload brings the new app", async ({ server }) => {
-  const mia = await server.setup(), page = await mia.open("/kit/lists");
+  const sanne = await server.setup(), page = await sanne.open("/kit/lists");
   await page.route("**/api/v1/client.boot", async (route) => {
     const response = await route.fetch();
     await route.fulfill({ response, json: { ...(await response.json()) as object, version: "0.0.1" } });
@@ -1000,12 +1000,12 @@ test("the bar is there when moot was updated, and Reload brings the new app", as
   await expect(bar(page)).toHaveCount(0);
 });
 
-// Mia's tab is open while her session ends, and Ben signs in to the same browser. With `asleep` the tab is not told of it.
+// Sanne's tab is open while her session ends, and Ben signs in to the same browser. With `asleep` the tab is not told of it.
 for (const asleep of [false, true]) test(`a tab goes to whoever has signed in since, ${asleep ? "also when it slept through that" : "at once"}`, async ({ server }) => {
-  const mia = await server.setup(), ben = await server.join("ben", "Ben Okafor");
-  const channel = await mia.api("channel.create", { kind: "private", name: "hers-alone" });
-  const page = await mia.open("/kit/lists"), context = page.context();
-  mia.expectErrors(/401/);
+  const sanne = await server.setup(), ben = await server.join("ben", "Ben Okafor");
+  const channel = await sanne.api("channel.create", { kind: "private", name: "hers-alone" });
+  const page = await sanne.open("/kit/lists"), context = page.context();
+  sanne.expectErrors(/401/);
   let gone = false, cut = () => {};
   await page.routeWebSocket("**/api/v1/events*", (ws) => {
     if (gone) return void ws.close({ code: 1001 });
@@ -1015,7 +1015,7 @@ for (const asleep of [false, true]) test(`a tab goes to whoever has signed in si
   if (asleep) await page.addInitScript(() => window.addEventListener("storage", (event) => event.stopImmediatePropagation(), true));
   await page.goto(`/c/${channel.id}`);
   const box = page.getByRole("textbox", { name: "Message #hers-alone" });
-  await box.fill("Only for Mia’s eyes");
+  await box.fill("Only for Sanne’s eyes");
   await page.waitForLoadState("networkidle");
   gone = true;
   cut();
@@ -1032,9 +1032,9 @@ for (const asleep of [false, true]) test(`a tab goes to whoever has signed in si
   gone = false;
   await expect.poll(opened, { timeout: 10_000 }).toBe(1);
   await expect(button(page, "Ben Okafor")).toBeVisible();
-  await expect(button(page, "Mia Larsen")).toHaveCount(0);
+  await expect(button(page, "Sanne de Vries")).toHaveCount(0);
   await expect(page.getByText("hers-alone")).toHaveCount(0);
-  await expect(page.getByText("Only for Mia’s eyes")).toHaveCount(0);
+  await expect(page.getByText("Only for Sanne’s eyes")).toHaveCount(0);
   expect(await drafts(page)).toEqual([]);
   expect(await page.evaluate(() => localStorage.getItem("test.seen"))).toBe("false"); // the new page can take a while to come
   expect(asked).toBe(1); // a second reload breaks off the first

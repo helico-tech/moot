@@ -369,7 +369,7 @@ async fn only_links_of_this_server(
     token: &str,
 ) {
     let port = s.addr.port();
-    let none = "This is no invite link. One looks like https://chat.example.com/harbour-bikes/invite#…";
+    let none = "This is no invite link. One looks like https://chat.example.com/stroopwafel/invite#…";
     for (url, why) in [
         (
             format!("https://chat.b.example/test/invite#{token}"),

@@ -290,7 +290,7 @@ mod tests {
             ("--files 17,18 --files 3", json!({"file_ids": [17, 18, 3]})),
             ("--files ./12 --files 12a --files 1,b", json!({"file_ids": ["./12", "12a", "1,b"]})),
             ("--avatar 17", json!({"avatar_id": 17})),
-            ("--avatar mia.png", json!({"avatar_id": "mia.png"})),
+            ("--avatar sanne.png", json!({"avatar_id": "sanne.png"})),
             ("--avatar 1,2", json!({"avatar_id": "1,2"})),
         ] {
             let typed = format!("--channel 7 hi {typed}");

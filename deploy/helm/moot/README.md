@@ -85,7 +85,7 @@ config:
   oidc_issuer: "https://id.example.com"
   oidc_client_id: "moot"
   oidc_client_secret_file: "/run/secrets/moot/oidc-secret"
-  oidc_name: "Harbour ID"
+  oidc_name: "Stroopwafel ID"
 ```
 
 After changing just the Secret, run `kubectl -n moot rollout restart statefulset/moot`.
@@ -113,7 +113,7 @@ The policy allows port 9464 only from `metrics.from`. Without `networkPolicy.fro
 curl -fsS https://chat.example.com/healthz
 kubectl -n moot logs moot-0
 kubectl -n moot exec moot-0 -- moot config
-kubectl -n moot exec moot-0 -- moot sign-in-link tom
+kubectl -n moot exec moot-0 -- moot sign-in-link daan
 ```
 
 Run `config`, `setup-link` and `sign-in-link` in the moot container as shown. They share the server's
@@ -121,7 +121,7 @@ user, environment and mounts. Don't add `--data`: it skips the file with the pub
 checks the mounted settings and secret files offline, not the running process. The link commands use
 the same SQLite database and public URL as the server. They don't need the login provider secret.
 
-Replace `tom` with the handle of someone who lost their passkeys. Send the link only to that person.
+Replace `daan` with the handle of someone who lost their passkeys. Send the link only to that person.
 It works once, for an hour. Restrict who can run commands in the pod: they can sign in as anyone.
 
 To upgrade the install above, keep its values and allow time for database changes:

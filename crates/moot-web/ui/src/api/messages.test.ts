@@ -210,7 +210,7 @@ test("looking again in a thread finds new replies, and what happened to the mess
 test("what happened between reading and joining a channel is looked for: messages, and replies", async () => {
   const { qc, now } = cache(page([1])), { asked, answer } = anyway({ ...page([1, 2]), items: [message(1, { reply_count: 2 }), message(2)] });
   const stop = new QueryObserver(qc, { queryKey: listKey(1), queryFn: ({ signal }) => readPage(1, {}, signal), staleTime: Infinity }).subscribe(() => {});
-  const channel = { id: 1, kind: "public", name: "photography" } as never;
+  const channel = { id: 1, kind: "public", name: "design" } as never;
   qc.setQueryData<Boot>(BOOT, { me: { user: { id: 1 } }, channels: [] } as unknown as Boot);
   applyEvent(qc, { seq: 1, at: 1, type: "member.joined", data: { channel, user_id: 7, by_user_id: 7 } });
   expect(asked).toEqual([]);

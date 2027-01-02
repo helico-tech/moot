@@ -1,7 +1,7 @@
 import type { Locator, Page } from "@playwright/test";
 import { box, message, send, texts } from "./chat";
 import { expect, test } from "./fixtures";
-import { MIA, Person } from "./person";
+import { SANNE, Person } from "./person";
 
 // Changing and deleting what was written, and what one can do with a message (ui.md, 5.4 and 5.5).
 
@@ -32,7 +32,7 @@ async function hold(page: Page, on: Locator, ms: number, slip = 0) {
 }
 
 test("E1-10 edit and delete @webkit", async ({ server }) => {
-  const mia = await server.setup(), ben = await server.join("ben", "Ben Okafor"), page = await mia.open("/"), his = await ben.open("/");
+  const sanne = await server.setup(), ben = await server.join("ben", "Ben Okafor"), page = await sanne.open("/"), his = await ben.open("/");
   for (const text of ["one", "two", "thre"]) await send(page, text);
   await expect(texts(his)).toHaveText(["one", "two", "thre"]); // the server has them all, so his comes after
   await send(his, "four");
@@ -76,8 +76,8 @@ test("E1-10 edit and delete @webkit", async ({ server }) => {
 });
 
 test("the toolbar of a message goes with the mouse, also after an edit from its menu", async ({ server }) => {
-  const mia = await server.setup(), page = await mia.open("/");
-  await written(mia, page, "one", "two", "three");
+  const sanne = await server.setup(), page = await sanne.open("/");
+  await written(sanne, page, "one", "two", "three");
   const bars = page.locator("[data-slot=message-actions]");
   for (const key of ["Escape", "Enter"]) {
     await menu(page, "two");
@@ -93,8 +93,8 @@ test("the toolbar of a message goes with the mouse, also after an edit from its 
 });
 
 test("an edit is saved, given up, or asks to delete", async ({ server }) => {
-  const mia = await server.setup(), page = await mia.open("/");
-  await written(mia, page, "one", "two");
+  const sanne = await server.setup(), page = await sanne.open("/");
+  await written(sanne, page, "one", "two");
   const edit = async () => { await menu(page, "one"); await items(page).filter({ hasText: "Edit" }).click(); await expect(editor(page)).toBeFocused(); };
 
   await edit();
@@ -133,7 +133,7 @@ test("an edit is saved, given up, or asks to delete", async ({ server }) => {
   await expect(box(page)).toBeFocused();
 
   // The server's no leaves the text where it is.
-  mia.expectErrors(/500/);
+  sanne.expectErrors(/500/);
   await page.route("**/api/v1/message.edit", (route) => route.fulfill({ status: 500 }));
   await page.keyboard.press("ArrowUp");
   await editor(page).fill("three");
@@ -146,8 +146,8 @@ test("an edit is saved, given up, or asks to delete", async ({ server }) => {
 });
 
 test("the keys on a message @webkit", async ({ server, browserName }) => {
-  const mia = await server.setup(), page = await mia.open("/");
-  await written(mia, page, "one", "two", "three", "four");
+  const sanne = await server.setup(), page = await sanne.open("/");
+  await written(sanne, page, "one", "two", "three", "four");
   await message(page, "four").focus();
   await page.keyboard.press("ArrowUp");
   await expect(message(page, "three")).toBeFocused();
@@ -204,8 +204,8 @@ test("the keys on a message @webkit", async ({ server, browserName }) => {
 });
 
 test("Esc closes an edit before the pane, wherever the focus is", async ({ server }) => {
-  const mia = await server.setup(), page = await mia.open("/c/1");
-  await written(mia, page, "one");
+  const sanne = await server.setup(), page = await sanne.open("/c/1");
+  await written(sanne, page, "one");
   const pane = page.getByRole("complementary"), people = async () => { await button(page, "1 person").click(); await expect(pane).toBeFocused(); };
   const edit = async () => { await box(page).focus(); await page.keyboard.press("ArrowUp"); await expect(editor(page)).toBeFocused(); };
   for (const all of [[people, edit], [edit, people]]) {
@@ -223,8 +223,8 @@ test("Esc closes an edit before the pane, wherever the focus is", async ({ serve
 });
 
 test("an edit stays open while one reads elsewhere, and goes with its message", async ({ server }) => {
-  const mia = await server.setup(), page = await mia.open("/login"), log = page.getByRole("log");
-  for (let n = 1; n <= 45; n++) await mia.api("message.send", { channel: 1, text: `number ${n}` });
+  const sanne = await server.setup(), page = await sanne.open("/login"), log = page.getByRole("log");
+  for (let n = 1; n <= 45; n++) await sanne.api("message.send", { channel: 1, text: `number ${n}` });
   await page.goto("/c/1");
   await expect(message(page, "number 45")).toBeInViewport();
   await box(page).press("ArrowUp");
@@ -238,7 +238,7 @@ test("an edit stays open while one reads elsewhere, and goes with its message", 
 
   // From another device. What was typed is in the box below. Up then finds the one before it.
   await editor(page).focus();
-  await mia.api("message.delete", { message_id: 45 });
+  await sanne.api("message.delete", { message_id: 45 });
   await expect(page.getByText("That message is gone.")).toBeVisible();
   await expect(editor(page)).toHaveCount(0);
   await expect(message(page, "number 44")).toBeInViewport();
@@ -253,23 +253,23 @@ test("an edit stays open while one reads elsewhere, and goes with its message", 
   // A draft that is there keeps its place, and an edit without a change leaves nothing behind.
   await editor(page).fill("one more");
   await box(page).fill("a draft");
-  await mia.api("message.delete", { message_id: 44 });
+  await sanne.api("message.delete", { message_id: 44 });
   await expect(box(page)).toHaveValue("a draft\n\none more");
   await expect(editor(page)).toHaveCount(0);
   await box(page).fill("");
   await page.keyboard.press("ArrowUp");
   await expect(editor(page)).toHaveValue("number 43");
-  await mia.api("message.delete", { message_id: 43 });
+  await sanne.api("message.delete", { message_id: 43 });
   await expect(editor(page)).toHaveCount(0);
   await expect(box(page)).toBeFocused();
   await expect(box(page)).toHaveValue("");
 });
 
 test("an edit that was left open is there again, until it is given up @webkit", async ({ server }) => {
-  const mia = await server.setup();
-  for (let n = 1; n <= 45; n++) await mia.api("message.send", { channel: 1, text: `number ${n}` });
-  await mia.api("channel.create", { name: "plans" });
-  const page = await mia.open("/c/1"), go = (name: string) => page.getByRole("navigation").getByRole("link", { name }).click();
+  const sanne = await server.setup();
+  for (let n = 1; n <= 45; n++) await sanne.api("message.send", { channel: 1, text: `number ${n}` });
+  await sanne.api("channel.create", { name: "plans" });
+  const page = await sanne.open("/c/1"), go = (name: string) => page.getByRole("navigation").getByRole("link", { name }).click();
   await message(page, "number 45").focus();
   await box(page).press("ArrowUp");
   await editor(page).fill("half a thou");
@@ -310,7 +310,7 @@ test.describe("with the demo team", () => {
 
   // Its messages have many heights, which the list only knows once it has drawn them.
   for (const lines of [1, 10]) test(`the list opens at an edit that was left open, with its buttons, lines: ${lines}`, async ({ browser, server }) => {
-    const mia = new Person(browser, server, MIA), page = await mia.open("/c/general"), log = page.getByRole("log"), go = (name: string) => page.getByRole("navigation").getByRole("link", { name }).click();
+    const sanne = new Person(browser, server, SANNE), page = await sanne.open("/c/general"), log = page.getByRole("log"), go = (name: string) => page.getByRole("navigation").getByRole("link", { name }).click();
     const atEnd = () => log.evaluate((el) => el.scrollHeight - el.scrollTop - el.clientHeight);
     const text = Array.from({ length: lines }, (_, n) => `my line ${n}`).join("\n");
     await box(page).fill(text);
@@ -332,13 +332,13 @@ test.describe("with the demo team", () => {
     await page.keyboard.press("Escape");
     await expect(editor(page)).toHaveCount(0);
     await expect.poll(atEnd).toBe(0);
-    await mia.close();
+    await sanne.close();
   });
 });
 
 test("among old messages Up opens none of them", async ({ server }) => {
-  const mia = await server.setup(), page = await mia.open("/login");
-  for (let n = 1; n <= 120; n++) await mia.api("message.send", { channel: 1, text: `number ${n}` });
+  const sanne = await server.setup(), page = await sanne.open("/login");
+  for (let n = 1; n <= 120; n++) await sanne.api("message.send", { channel: 1, text: `number ${n}` });
   await page.goto("/c/1?m=30");
   await expect(message(page, "number 30")).toBeInViewport();
   await box(page).press("ArrowUp");
@@ -351,9 +351,9 @@ test("among old messages Up opens none of them", async ({ server }) => {
 
 test("a message is copied, and so is its address", async ({ server, browserName }) => {
   test.skip(browserName !== "chromium", "only Chromium lets a test read the clipboard");
-  const mia = await server.setup(), page = await mia.open("/"), clipboard = () => page.evaluate(() => navigator.clipboard.readText());
+  const sanne = await server.setup(), page = await sanne.open("/"), clipboard = () => page.evaluate(() => navigator.clipboard.readText());
   await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
-  await mia.api("message.send", { channel: 1, text: "see **this**\n```\na  b\n```" });
+  await sanne.api("message.send", { channel: 1, text: "see **this**\n```\na  b\n```" });
   const row = page.getByRole("article");
   await row.hover();
   await more(row).click();
@@ -372,10 +372,10 @@ test("a message is copied, and so is its address", async ({ server, browserName 
 });
 
 test("nobody changes what stands in an archived channel, but it can go", async ({ server }) => {
-  const mia = await server.setup(), ben = await server.join("ben", "Ben Okafor");
+  const sanne = await server.setup(), ben = await server.join("ben", "Ben Okafor");
   await ben.api("channel.create", { name: "plans" });
   for (const text of ["one", "two"]) await ben.api("message.send", { channel: "plans", text });
-  const page = await mia.open("/c/plans"); // she is not in it, so no event tells her
+  const page = await sanne.open("/c/plans"); // she is not in it, so no event tells her
   await menu(page, "one");
   await expect(items(page)).toHaveText(["Copy text", "Copy link", "Delete"]);
   await items(page).filter({ hasText: "Delete" }).click();
@@ -390,22 +390,22 @@ test("nobody changes what stands in an archived channel, but it can go", async (
 });
 
 test("the focus is not lost with the box when somebody archives the channel", async ({ server }) => {
-  const mia = await server.setup(), { id } = await mia.api("channel.create", { name: "plans" }), page = await mia.open(`/c/${id}`), main = page.getByRole("main", { name: "#plans" });
+  const sanne = await server.setup(), { id } = await sanne.api("channel.create", { name: "plans" }), page = await sanne.open(`/c/${id}`), main = page.getByRole("main", { name: "#plans" });
   await expect(box(page, "plans")).toBeFocused();
   const typing = page.waitForResponse(/\/typing\.start$/);
   await page.keyboard.type("half a thou");
   await typing; // one that is under way is refused once the channel is archived
-  await mia.api("channel.archive", { channel: id });
+  await sanne.api("channel.archive", { channel: id });
   await expect(main.getByText("This channel is archived. Nobody can write here.")).toBeVisible();
   await expect(main).toBeFocused();
-  await mia.api("channel.unarchive", { channel: id });
+  await sanne.api("channel.unarchive", { channel: id });
   await expect(box(page, "plans")).toHaveValue("half a thou");
 });
 
 test("a message that has replies leaves its place", async ({ server }) => {
-  const mia = await server.setup(), page = await mia.open("/login"), LIST = "**/api/v1/message.list";
-  await mia.api("message.send", { channel: 1, text: "one" });
-  await mia.api("message.send", { channel: 1, text: "two" });
+  const sanne = await server.setup(), page = await sanne.open("/login"), LIST = "**/api/v1/message.list";
+  await sanne.api("message.send", { channel: 1, text: "one" });
+  await sanne.api("message.send", { channel: 1, text: "two" });
   // Until there are replies (M2) the server says that there are some.
   await page.route(LIST, async (route) => {
     const response = await route.fetch(), json = await response.json();
@@ -416,21 +416,21 @@ test("a message that has replies leaves its place", async ({ server }) => {
   const [gone, two] = [page.getByRole("article").first(), message(page, "two")];
   await expect(gone).toHaveAccessibleName(/^Deleted message, /);
   await expect(gone).toContainText("This message was deleted.");
-  await expect(gone).not.toContainText("Mia");
+  await expect(gone).not.toContainText("Sanne");
   await gone.hover();
   await expect(more(page.locator("main"))).toHaveCount(0);
   await gone.focus();
   for (const key of ["e", "Delete"]) await page.keyboard.press(key);
   await expect(editor(page).or(sure(page))).toHaveCount(0);
-  await expect(two.locator("[data-slot=message-author]")).toHaveText("Mia Larsen"); // it joins nothing
+  await expect(two.locator("[data-slot=message-author]")).toHaveText("Sanne de Vries"); // it joins nothing
 });
 
 test("on a phone a message that is held has a sheet", async ({ server, browserName }) => {
   test.skip(browserName !== "chromium", "only Chromium has a finger that can stay");
-  const mia = await server.setup(), ben = await server.join("ben", "Ben Okafor");
-  await mia.api("message.send", { channel: 1, text: "see https://example.com" });
+  const sanne = await server.setup(), ben = await server.join("ben", "Ben Okafor");
+  await sanne.api("message.send", { channel: 1, text: "see https://example.com" });
   await ben.api("message.send", { channel: 1, text: "two" });
-  const page = await mia.open("/c/1", { size: "phone" }), first = texts(page).first(), sheet = page.getByRole("menu");
+  const page = await sanne.open("/c/1", { size: "phone" }), first = texts(page).first(), sheet = page.getByRole("menu");
   await expect(first).toBeVisible();
   await page.clock.install();
   // A short press does nothing, also not later.
@@ -444,7 +444,7 @@ test("on a phone a message that is held has a sheet", async ({ server, browserNa
   await hold(page, first.getByRole("link"), 400); // the browser itself sees a short one, so a click would follow
   await expect(sheet).toBeVisible();
   await expect(items(page)).toHaveText(["Reply in thread", "Copy text", "Copy link", "Edit", "Delete"]);
-  await expect(sheet).toContainText(/^Mia Larsen\w+day, .+ [AP]Msee https:\/\/example.com👍❤️😂🎉👀✅Reply in thread/);
+  await expect(sheet).toContainText(/^Sanne de Vries\w+day, .+ [AP]Msee https:\/\/example.com👍❤️😂🎉👀✅Reply in thread/);
   expect(await sheet.evaluate((el) => Math.round(el.getBoundingClientRect().bottom))).toBe(844);
   expect(page.context().pages()).toHaveLength(1);
   expect(await page.evaluate(() => getSelection()?.toString())).toBe("");
@@ -469,14 +469,14 @@ test("on a phone a message that is held has a sheet", async ({ server, browserNa
   await expect(sure(page)).toHaveCount(0); // it lies over the message while it goes
   await expect(page.getByRole("main")).toBeFocused(); // as a whole, and not the arrow at its top
   await hold(page, first, 400);
-  await expect(sheet).toContainText(/^Mia Larsen\w+day, .+ [AP]MEdited \d+:\d\d [AP]Msee\nthis👍❤️😂🎉👀✅Reply in thread/);
+  await expect(sheet).toContainText(/^Sanne de Vries\w+day, .+ [AP]MEdited \d+:\d\d [AP]Msee\nthis👍❤️😂🎉👀✅Reply in thread/);
 });
 
 test("on a phone the Back that closes a sheet leaves no ring and no tooltip, and a ring that a key brings is whole", async ({ server, browserName }) => {
   test.skip(browserName !== "chromium", "only Chromium has a finger that can stay");
-  const mia = await server.setup();
-  await mia.api("message.send", { channel: 1, text: "one" });
-  const page = await mia.open("/", { size: "phone" }), sheet = page.getByRole("menu"), menu = button(page, "More");
+  const sanne = await server.setup();
+  await sanne.api("message.send", { channel: 1, text: "one" });
+  const page = await sanne.open("/", { size: "phone" }), sheet = page.getByRole("menu"), menu = button(page, "More");
   const ring = page.locator(":focus-visible"), tip = page.locator("[data-slot=tooltip]");
   await page.getByRole("link", { name: "general" }).tap(); // Back is ours only between pages of moot
   await expect(texts(page).first()).toBeVisible();
@@ -517,8 +517,8 @@ test("on a phone the Back that closes a sheet leaves no ring and no tooltip, and
 });
 
 test("on a phone code has its button without a hover, and all of a long line can be read", async ({ server, browserName }) => {
-  const mia = await server.setup(), page = await mia.open("/c/1", { size: "phone" });
-  await mia.api("message.send", { channel: 1, text: `\`\`\`\n${"a".repeat(80)}\n\`\`\`` });
+  const sanne = await server.setup(), page = await sanne.open("/c/1", { size: "phone" });
+  await sanne.api("message.send", { channel: 1, text: `\`\`\`\n${"a".repeat(80)}\n\`\`\`` });
   const copy = button(page, "Copy code"), line = page.getByRole("group", { name: "Code" }).locator("pre");
   await expect(copy).toHaveCSS("opacity", "1");
   const right = await line.evaluate((pre) => {

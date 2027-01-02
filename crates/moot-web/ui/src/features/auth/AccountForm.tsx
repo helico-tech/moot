@@ -23,7 +23,7 @@ type Props = {
   setupKey?: { field: ReactNode; take: () => string | undefined };
   /** Checks what was typed. Nothing is made yet. */
   start: (account: Account, key?: string) => Promise<Output<"passkey.start">>;
-  /** Makes the account with its passkey, and signs this browser in to it. Gives where its workspace is: `/harbour-bikes`. */
+  /** Makes the account with its passkey, and signs this browser in to it. Gives where its workspace is: `/stroopwafel`. */
   finish: (passkey: Awaited<ReturnType<typeof makePasskey>>) => Promise<string>;
   /** The login provider in the place of the passkey. `start` checks what was typed there too. */
   provider?: { name: string; start: (account: Account) => Promise<Schema<"ToProvider">> };

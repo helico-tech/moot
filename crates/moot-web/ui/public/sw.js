@@ -14,7 +14,7 @@ self.addEventListener("notificationclick", (event) => {
 
 /** In a window of this workspace, or in a new one. A page of another workspace stays as it is. */
 async function open(url) {
-  const home = new URL(self.registration.scope).pathname; // `/harbour-bikes/`
+  const home = new URL(self.registration.scope).pathname; // `/stroopwafel/`
   const all = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
   const windows = all.filter((one) => `${new URL(one.url).pathname}/`.toLowerCase().startsWith(home));
   const app = windows.find((one) => one.visibilityState === "visible") ?? windows[0];

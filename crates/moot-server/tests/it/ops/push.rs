@@ -911,13 +911,13 @@ mod sending {
     async fn nothing_of_the_demo_leaves_the_server() {
         let s = TestServer::with(Options { demo: true, empty: true, ..Default::default() }).await;
         let mut service = Service::start().await;
-        let (_, _, mia) = s.nobody().at("harbour-bikes").sign_in("auth.demo", json!({"handle": "mia"})).await;
-        let (_, _, tom) = s.nobody().at("harbour-bikes").sign_in("auth.demo", json!({"handle": "tom"})).await;
-        service.subscribe(&s.server.at("harbour-bikes"), &mia, "mia").await;
+        let (_, _, sanne) = s.nobody().at("stroopwafel").sign_in("auth.demo", json!({"handle": "sanne"})).await;
+        let (_, _, daan) = s.nobody().at("stroopwafel").sign_in("auth.demo", json!({"handle": "daan"})).await;
+        service.subscribe(&s.server.at("stroopwafel"), &sanne, "sanne").await;
         // It is stored, as anywhere else.
-        mia.call("push.key", nothing()).await;
-        mia.call("push.keep", Browser::at("https://fcm.googleapis.com/fcm/send/mia").input()).await;
-        say(&tom, json!({"channel": "general", "text": "@mia"})).await;
+        sanne.call("push.key", nothing()).await;
+        sanne.call("push.keep", Browser::at("https://fcm.googleapis.com/fcm/send/sanne").input()).await;
+        say(&daan, json!({"channel": "general", "text": "@sanne"})).await;
         service.is_quiet().await;
     }
 }

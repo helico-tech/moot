@@ -7,8 +7,8 @@ When the pod is ready, check its mounted settings and secret files offline:
 For a new server, open the link this prints:
   kubectl -n {{ .Release.Namespace }} exec {{ .Release.Name }}-0 -- moot setup-link
 
-If someone loses their passkeys, replace tom with their handle:
-  kubectl -n {{ .Release.Namespace }} exec {{ .Release.Name }}-0 -- moot sign-in-link tom
+If someone loses their passkeys, replace daan with their handle:
+  kubectl -n {{ .Release.Namespace }} exec {{ .Release.Name }}-0 -- moot sign-in-link daan
 Keep both links private. They are not in the log.
 
 {{ if .Values.ingress.className -}}

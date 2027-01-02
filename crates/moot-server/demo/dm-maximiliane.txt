@@ -1,7 +1,0 @@
-16d 04:05 maximiliane-hohenberg Hello Mia, I have the hotel for the trade fair. Two rooms, breakfast included, ten minutes on foot from hall 4.
-16d 03:50 mia That’s perfect. Is there a place for the bikes?
-16d 03:41 maximiliane-hohenberg A locked garage. I asked twice, and then I asked for a photo of the lock.
-3d 02:20 maximiliane-hohenberg The train goes at 06:12. I have reserved the seats with a table, so that we can go through the price list on the way.
-3d 02:02 mia 06:12! I’ll bring the coffee.
-2d 23:40 maximiliane-hohenberg And this is the list. I have corrected two prices.
-📎 prices.csv Harbour Bikes price list for the trade fair 2026, all models, racks and spare parts, with delivery times (corrected).csv

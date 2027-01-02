@@ -1,0 +1,12 @@
+269d 01:30 priya Our hackathon is at the end of June. We have two days to build something that isn’t on our plan.
+269d 01:26 daan Good. I’ve reserved the big meeting room for both days.
+262d 05:00 sam I have an idea, but I can’t program: you take a photo of a receipt, and the app reads the amounts. Who wants to build it with me?
+262d 04:57 sanne I do. It’s a good idea!
+257d 23:20 priya What we need for the two days: power strips, sticky notes, four test phones, and lunch for everybody.
+257d 23:18 sam I’ve ordered the lunch, and I’ll bring the phones.
+257d 06:42 sanne Good morning! We start at ten. Everybody gets five minutes to explain their idea.
+257d 06:10 daan We have three teams now. The names are on the whiteboard.
+256d 20:35 priya The first day is over, and all three teams have something that works.
+256d 20:34 sam Ours can read three receipts out of four!
+256d 04:15 sanne You all did great work. The dark theme gets the most votes, so we’ll put it in the app. Thank you, everybody!
+201d 05:30 daan The dark theme is live, and the other two ideas are on our list. I’m closing this channel. See you at the next hackathon!

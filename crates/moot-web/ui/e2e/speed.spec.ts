@@ -2,7 +2,7 @@ import { stat } from "node:fs/promises";
 import type { Page } from "@playwright/test";
 import { box, texts } from "./chat";
 import { expect, test } from "./fixtures";
-import { atHome, signIn, TOM } from "./person";
+import { atHome, signIn, DAAN } from "./person";
 import type { Output } from "../src/api/client";
 import { BINARY, Server } from "./server";
 
@@ -81,10 +81,10 @@ test("the budgets hold", async ({ page, context, server, browser }) => {
 
   rows.push({ what: "the release binary", measured: (await stat(BINARY)).size / KB / KB, budget: 20, unit: "MB" });
 
-  // Mia writes, and Tom has the same channel open.
+  // Sanne writes, and Daan has the same channel open.
   await context.addInitScript(tell);
   const other = atHome(await browser.newContext(), server);
-  await signIn(other, server, TOM);
+  await signIn(other, server, DAAN);
   const his = await other.newPage(), mine: number[] = [], others: number[] = [];
   for (const where of [page, his]) await where.goto("/c/general");
   for (const where of [page, his]) await expect(texts(where).last()).toBeVisible();
@@ -108,7 +108,7 @@ test("the budgets hold", async ({ page, context, server, browser }) => {
   // From one channel to the next in the sidebar, first those that have not been open yet.
   for (const [what, budget] of [["not seen before", 200], ["seen before", 100]] as const) {
     const times: number[] = [];
-    for (const name of ["random", "website", "workshop", "deploys", "general"]) {
+    for (const name of ["random", "website", "platform", "deploys", "general"]) {
       if (what === "not seen before" && name === "general") continue;
       const last = (await context.request.post(server.at("/api/v1/message.list"), { data: { channel: channels.get(name)!, limit: 1 }, headers: { origin: server.url } }).then((answer) => answer.json()) as Output<"message.list">).items[0]!.text;
       const shown = await lookOut(page, last.split("\n")[0]);
@@ -120,7 +120,7 @@ test("the budgets hold", async ({ page, context, server, browser }) => {
 
   // The browser loads the other one: the press is noted on the page that goes.
   const moves: number[] = [];
-  for (const name of ["Canal Rowing Club", "Harbour Bikes", "Canal Rowing Club"]) {
+  for (const name of ["Canal Rowing Club", "Stroopwafel Software", "Canal Rowing Club"]) {
     await page.getByRole("navigation").getByRole("button").first().click();
     const link = page.getByRole("menuitem", { name });
     await expect(link).toBeVisible();

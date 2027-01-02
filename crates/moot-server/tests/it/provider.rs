@@ -21,7 +21,7 @@ const NAMED: &str = "https://chat.example.com";
 
 /// Settings of one that nobody ever asks.
 pub fn nowhere() -> Provider {
-    Provider::new("http://localhost:1", "moot", SECRET, "Harbour ID").unwrap()
+    Provider::new("http://localhost:1", "moot", SECRET, "Stroopwafel ID").unwrap()
 }
 
 /// A server that has it as its login provider.
@@ -122,7 +122,7 @@ async fn somebody_joins_and_signs_in() {
         let (s, small) = server_with(Options { url: url.map(str::to_string), ..Default::default() }).await;
         let host = if url.is_some() { "chat.example.com".to_string() } else { s.nobody().header("host").into() };
         let browser = s.nobody().with("host", &host);
-        assert_eq!(browser.call("server.info", nothing()).await["provider"], "Harbour ID");
+        assert_eq!(browser.call("server.info", nothing()).await["provider"], "Stroopwafel ID");
         let token = s.owner().invite(nothing()).await;
         let mut events = s.owner().events().await;
 
@@ -415,7 +415,7 @@ async fn failure(client: &Client, path: &str, step: &str, reason: &str) {
 async fn a_provider_that_refuses_the_secret_or_does_not_answer() {
     numbers::listen();
     let small = Small::start().await;
-    let provider = Provider::new(&small.issuer, "moot", "wrong-secret", "Harbour ID").unwrap();
+    let provider = Provider::new(&small.issuer, "moot", "wrong-secret", "Stroopwafel ID").unwrap();
     let s = TestServer::with(Options { provider: Some(provider), ..Default::default() }).await;
     let (at, browser) = go(&s.nobody(), "auth.use_provider", nothing()).await;
     let back = format!("/oidc/callback?state={}&code=nothing", said(&at, "state"));
@@ -424,7 +424,7 @@ async fn a_provider_that_refuses_the_secret_or_does_not_answer() {
     // A listener that never accepts: a connection, but no answer within the ten seconds.
     let silent = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let issuer = format!("http://localhost:{}", silent.local_addr().unwrap().port());
-    let silent_provider = Provider::new(&issuer, "moot", SECRET, "Harbour ID").unwrap();
+    let silent_provider = Provider::new(&issuer, "moot", SECRET, "Stroopwafel ID").unwrap();
     for (provider, reason) in [(nowhere(), "connect"), (silent_provider, "timeout")] {
         let s = TestServer::with(Options { provider: Some(provider), ..Default::default() }).await;
         let (start, browser) = begin(&s.nobody(), "auth.use_provider", nothing()).await;
@@ -545,7 +545,7 @@ async fn an_invite_can_end_on_the_way() {
 fn asks_for(e: crate::server::ApiError, prove: &str) {
     let text = match prove {
         "passkey" => "Use your passkey again to do this.",
-        _ => "Sign in with Harbour ID again to do this.",
+        _ => "Sign in with Stroopwafel ID again to do this.",
     };
     assert_eq!(
         (e.status, e.code.as_str(), e.message.as_str(), e.field, e.prove.as_deref()),
@@ -759,10 +759,10 @@ async fn nothing_secret_is_kept() {
 fn what_a_host_can_write() {
     let of = |issuer: &str, name: &str| Provider::new(issuer, "moot", SECRET, name);
     for issuer in ["https://id.example.com", "https://id.example.com/realms/a/", "http://localhost:8080/x"] {
-        assert_eq!(of(issuer, " Harbour ID ").unwrap().issuer(), issuer);
+        assert_eq!(of(issuer, " Stroopwafel ID ").unwrap().issuer(), issuer);
     }
     for issuer in ["id.example.com", "http://id.example.com", "http://localhost.example.com", "ftp://localhost", ""] {
-        let e = of(issuer, "Harbour ID").err().unwrap();
+        let e = of(issuer, "Stroopwafel ID").err().unwrap();
         assert_eq!(e, "write it like https://id.example.com", "{issuer}");
     }
     for name in ["é".repeat(41), "a\nb".into(), " ".into()] {

@@ -77,7 +77,7 @@ pub fn first_page(root: &Command) -> String {
     page.push_str(&format!(
         "\n{SERVER}\n{JSON}\n{HELP}\n{VERSION}\n
 Start with:
-  moot login https://chat.example.com/harbour-bikes
+  moot login https://chat.example.com/stroopwafel
   moot send general \"Hello.\"
 
 moot <command> --help says more about each, with examples.

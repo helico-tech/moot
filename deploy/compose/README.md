@@ -74,7 +74,7 @@ Run links inside the service so they use the same database, secret files and URL
 
 ```sh
 docker compose exec moot moot setup-link          # open once to make the first account
-docker compose exec moot moot sign-in-link mia    # later, to recover an existing account
+docker compose exec moot moot sign-in-link sanne    # later, to recover an existing account
 ```
 
 If startup fails, check `docker compose ps` and `docker compose logs --tail 100 moot caddy`.

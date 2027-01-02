@@ -41,9 +41,9 @@ async function fill(people: Person[], n: number, channel = 1) {
 const number = (text: string) => Number(/^number (\d+)/.exec(text)?.[1]);
 
 test("E1-12 three hundred messages: it opens at the newest, and nothing moves while older ones load @webkit", async ({ server }) => {
-  const mia = await server.setup(), ben = await server.join("ben", "Ben Okafor");
-  await fill([mia, ben], 300);
-  const page = await mia.open("/c/1");
+  const sanne = await server.setup(), ben = await server.join("ben", "Ben Okafor");
+  await fill([sanne, ben], 300);
+  const page = await sanne.open("/c/1");
   await expect(message(page, "number 300")).toBeInViewport({ ratio: 1 });
   expect(await below(page)).toBeLessThanOrEqual(1);
   await expect(page.getByRole("article").nth(80)).toHaveCount(0); // only what is on the screen is in the page
@@ -86,9 +86,9 @@ test("E1-12 three hundred messages: it opens at the newest, and nothing moves wh
 });
 
 test("older messages come while the wheel turns, all of them and in order @webkit", async ({ server }) => {
-  const mia = await server.setup(), ben = await server.join("ben", "Ben Okafor");
-  await fill([mia, ben], 170);
-  const page = await mia.open("/c/1");
+  const sanne = await server.setup(), ben = await server.join("ben", "Ben Okafor");
+  await fill([sanne, ben], 170);
+  const page = await sanne.open("/c/1");
   await expect(message(page, "number 170")).toBeInViewport();
   const seen = new Set([170]);
   await log(page).hover();
@@ -103,11 +103,11 @@ test("older messages come while the wheel turns, all of them and in order @webki
 });
 
 test("who scrolls up while it still opens gets the older messages too", async ({ server }) => {
-  const mia = await server.setup();
-  await fill([mia], 80);
+  const sanne = await server.setup();
+  await fill([sanne], 80);
   // At any frame of the opening: one of them is that in which the list has come to rest.
   for (let frame = 0; frame < 8; frame++) {
-    const page = await mia.open("/login");
+    const page = await sanne.open("/login");
     await page.addInitScript((wait) => {
       let left = wait;
       const next = () => {
@@ -127,9 +127,9 @@ test("who scrolls up while it still opens gets the older messages too", async ({
 });
 
 test("at the end new messages keep one there, also when the window gets smaller", async ({ server }) => {
-  const mia = await server.setup(), ben = await server.join("ben", "Ben Okafor");
-  await fill([mia, ben], 40);
-  const page = await mia.open("/c/1");
+  const sanne = await server.setup(), ben = await server.join("ben", "Ben Okafor");
+  await fill([sanne, ben], 40);
+  const page = await sanne.open("/c/1");
   await expect(message(page, "number 40")).toBeInViewport();
   await scrollTo(page, 1e6);
   await log(page).evaluate((el) => { el.scrollTop -= 30; }); // that still counts
@@ -146,8 +146,8 @@ test("at the end new messages keep one there, also when the window gets smaller"
 });
 
 test("a link to an old message shows it in the middle, and one reads on from there @webkit", async ({ server }) => {
-  const mia = await server.setup(), ben = await server.join("ben", "Ben Okafor"), ids = await fill([mia, ben], 260), old = ids[79]!;
-  const page = await mia.open(`/c/1?m=${old}`), eighty = message(page, "number 80");
+  const sanne = await server.setup(), ben = await server.join("ben", "Ben Okafor"), ids = await fill([sanne, ben], 260), old = ids[79]!;
+  const page = await sanne.open(`/c/1?m=${old}`), eighty = message(page, "number 80");
   await expect(eighty).toHaveClass(/bg-selected/); // before all else: it is lit for a moment
   await expect(eighty).toBeInViewport({ ratio: 1 });
   const off = async () => {
@@ -182,7 +182,7 @@ test("a link to an old message shows it in the middle, and one reads on from the
 });
 
 test("from an old message one jumps to the newest, and back again", async ({ server }) => {
-  const mia = await server.setup(), ids = await fill([mia], 200), page = await mia.open(`/c/1?m=${ids[19]}`);
+  const sanne = await server.setup(), ids = await fill([sanne], 200), page = await sanne.open(`/c/1?m=${ids[19]}`);
   await expect(message(page, "number 20")).toBeInViewport();
   await button(page, "Jump to latest").click();
   await expect(box(page)).toBeFocused();
@@ -214,9 +214,9 @@ test("from an old message one jumps to the newest, and back again", async ({ ser
 });
 
 test("the arrows go from message to message, and the one with the focus stays @webkit", async ({ server }) => {
-  const mia = await server.setup(), ben = await server.join("ben", "Ben Okafor");
-  await fill([mia, ben], 120);
-  const page = await mia.open("/c/1"), focus = () => page.evaluate(() => document.activeElement?.querySelector("[data-slot=message-text]")?.textContent ?? "").then(number);
+  const sanne = await server.setup(), ben = await server.join("ben", "Ben Okafor");
+  await fill([sanne, ben], 120);
+  const page = await sanne.open("/c/1"), focus = () => page.evaluate(() => document.activeElement?.querySelector("[data-slot=message-text]")?.textContent ?? "").then(number);
   await expect(message(page, "number 120")).toBeInViewport();
   await expect(page.getByRole("log").locator("[tabindex='0']")).toHaveCount(1); // one stop
   await button(page, "More").focus();
@@ -234,7 +234,7 @@ test("the arrows go from message to message, and the one with the focus stays @w
   }
   expect(been).toEqual(Array.from({ length: 61 }, (_, i) => 120 - i));
   await expect(page.locator("article:focus")).toBeInViewport({ ratio: 0.9 });
-  await expect(page.locator("article:focus")).toHaveAccessibleName(/^(Mia Larsen|Ben Okafor), \d+:\d\d (AM|PM)$/);
+  await expect(page.locator("article:focus")).toHaveAccessibleName(/^(Sanne de Vries|Ben Okafor), \d+:\d\d (AM|PM)$/);
 
   // Scrolled out of sight it still has the focus, and the arrows go on from there.
   await scrollTo(page, 1e6);
@@ -246,14 +246,14 @@ test("the arrows go from message to message, and the one with the focus stays @w
 });
 
 test("a channel that one only looks at is read again on the way back to it, and is live once one joins", async ({ server }) => {
-  const mia = await server.setup(), ben = await server.join("ben", "Ben Okafor"), { id } = await mia.api("channel.create", { name: "plans" });
-  await mia.api("message.send", { channel: id, text: "first" });
+  const sanne = await server.setup(), ben = await server.join("ben", "Ben Okafor"), { id } = await sanne.api("channel.create", { name: "plans" });
+  await sanne.api("message.send", { channel: id, text: "first" });
   const page = await ben.open(`/c/${id}`), main = page.getByRole("main", { name: "#plans" });
   await expect(texts(page)).toHaveText(["first"]);
   await expect(main).toContainText("You’re looking at #plans.");
 
   // Another tab, and back.
-  const says = (text: string) => mia.api("message.send", { channel: id, text });
+  const says = (text: string) => sanne.api("message.send", { channel: id, text });
   await says("second");
   await drawn(page);
   await expect(texts(page)).toHaveText(["first"]);
@@ -277,14 +277,14 @@ test("a channel that one only looks at is read again on the way back to it, and 
 });
 
 test("a channel that one only looks at takes nobody past what has come in, also when reading on fails first", async ({ server }) => {
-  const mia = await server.setup(), ben = await server.join("ben", "Ben Okafor"), { id } = await mia.api("channel.create", { name: "plans" });
-  await fill([mia], 40, id);
+  const sanne = await server.setup(), ben = await server.join("ben", "Ben Okafor"), { id } = await sanne.api("channel.create", { name: "plans" });
+  await fill([sanne], 40, id);
   const page = await ben.open(`/c/${id}`), list = page.getByRole("log");
   ben.expectErrors(/message\.list/, /Failed to load resource/);
   let from = 40;
   for (const fails of [false, true]) {
     await expect(message(page, `number ${from}`)).toBeInViewport({ ratio: 1 });
-    for (let n = from + 1; n <= from + 120; n++) await mia.api("message.send", { channel: id, text: `number ${n}` });
+    for (let n = from + 1; n <= from + 120; n++) await sanne.api("message.send", { channel: id, text: `number ${n}` });
     if (fails) await page.route(LIST, (route) => route.abort(), { times: 1 });
     await page.evaluate(() => window.dispatchEvent(new Event("focus")));
     await expect(button(page, "50 new messages")).toBeVisible();
@@ -299,11 +299,11 @@ test("a channel that one only looks at takes nobody past what has come in, also 
 });
 
 test("who joins a channel and writes before the messages that came in are there sees the newest", async ({ server }) => {
-  const mia = await server.setup(), ben = await server.join("ben", "Ben Okafor"), { id } = await mia.api("channel.create", { name: "plans" });
-  await fill([mia], 40, id);
+  const sanne = await server.setup(), ben = await server.join("ben", "Ben Okafor"), { id } = await sanne.api("channel.create", { name: "plans" });
+  await fill([sanne], 40, id);
   const page = await ben.open(`/c/${id}`);
   await expect(message(page, "number 40")).toBeInViewport({ ratio: 1 });
-  for (let n = 41; n <= 160; n++) await mia.api("message.send", { channel: id, text: `number ${n}` });
+  for (let n = 41; n <= 160; n++) await sanne.api("message.send", { channel: id, text: `number ${n}` });
   const asked = Promise.withResolvers<void>(), late = Promise.withResolvers<void>();
   await page.route(LIST, async (route) => { asked.resolve(); await late.promise; await route.continue(); });
   await button(page, "Join channel").click();
@@ -318,15 +318,15 @@ test("who joins a channel and writes before the messages that came in are there 
 });
 
 test("what others write while my message is on its way comes above it, and the end stays in view", async ({ server }) => {
-  const mia = await server.setup(), ben = await server.join("ben", "Ben Okafor");
-  await fill([mia, ben], 40);
+  const sanne = await server.setup(), ben = await server.join("ben", "Ben Okafor");
+  await fill([sanne, ben], 40);
   const page = await ben.open("/c/1"), late = Promise.withResolvers<void>();
   await expect(message(page, "number 40")).toBeInViewport({ ratio: 1 });
   await page.route("**/api/v1/message.send", async (route) => { await late.promise; await route.continue(); });
   await send(page, "hello");
   await expect(message(page, "hello")).toBeInViewport({ ratio: 1 });
   for (let n = 0; n < 5; n++) await drawn(page); // as above
-  for (let n = 41; n <= 45; n++) await mia.api("message.send", { channel: 1, text: `number ${n}` });
+  for (let n = 41; n <= 45; n++) await sanne.api("message.send", { channel: 1, text: `number ${n}` });
   await expect(message(page, "number 45")).toBeInViewport({ ratio: 1 });
   await expect(message(page, "hello")).toBeInViewport({ ratio: 1 });
   await expect(button(page, /new message|Jump to latest/)).toHaveCount(0);
@@ -350,7 +350,7 @@ async function holdNewest(page: Page) {
 }
 
 test("my own message is in the page before anything is drawn after Enter", async ({ server }) => {
-  const mia = await server.setup(), page = await mia.open("/c/1");
+  const sanne = await server.setup(), page = await sanne.open("/c/1");
   await box(page).fill("On my way");
   // The window hears of the key last, when the app has done what it does with it.
   const there = page.evaluate((text) => new Promise((then) => {
@@ -362,8 +362,8 @@ test("my own message is in the page before anything is drawn after Enter", async
 });
 
 test("joining a channel while its messages are still on their way misses none of them", async ({ server }) => {
-  const mia = await server.setup(), ben = await server.join("ben", "Ben Okafor"), { id } = await mia.api("channel.create", { name: "plans" });
-  const says = (text: string) => mia.api("message.send", { channel: id, text });
+  const sanne = await server.setup(), ben = await server.join("ben", "Ben Okafor"), { id } = await sanne.api("channel.create", { name: "plans" });
+  const says = (text: string) => sanne.api("message.send", { channel: id, text });
   await says("first");
   const page = await ben.open("/channels"), { read, answer } = await holdNewest(page);
   await page.getByRole("main").getByRole("link", { name: "plans" }).click();
@@ -379,8 +379,8 @@ test("joining a channel while its messages are still on their way misses none of
 });
 
 test("joining a channel while one jumps to its newest messages misses none of them", async ({ server }) => {
-  const mia = await server.setup(), ben = await server.join("ben", "Ben Okafor"), { id } = await mia.api("channel.create", { name: "plans" });
-  const says = (text: string) => mia.api("message.send", { channel: id, text }), ids = await fill([mia], 120, id);
+  const sanne = await server.setup(), ben = await server.join("ben", "Ben Okafor"), { id } = await sanne.api("channel.create", { name: "plans" });
+  const says = (text: string) => sanne.api("message.send", { channel: id, text }), ids = await fill([sanne], 120, id);
   const page = await ben.open("/kit/lists"), { read, answer } = await holdNewest(page), opens = page.waitForEvent("websocket"); // the kit has none
   await page.goto(`/c/${id}?m=${ids[19]}`);
   const events = await opens;
@@ -398,16 +398,16 @@ test("joining a channel while one jumps to its newest messages misses none of th
 });
 
 test("messages of one person close together are one group, and a text has its lines and its direction", async ({ server }) => {
-  const mia = await server.setup(), ben = await server.join("ben", "Ben Okafor");
+  const sanne = await server.setup(), ben = await server.join("ben", "Ben Okafor");
   const all: [Person, string][] = [
-    [mia, "one"], [mia, "two\n lines"], [ben, "<img src=x onerror=alert(1)> **bold**"], [mia, "مرحبا بالجميع"], [mia, `https://example.com/${"a".repeat(300)}`],
+    [sanne, "one"], [sanne, "two\n lines"], [ben, "<img src=x onerror=alert(1)> **bold**"], [sanne, "مرحبا بالجميع"], [sanne, `https://example.com/${"a".repeat(300)}`],
   ];
   for (const [who, text] of all) await who.api("message.send", { channel: 1, text });
-  await mia.api("channel.mark_read", { channel: 1 });
-  const page = await mia.open("/c/1");
+  await sanne.api("channel.mark_read", { channel: 1 });
+  const page = await sanne.open("/c/1");
   await expect(texts(page)).toHaveCount(all.length);
   expect(await texts(page).evaluateAll((all) => all.map((el) => (el as HTMLElement).innerText))).toEqual(all.map(([, text]) => text.replaceAll("**", "").replace("\n ", "\n")));
-  await expect(page.locator("[data-slot=message-author]")).toHaveText(["Mia Larsen", "Ben Okafor", "Mia Larsen"]);
+  await expect(page.locator("[data-slot=message-author]")).toHaveText(["Sanne de Vries", "Ben Okafor", "Sanne de Vries"]);
   await expect(page.getByRole("separator")).toHaveText(["Today"]);
   await expect(texts(page).nth(3)).toHaveCSS("direction", "rtl");
   // The start is above them, and all of it stands at the bottom.
@@ -428,9 +428,9 @@ test.describe("late at night", () => {
   const late = Date.UTC(2026, 2, 12, 23, 59, 30);
   test.use({ serve: { env: { MOOT_TEST_NOW: String(late) } } });
   test("Today is Yesterday after midnight", async ({ server }) => {
-    const mia = await server.setup();
-    await mia.api("message.send", { channel: 1, text: "good night" });
-    const page = await mia.open("/login");
+    const sanne = await server.setup();
+    await sanne.api("message.send", { channel: 1, text: "good night" });
+    const page = await sanne.open("/login");
     await page.clock.install({ time: late });
     await page.goto("/c/1");
     await expect(page.getByRole("separator")).toHaveText("Today");
@@ -440,10 +440,10 @@ test.describe("late at night", () => {
 });
 
 test("messages that do not come say so, and older ones are asked for again", async ({ server }) => {
-  const mia = await server.setup();
-  await fill([mia], 80);
-  mia.expectErrors(/500/);
-  const page = await mia.open("/login");
+  const sanne = await server.setup();
+  await fill([sanne], 80);
+  sanne.expectErrors(/500/);
+  const page = await sanne.open("/login");
   await page.route(LIST, (route) => route.fulfill({ status: 500 }));
   await page.goto("/c/1");
   await expect(page.getByRole("heading", { name: "Can’t load these messages", level: 2 })).toBeVisible();

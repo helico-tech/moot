@@ -16,7 +16,7 @@ import { AskDelete } from "@/features/conversation/DeleteMessage";
 import { Row } from "./parts";
 import { nobody, PEOPLE } from "./people";
 
-const MESSAGE = "The new front rack is in. Have a look when you can: it fits both old frames and the cargo bike. There are four more in the cellar, for whoever wants to try one this week, before we order the rest.";
+const MESSAGE = "The new dashboard is on staging. Have a look when you can: it shows late invoices first, and the total that still has to be paid. Please write down what you find this week, before we show it to our customers.";
 
 /** A server takes a moment too. */
 const soon = () => new Promise((then) => setTimeout(then, 300));
@@ -48,7 +48,7 @@ export function NotifyMenu({ shown = false }: { shown?: boolean }) {
 
 export const Reactions = ({ shown = false }: { shown?: boolean }) => (
   <Popover {...(shown && { open: true })} align="start" label="Reactions" trigger={<Button>Who reacted</Button>}>
-    <p className="font-medium">Tom, Priya and you</p>
+    <p className="font-medium">Daan, Priya and you</p>
     <p className="mt-1 text-muted-foreground">reacted with 🎉</p>
   </Popover>
 );
@@ -125,8 +125,8 @@ export default function Dialogs() {
         <li><NewMessage /></li>
         <li><DeleteMessage trigger={<Button>Delete message</Button>} open={asks} onOpenChange={setAsks} /></li>
         <li>
-          <Sheet label="Message by Tom Becker" trigger={<Button>Sheet</Button>}>
-            <p className="pb-4">The new front rack is in.</p>
+          <Sheet label="Message by Daan Visser" trigger={<Button>Sheet</Button>}>
+            <p className="pb-4">The new dashboard is on staging.</p>
           </Sheet>
         </li>
       </Row>

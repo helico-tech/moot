@@ -21,7 +21,7 @@ const TICK = renderToStaticMarkup(<Icon name="check" />).replace(/ class="[^"]*"
 afterEach(() => vi.unstubAllGlobals());
 
 test.each([
-  ["**The rack** is in :tada:, says @tom in #website", "The rack is in 🎉, says @tom in #website"],
+  ["**The rack** is in :tada:, says @daan in #website", "The rack is in 🎉, says @daan in #website"],
   ["# Plans\n\n- one\n- [two](https://example.com/three)\n\n> four\nfive", "Plans one two four five"],
   ["run `just ci`\nnow", "run just ci now"],
   ["| a | b |\n|---|---|\n| c | **d** |", "a b c d"],
@@ -45,7 +45,7 @@ test.each<[string, string, string]>([
   ["a table", "|a|b|\n|-|-|\n|1|2|", `<table><thead><tr><th>a</th><th>b</th></tr></thead><tbody><tr><td>1</td><td>2</td></tr></tbody></table>`],
   ["an address", "see https://a.example/x?b=1.", `<p>see ${link("https://a.example/x?b=1", "https://a.example/x?b=1")}.</p>`],
   ["an address without its start", "www.a.example", `<p>${link("http://www.a.example", "www.a.example", "http://www.a.example")}</p>`],
-  ["a mail address", "mia@a.example", `<p>${link("mailto:mia@a.example", "mia@a.example", "mailto:mia@a.example")}</p>`],
+  ["a mail address", "sanne@a.example", `<p>${link("mailto:sanne@a.example", "sanne@a.example", "mailto:sanne@a.example")}</p>`],
   ["a link says where it goes", "[the **rack**](https://a.example)", `<p>${link("https://a.example", "the <strong>rack</strong>", "https://a.example")}</p>`],
   ["a link without a text", "[](https://a.example)", `<p>${link("https://a.example", "https://a.example")}</p>`],
   ["a picture is a link", "![rack](https://a.example/r.png)", `<p>${link("https://a.example/r.png", "rack", "https://a.example/r.png")}</p>`],

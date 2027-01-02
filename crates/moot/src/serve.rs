@@ -413,10 +413,10 @@ fn cannot_use(data: &Path, e: &io::Error) -> String {
     }
 }
 
-/// The server that a command asks, and the workspace there: `https://chat.example.com/harbour-bikes`. Without a workspace it is
+/// The server that a command asks, and the workspace there: `https://chat.example.com/stroopwafel`. Without a workspace it is
 /// the server alone.
 pub fn workspace_url(s: &str) -> Result<(String, Option<String>), String> {
-    let wrong = |_| "write it like https://chat.example.com/harbour-bikes".to_string();
+    let wrong = |_| "write it like https://chat.example.com/stroopwafel".to_string();
     let whole = s.strip_suffix('/').unwrap_or(s);
     let host = whole.find("://").map_or(0, |i| i + 3);
     let (url, workspace) = match whole[host..].split_once('/') {
