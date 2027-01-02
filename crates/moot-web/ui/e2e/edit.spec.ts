@@ -392,7 +392,9 @@ test("nobody changes what stands in an archived channel, but it can go", async (
 test("the focus is not lost with the box when somebody archives the channel", async ({ server }) => {
   const mia = await server.setup(), { id } = await mia.api("channel.create", { name: "plans" }), page = await mia.open(`/c/${id}`), main = page.getByRole("main", { name: "#plans" });
   await expect(box(page, "plans")).toBeFocused();
+  const typing = page.waitForResponse(/\/typing\.start$/);
   await page.keyboard.type("half a thou");
+  await typing; // one that is under way is refused once the channel is archived
   await mia.api("channel.archive", { channel: id });
   await expect(main.getByText("This channel is archived. Nobody can write here.")).toBeVisible();
   await expect(main).toBeFocused();

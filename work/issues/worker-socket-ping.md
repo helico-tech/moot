@@ -17,3 +17,9 @@ Miniflare 5.20261217.1, workerd 1.20261217.1, compatibility date 2026-12-17. On 
 Keep native unchanged and let Cloudflare detect dead connections without promising the same 45-second cutoff. Keep 15-second access checks and cursor updates, the client's 35-second silence timeout, replay, stream limits and slow-reader protection. A dead connection can occupy a stream slot and cause extra wakeups until the runtime closes it. Test that cost and cleanup before release.
 
 If a fixed deadline is essential, investigate a negotiated acknowledgement for new clients. That changes the application protocol and still does not give existing clients a control Ping. Do not disconnect every quiet reader after 45 seconds or call the JSON event a protocol Ping.
+
+## After 0.11.0
+
+Still to measure on a hosted copy: how long the platform keeps a connection whose device lost its network. A container on a Mac cannot show it, because Docker there closes the
+connection properly (tried on 2 January 2027). Use a phone that goes into airplane mode with moot open, and look when it leaves `active_user_ids`. Until then the worst case is known:
+at most 20 streams for each person, and one wake in 15 seconds for the workspace, however many connections it has.

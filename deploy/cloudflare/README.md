@@ -7,10 +7,17 @@ Team chat that you run yourself, in your own Cloudflare account, without a serve
 
 Read the steps below before you press it. You need two things: a setup key that you make yourself, and the address that moot will have.
 
-**What it costs.** Use the **Workers Paid** plan: moot is tested on that one, not on the Free plan. In a test on 1 January 2027 a team of 20 with
-1,000 messages and 50 uploads a day stayed inside what the plan includes. That was three minutes of made-up work, calculated to a month, and not your bill.
-Open pages keep moot awake. If two workspaces stayed awake day and night, that would add about $12.50 a month. [Check the prices](https://developers.cloudflare.com/workers/platform/pricing/)
-and set a [usage notification](https://developers.cloudflare.com/notifications/) in your account.
+**What it costs.** Use the **Workers Paid** plan, $5 a month for your whole account. moot is tested on that one, not on the Free plan. What comes on top,
+calculated from a sample of made-up work on 2 January 2027, with the prices of that day:
+
+| Team | Messages and uploads a day | On top, a month |
+|---|---|---|
+| 3 people | 100 and 5 | nothing, and $12.50 when moot never sleeps |
+| 20 people in 2 workspaces | 1,000 and 50 | $0.75, and $13.25 when moot never sleeps |
+| 50 people in 5 workspaces | 5,000 and 250 | $15.65, and $28.15 when moot never sleeps |
+
+moot sleeps when nobody has a page open. This is an estimate, not your bill, and it leaves out what else you run in the account.
+[Check the prices](https://developers.cloudflare.com/workers/platform/pricing/) and set a [usage notification](https://developers.cloudflare.com/notifications/).
 
 ## Install
 

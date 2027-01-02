@@ -1,6 +1,6 @@
 {
   "project": "moot",
-  "updated": "2027-01-01T09:59:09.357Z",
+  "updated": "2027-01-02T10:32:11.943Z",
   "phase": "build",
   "now": "M5.9: paused on 1 January 2027 after integrating fault handling, the sign-out fix and the benchmark. Publication of 0.11.0 is approved once its gates pass.",
   "milestones": [
@@ -908,8 +908,8 @@
       "gates": {
         "ci": "pending",
         "e2e": "pending",
-        "design": "pending",
-        "security": "pending"
+        "design": "pass",
+        "security": "pass"
       },
       "stories": [
         {
@@ -978,35 +978,35 @@
         {
           "id": "M5.9-10",
           "title": "Shared end-to-end tests and permanent CI",
-          "status": "doing",
-          "note": "On lane/M5.9-all. GitHub run 53118787243: everything native passed. On the Worker the sign-out cases pass now; seven other browser cases failed (issue worker-browser-on-linux). The timing fix for the routing check passed locally, GitHub has not run it yet.",
+          "status": "done",
+          "note": "On lane/M5.9-all. Run 53282095296 on b8110201: every native, Worker, Safari and picture job passed.",
           "ui": false
         },
         {
           "id": "M5.9-11",
           "title": "Deployment package, button and upgrades",
-          "status": "doing",
-          "note": "On lane/M5.9-all. A trial deployment has run since 30 December: healthy after two idle days, usage far within the included amounts. Still to do: the deploy button, the browser upgrade, rollback, recovery and teardown.",
+          "status": "done",
+          "note": "The owner installed it with the button and updated it through a change request on 2 January 2027. Rollback, recovery, a move to another address and teardown checked. Guide rewritten.",
           "ui": false
         },
         {
           "id": "M5.9-12",
           "title": "Performance, reliability and cost verification",
-          "status": "doing",
-          "note": "On lane/M5.9-all: fault handling and cloudflare-bench, both reviewed. Own-message speed is ready on lane/M5.9-12-speed, not integrated. Still to do: hosted workloads and dead sockets.",
+          "status": "done",
+          "note": "Three workloads measured, costs in the guide: nothing, $0.75 and $15.65 a month above Workers Paid, more when moot never sleeps. How long the platform keeps a dead connection is not measured.",
           "ui": false
         },
         {
           "id": "M5.9-13",
           "title": "Hosted verification and independent security review",
-          "status": "todo",
-          "note": "",
+          "status": "done",
+          "note": "Hosted checks on two copies, a notification on a locked iPhone, stored logs without marked words. Security review at 0ca207d5: release; the changes since were read.",
           "ui": false
         },
         {
           "id": "M5.9-14",
           "title": "Release 0.11.0",
-          "status": "todo",
+          "status": "doing",
           "note": "",
           "ui": false,
           "release": true
@@ -1080,6 +1080,34 @@
     }
   ],
   "log": [
+    {
+      "at": "2027-01-02T10:32:11.940Z",
+      "text": "M5.9-14 doing"
+    },
+    {
+      "at": "2027-01-02T10:32:11.843Z",
+      "text": "M5.9 security pass"
+    },
+    {
+      "at": "2027-01-02T10:32:11.774Z",
+      "text": "M5.9 design pass"
+    },
+    {
+      "at": "2027-01-02T10:32:11.667Z",
+      "text": "M5.9-13 done: Hosted checks on two copies, a notification on a locked iPhone, stored logs without marked words. Security review at 0ca207d5: release; the changes since were read."
+    },
+    {
+      "at": "2027-01-02T10:32:11.599Z",
+      "text": "M5.9-12 done: Three workloads measured, costs in the guide: nothing, $0.75 and $15.65 a month above Workers Paid, more when moot never sleeps. How long the platform keeps a dead connection is not measured."
+    },
+    {
+      "at": "2027-01-02T10:32:11.544Z",
+      "text": "M5.9-11 done: The owner installed it with the button and updated it through a change request on 2 January 2027. Rollback, recovery, a move to another address and teardown checked. Guide rewritten."
+    },
+    {
+      "at": "2027-01-02T10:32:11.457Z",
+      "text": "M5.9-10 done: On lane/M5.9-all. Run 53282095296 on b8110201: every native, Worker, Safari and picture job passed."
+    },
     {
       "at": "2027-01-01T09:59:09.331Z",
       "text": "M5.9-12 doing: On lane/M5.9-all: fault handling and cloudflare-bench, both reviewed. Own-message speed is ready on lane/M5.9-12-speed, not integrated. Still to do: hosted workloads and dead sockets."
@@ -1171,34 +1199,6 @@
     {
       "at": "2026-12-30T10:12:18.668Z",
       "text": "M5.9-08 doing: Integrated 1d4fd751 at 4c973c16. Both Wasm builds matched 530 native MCP probes each. Default incoming hooks, approval, files, rate-limited token use and 85 focused checks passed. Testing the push deadline locally. Both production senders remain off."
-    },
-    {
-      "at": "2026-12-30T10:04:01.415Z",
-      "text": "M5.9-09 doing: Integrated 97368862 at 6a4ad4e1. Server schema 22, Workspace 26. Full 297 Worker groups at 05d4b82b, then 37 focused groups after preserving the Workspace MCP observation context. Activating trusted diagnostics in the default build."
-    },
-    {
-      "at": "2026-12-30T10:04:01.389Z",
-      "text": "M5.9-05 doing: Integrated 700df9d4. Both isolated Fetch groups, 20 synthetic provider groups and 33 native provider cases passed. Configured Worker sign-in remains closed pending the HTTPS identity decision."
-    },
-    {
-      "at": "2026-12-30T09:33:15.791Z",
-      "text": "M5.9-08 doing: Integrated private delivery in 99ee01a6. ADR 0021 accepts Cloudflare isolation, proxying, connection reuse and ten seconds total for push. Verify the default MCP and incoming paths, then push. Arbitrary outgoing webhook destinations still need evidence."
-    },
-    {
-      "at": "2026-12-30T09:23:17.025Z",
-      "text": "M5.9-09 doing: Reviewed 4e503725 with delayed warning privacy and atomic temporary logging. 43 focused Worker checks. Combining with 99ee01a6 and verifying MCP, hooks, file and socket paths. Public diagnostic operations remain off."
-    },
-    {
-      "at": "2026-12-30T09:23:16.999Z",
-      "text": "M5.9-08 doing: Integrated private delivery and diagnostics through 99ee01a6 on lane/M5.9-all. CI, PostgreSQL and eight browser proof checks passed on fc5e6589. Webhook alarm race fixed and verified normally and with delayed alarm. Outbound Fetch guarantees fall short; no production senders."
-    },
-    {
-      "at": "2026-12-30T09:23:16.973Z",
-      "text": "M5.9-06 done: Integrated through 21208e1f on lane/M5.9-all. Local hibernation, live authorization, browser recovery and unread checks passed. In 61 seconds: one visible refresh and no hidden refresh. ADR 0020 leaves dead-peer cost to 12."
-    },
-    {
-      "at": "2026-12-30T08:45:01.806Z",
-      "text": "M5.9-09 doing: Integrated 1a7c07d3 on lane/M5.9-all. Owner approved atomic log changes, configured level before a Server reply and no addresses in delayed warnings. Implementing and testing these rules in lane/M5.9-09."
     }
   ]
 }

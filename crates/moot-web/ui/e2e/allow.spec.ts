@@ -320,7 +320,7 @@ test.describe("E7-08 what gives power wants a fresh passkey @clock", () => {
     await later("/settings/webhooks");
     await button(page, "New webhook").click();
     await page.getByRole("menuitem", { name: "Outgoing webhook" }).click();
-    await page.getByRole("textbox", { name: "Address" }).fill("https://stock.example.com/moot");
+    await page.getByRole("textbox", { name: "Address" }).fill(server.worker ? "https://stock.example.com/moot" : "https://192.0.2.7/moot"); // native looks a name up, and waits 5 seconds when nobody answers
     await button(page, "Create").click();
     await show();
     await expect(page.getByRole("dialog", { name: "New outgoing webhook" }).getByRole("group", { name: "Signing secret" })).toBeVisible();

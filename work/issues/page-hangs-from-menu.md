@@ -9,3 +9,6 @@ and dialog in Linux with the processor slowed down up to 20 times, did not hang.
 
 The next time the report says it: "hangs in a script" with the functions, or "in the browser itself" (`e2e/fixtures.ts`). In the first case it is a
 bug of moot that blocks a release; fix it before anything else.
+
+**2 January 2027, run 53282095277, `server/people-menu` on a phone.** With the debugger on from the start the report now says "hangs, but not in a script: in the browser itself". So no
+code of moot runs at that moment, and the page does not answer a mouse move either.
