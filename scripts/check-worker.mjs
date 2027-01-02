@@ -1,6 +1,5 @@
 // Local fixtures only. No external requests or persistent test installation.
 import { isolated } from './check-outbound.mjs';
-import { Miniflare } from './check-large.mjs';
 import { producers } from './check-producers.mjs';
 import { reports } from './check-report.mjs';
 import { httpProblems } from './check-http-problems.mjs';
@@ -28,6 +27,7 @@ import { createHmac } from 'node:crypto';
 import { mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { Miniflare } from 'miniflare';
 
 // `node check-worker.mjs 1` and `2` run half each, on two machines at once: together they are all of it.
 const [part = 'all'] = process.argv.slice(2);

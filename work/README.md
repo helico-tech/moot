@@ -15,7 +15,8 @@ each day, and before its context is over 100k tokens.
    The brief has at most 30 lines: the goal, what done means, the files and the sections to start from, and what is known already. Never "read the architecture".
 2. **Build.** The worker runs `just check <milestone branch>`, commits, pushes and opens a draft pull request against the milestone branch. It starts no agents
    and merges no other story.
-3. **Test.** GitHub runs everything. `gh pr checks <number> --watch` waits without tokens. On red the same worker gets the failing lines, not the log.
+3. **Test.** First here, with `just check`. Then GitHub runs the Rust tests and the browser tests. `gh pr checks <number> --watch` waits without tokens. On red the same worker gets the failing
+   lines, not the log.
 4. **Review.** Only for what can do harm: signing in, rights, storage, migrations, deleting, live events, the API. One `/code-review high` on the pull request by a model
    of the other family. What it finds becomes a test.
 5. **Merge.** `gh pr merge <number> --merge` when `passed` is green and the review has nothing serious.
@@ -41,10 +42,12 @@ Read [queue.md](queue.md) for the order and the epic for what a story depends on
 
 ## Test
 
-- Run `just check` while you work, and push as soon as it builds, as a draft pull request or to `try/<story>`. GitHub runs the full suites on many machines at once, for free and
-  without tokens. Do not repeat a full suite here. Wait with `gh run watch <id> --exit-status` in the background, never by asking again and again.
-- To find what fails now and then, push to `try/stress`: GitHub runs each browser test on the Worker five times, and the Rust tests and the Worker checks again on a busy machine.
-  It also does that each night with `main`. Look at the last night before you start a release, and do not repeat whole files on the Mac.
+- Run `just check` while you work. It runs what your changes touch, on this machine, and needs no tokens and no waiting for GitHub. Push when it is good.
+- A push runs the minimum, on three machines: the Rust tests, the web checks and the browser tests in Chromium. Cloudflare, Safari, the pictures, and Docker, systemd and the
+  download are in [full.yml](../.github/workflows/full.yml). `just full cloudflare` starts one part, when a change can break it. A release runs all of it, so nobody does it "to be sure".
+- Wait with `gh run watch <id> --exit-status` in the background, never by asking again and again.
+- Testing must not hold up the work. A test that fails now and then gets one repair of at most an hour. When it fails again it goes, unless it guards signing in, rights or somebody's
+  data: then find the cause. Do not make the tests faster or steadier as a task of its own before 1.0.0.
 - While you change the Worker, run only the checks it touches. They use a quick build (`scripts/quick.sh`); sizes, timings and `just test-cloudflare-release` use the one that ships.
 
 ## Integrate and release

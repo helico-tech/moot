@@ -326,7 +326,7 @@ test what the page asks the server for: which operation, on which path, and with
   of one file too.
 
 On GitHub the suite is split over machines with `--shard`. Each shard leaves what its pages called in `target/calls/`, and the job `passed` asks
-of all of them together, with `just e2e-whole native worker`, what was never called. A shard that left nothing fails it.
+of all of them together, with `just e2e-whole native` (of the Worker in `full.yml`, `just e2e-whole worker`), what was never called. A shard that left nothing fails it.
 
 A run of some files or tests, or one in which a test failed, is not asked what was never called: it cannot know. What this does not prove is that a page can send
 every *value* of a field: whoever adds one looks for that.
@@ -1193,7 +1193,7 @@ the lines of the head of `moot.service`, changes a setting, breaks one, gives a 
 
 ### Cloudflare checks
 
-For [M5.9](../../work/epics/M5.9-cloudflare.md) the `cloudflare` job runs on the same pushes and pull requests as the native jobs, including forks. It needs no deployment credentials. The [JavaScript fixture](../../proof/storage/worker/README.md)
+For [M5.9](../../work/epics/M5.9-cloudflare.md) the `cloudflare` job of `full.yml` runs when somebody asks for it, and before each release. It needs no deployment credentials. The [JavaScript fixture](../../proof/storage/worker/README.md)
 is evidence about storage only. The [local check](../references/worker.md#local-check), `just test-cloudflare`, builds the real workspace crate and checks operation lookup and the API document. It also runs SQLite migrations in both kinds of object, interrupts an upgrade and retries after a restart. It checks FTS triggers, shared Rust search and message pages, typed parameters and read isolation. It runs the native store's 32-writer scenario before and after restart. A callback cannot write between two frames. Live frames must match paged replay, in order, without the refused writes. Only local fixtures enable `worker-checks`. Also run the default release build through signed delivery, push, provider sign-in, diagnostics, deep links, asset compression and a two-build upgrade. Never ship a fixture entry point or test exports.
 
 [Routing checks](../../scripts/check-routing.mjs) use the Worker entry point and private bindings. Seed accounts, sessions, tokens, a private channel and an invite in local fixture objects. Check origin, token scope, private visibility, missing workspaces, switching and retry after a lost join reply. Stop creation between commits, restart workerd, refuse a probe, repeat repair concurrently and observe an actual alarm. Count memberships, events and creation actions. Check deletion, restoration, the grace period after a clock jump, mismatched and missing objects and a lost cleanup reply with other private R2 files beside the target. During interrupted restoration the switcher still works and a wrong key gets the same answer and lookup as for an unknown address. Deletion uses the same session checks as a public call. There is no test-only approval switch.
@@ -1205,9 +1205,9 @@ is evidence about storage only. The [local check](../references/worker.md#local-
 | Recipe | Where | Checks |
 |---|---|---|
 | `just cloudflare` | local | run the application in workerd with temporary storage |
-| `just test-cloudflare` | every CI run, on three machines, the last with the build that ships | compile Wasm, run shared storage and access tests and Worker-specific fault tests |
-| `just e2e-cloudflare` | every CI run, in three shards, with a quicker build | same browser scenarios against the local Worker, including WebKit on Linux |
-| `just build-cloudflare` | every CI run | build and verify the self-contained deployment package |
+| `just test-cloudflare` | `just full cloudflare`, on three machines, the last with the build that ships | compile Wasm, run shared storage and access tests and Worker-specific fault tests |
+| `just e2e-cloudflare` | `just full cloudflare`, in three shards, with a quicker build | same browser scenarios against the local Worker, including WebKit on Linux |
+| `just build-cloudflare` | `just full cloudflare` | build and verify the self-contained deployment package |
 | `just cloudflare-bench personal`, `small` or `busy` | local; a hosted test only when authorized | measure a sample of a workload below and write a dated report with a monthly estimate into `target/cloudflare-bench/` |
 
 CI uses pinned tools and local bindings, never credentials. Keep one list of cases specific to a host, with reasons and

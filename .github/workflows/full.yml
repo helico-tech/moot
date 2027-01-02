@@ -1,0 +1,239 @@
+# What a change does not wait for. `just full` starts all of it, `just full cloudflare` one part. scripts/release.sh runs all of it on
+# the commit that it is about to tag, and release.yml refuses a tag without it.
+name: full
+run-name: "full: ${{ inputs.part }}"
+
+on:
+  workflow_dispatch:
+    inputs:
+      part:
+        type: choice
+        options: [all, cloudflare, safari, pictures, install]
+        default: all
+
+permissions:
+  contents: read
+
+concurrency:
+  group: full-${{ github.ref }}-${{ inputs.part }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: "0"
+  CARGO_PROFILE_DEV_DEBUG: line-tables-only
+
+jobs:
+  cloudflare:
+    if: inputs.part == 'all' || inputs.part == 'cloudflare'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    # Side by side: one after the other they took 50 minutes. Together they are `just test-cloudflare build-cloudflare e2e-cloudflare`.
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [checks 1, checks 2, release, browser 1, browser 2, browser 3]
+    env:
+      BROWSER: ${{ startsWith(matrix.part, 'browser') && 'yes' || '' }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install && rustup target add wasm32-unknown-unknown
+      - uses: Swatinem/rust-cache@v2
+        with:
+          # The browser tests share one cache, so that all of them fit in GitHub's 10 GB. What is built for the Worker is in
+          # target/check-worker/wasm: this action empties a folder that has one with the name `build` in it.
+          shared-key: wasm-${{ startsWith(matrix.part, 'browser') && 'browser' || matrix.part }}
+          save-if: ${{ !startsWith(matrix.part, 'browser') || matrix.part == 'browser 1' }}
+      - uses: extractions/setup-just@v4
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: crates/moot-web/ui/package-lock.json
+      - uses: actions/cache@v6
+        id: tools
+        with:
+          path: target/tools
+          key: wasm-bindgen-0.2.130-${{ runner.os }}
+      - if: steps.tools.outputs.cache-hit != 'true'
+        run: cargo install --locked --root target/tools wasm-bindgen-cli --version 0.2.130
+      - run: npm ci && npx playwright install chromium
+        working-directory: crates/moot-web/ui
+      # GitHub's machine has what Chromium needs. Only WebKit wants packages of Ubuntu, and their server is slow on some days.
+      - if: env.BROWSER
+        run: npx playwright install --with-deps webkit
+        working-directory: crates/moot-web/ui
+      # No account, deployment, secrets or browser recordings, including on fork PRs.
+      - if: matrix.part == 'checks 1'
+        run: just test-cloudflare-steps 1
+      - if: matrix.part == 'checks 2'
+        run: just test-cloudflare-steps 2
+      - if: matrix.part == 'checks 2'
+        run: just test-cloudflare-steps lint build-cloudflare
+      - if: matrix.part == 'release'
+        run: just test-cloudflare-release
+      - if: env.BROWSER
+        run: |
+          part='${{ matrix.part }}'; part=${part#browser }
+          echo "PART=$part" >> "$GITHUB_ENV"
+          just e2e-cloudflare --shard=$part/3
+      - if: env.BROWSER   # only names of operations, fields and paths
+        uses: actions/upload-artifact@v7
+        with:
+          name: calls-worker-${{ env.PART }}
+          path: target/calls
+          retention-days: 3
+      - run: rm -rf target/check-worker/node_modules   # or the cache has it with its files taken out
+
+  safari:
+    if: inputs.part == 'all' || inputs.part == 'safari'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - run: rustup toolchain install
+      - uses: Swatinem/rust-cache@v2
+      - uses: extractions/setup-just@v4
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: crates/moot-web/ui/package-lock.json
+      - run: npm ci
+        working-directory: crates/moot-web/ui
+      - run: npx playwright install --with-deps webkit
+        working-directory: crates/moot-web/ui
+      - run: just e2e --project=webkit
+      - uses: actions/upload-artifact@v7
+        if: failure()
+        with:
+          name: traces-safari
+          path: crates/moot-web/ui/test-results
+          retention-days: 3
+          if-no-files-found: ignore
+
+  pictures:
+    if: inputs.part == 'all' || inputs.part == 'pictures'
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2, 3]
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - run: rustup toolchain install
+      - uses: Swatinem/rust-cache@v2
+      - uses: extractions/setup-just@v4
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: crates/moot-web/ui/package-lock.json
+      - run: npm ci
+        working-directory: crates/moot-web/ui
+      - run: npx playwright install --with-deps chromium
+        working-directory: crates/moot-web/ui
+      - run: just shots "" --shard=${{ matrix.part }}/3
+        env:
+          PWTEST_SHARD_WEIGHTS: "46:27:27"   # the first has the quick tests of the scan itself
+      - uses: actions/upload-artifact@v7
+        if: failure()
+        with:
+          name: shots-${{ matrix.part }}
+          path: |
+            target/shots
+            crates/moot-web/ui/test-results
+          retention-days: 3
+          if-no-files-found: ignore
+
+  # What needs a Linux machine or a release build, beside the tests instead of after them.
+  host:
+    if: inputs.part == 'all' || inputs.part == 'install'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - run: rustup toolchain install
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: release   # with the libraries for `just private`
+      - uses: extractions/setup-just@v4
+      - name: Six storage combinations with Postgres, RustFS and Azurite
+        run: bash scripts/storage/docker.sh
+      - run: just private   # on a release build: only that leaves out what the libraries say
+      - run: sudo --preserve-env=GITHUB_ACTIONS deploy/systemd/smoke.sh target/debug/moot
+
+  docker:
+    if: inputs.part == 'all' || inputs.part == 'install'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+      - uses: docker/setup-buildx-action@v4
+      - uses: docker/build-push-action@v7
+        with:
+          context: .
+          file: deploy/docker/Dockerfile
+          load: true
+          tags: moot:ci
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+      - run: deploy/docker/smoke.sh moot:ci
+      - run: MOOT_HOST=chat.example.com docker compose -f deploy/compose/docker-compose.yml config --quiet
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - run: node deploy/compose/smoke.mjs
+      - uses: azure/setup-helm@v4.3.1
+        with:
+          version: v3.19.4
+      - name: Kubernetes with restricted pods and network policies
+        timeout-minutes: 12
+        run: deploy/helm/ci/smoke.sh
+
+  # The program to download, built with musl as a release does.
+  program:
+    if: inputs.part == 'all' || inputs.part == 'install'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - run: rustup toolchain install
+      - uses: extractions/setup-just@v4
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: crates/moot-web/ui/package-lock.json
+      - run: sudo apt-get update && sudo apt-get install --yes musl-tools
+      - run: just program
+
+  passed:
+    if: always()
+    needs: [cloudflare, safari, pictures, host, docker, program]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - if: contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled')
+        run: echo 'A job above did not pass.' && exit 1
+      - if: needs.cloudflare.result == 'success'
+        uses: actions/checkout@v7
+      - if: needs.cloudflare.result == 'success'
+        uses: extractions/setup-just@v4
+      - if: needs.cloudflare.result == 'success'
+        uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: crates/moot-web/ui/package-lock.json
+      - if: needs.cloudflare.result == 'success'
+        uses: actions/download-artifact@v8
+        with:
+          pattern: calls-*
+          path: target/calls
+          merge-multiple: true
+      - if: needs.cloudflare.result == 'success'
+        run: just e2e-whole worker

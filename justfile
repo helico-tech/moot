@@ -98,9 +98,13 @@ web: _npm
     cd {{ui}} && npm run build
     cd {{ui}} && npm test
 
-# What your changes touch, in a few minutes: run it while you work and before a push. GitHub runs the rest
+# What your changes touch, in a few minutes: run it while you work and before a push
 check base="main": _npm
     bash scripts/check.sh {{quote(base)}}
+
+# Start on GitHub what a push does not run, for a branch that is there: all, cloudflare, safari, pictures or install
+full part="all":
+    gh workflow run full.yml --ref "$(git branch --show-current)" -f part={{quote(part)}}
 
 # Playwright against the real binary; arguments go to Playwright
 e2e *args: _binary _browser

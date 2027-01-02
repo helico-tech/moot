@@ -152,19 +152,20 @@ Vite proxies `^/([a-z][a-z0-9-]*/)?api/v1/` (with `ws: true`), `^/[a-z][a-z0-9-]
 
 | Workflow | Runs on | Does |
 |---|---|---|
-| `ci.yml` | pull requests, `main`, and a branch `try/**`: what is not on `main` yet, tried in Safari | tests; publishes nothing |
+| `ci.yml` | pull requests, `main`, and a branch `try/**` | the minimum, on three machines: Rust tests, web checks, browser tests in Chromium |
+| `full.yml` | by hand with `just full <part>`; all of it before each tag | Cloudflare, Safari, the pictures, and Docker, systemd, Kubernetes and the download |
 | `release.yml` | a tag `v*` | the image, the programs to download, the GitHub release |
 
-A tag does not repeat the tests. `release.yml` refuses a commit whose `ci` run on `main` did not pass.
+A tag does not repeat the tests. `release.yml` refuses a commit on which `ci.yml`, or all of `full.yml`, did not pass on `main`.
 Everything runs on Linux, but for the program for the Mac, which is built on one.
 The release script runs `just ci` and the browser tests on the owner's Mac, and there also
 `just speed`: the speed budgets are not measured on shared machines. Only a job that fails uploads its pictures and
 traces, for three days, because the free storage for them is small. The builder pushes once per story, not per commit.
 
-Read [ci.yml](../../.github/workflows/ci.yml) itself. Its jobs run beside each other, and long suites are split over machines, so that an answer
-takes about 8 minutes. GitHub gives a free account 20 machines at once, and a run takes 14: one that needs more than 20 makes the next one wait.
-A commit that already passed on a branch `try/**` is not tried again on `main`. `passed` is the one result to wait for: it needs every other job, and puts the shards of the browser tests together
-([testing.md, section 4.1](testing.md#41-how-they-run)).
+Most changes cannot break Cloudflare, Safari or an installation, and everything on every push kept the work waiting. So a push gets the minimum, and the rest waits for somebody who
+needs it or for a release. What it costs: a fault there can be found days later. Nothing goes out with it.
+Read [ci.yml](../../.github/workflows/ci.yml) and [full.yml](../../.github/workflows/full.yml) themselves. A commit that already passed on a branch `try/**` is not tried again on
+`main`. In both, `passed` is the one result to wait for ([testing.md, section 4.1](testing.md#41-how-they-run)).
 
 `.github/workflows/release.yml`:
 
@@ -197,13 +198,18 @@ jobs:
             echo "::error::tag $GITHUB_REF_NAME, but Cargo.toml says $version"
             exit 1
           fi
-      - name: This commit passed ci on main
+      - name: This commit passed ci and full on main
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           result="$(gh run list --workflow ci.yml --branch main --commit "$GITHUB_SHA" --json conclusion --jq '.[0].conclusion')"
           if [ "$result" != success ]; then
             echo "::error::ci on $GITHUB_SHA: ${result:-no run}"
+            exit 1
+          fi
+          full="$(gh run list --workflow full.yml --branch main --commit "$GITHUB_SHA" --json displayTitle,conclusion --jq '[.[] | select(.displayTitle == "full: all" and .conclusion == "success")] | length')"
+          if [ "${full:-0}" -eq 0 ]; then
+            echo "::error::full.yml did not pass on $GITHUB_SHA"
             exit 1
           fi
 
@@ -556,9 +562,8 @@ back, so the next run finds a clean tree.
      The gates `design` and `security` are `pass`.
    - `gh auth status` works. `git ls-remote https://github.com/helico-tech/homebrew-tap.git` works. The tap has
      `Formula/moot.rb`.
-2. **Test.** Has GitHub tested this very commit, on `main` or on a branch `try/...`, and is its `ci.yml` green? Then only `just speed` runs here. So push first,
-   also after a fix. Otherwise `just ci`, then gate `ci`, and `just e2e`, `just shots` and `just speed`, then gate `e2e`. A failure sets the gate to `fail` and stops.
-   A run of `try/stress` or of the night does not count: it leaves one check out.
+2. **Test.** Is `ci.yml` green on this very commit, on `main` or on a branch `try/...`? Then only `just speed` runs here. So push first, also after a fix. Otherwise `just ci`, then gate
+   `ci`, and `just e2e` and `just speed`, then gate `e2e`. A failure sets the gate to `fail` and stops.
 3. **Set the version.**
    ```sh
    sed -i.bak "/^\[workspace.package\]/,/^\[/ s/^version = .*/version = \"$version\"/" Cargo.toml && rm Cargo.toml.bak
@@ -577,7 +582,7 @@ back, so the next run finds a clean tree.
    ```
 5. **Commit and push.** `git add -A`, `git commit -m "Release 0.2.0"` (when there is something to commit),
    `git push origin main`.
-6. **Wait for `ci.yml`** on that commit (`wait_for` below). The tag comes after, because it can never move.
+6. **Wait for `ci.yml`** on that commit (`wait_for` below), then start all of `full.yml` and wait for that too, or for the run that is there. The tag comes after, because it can never move.
 7. **Tag.** Check the [hosted candidate](#cloudflare-distribution) first. `git tag -a v0.2.0 -m "moot 0.2.0"`, `git push origin v0.2.0`. Reuse a local annotated tag only on that same commit.
 8. **Wait for `release.yml`.** It pushes the image, builds the programs to download, and makes the GitHub release with them
    and `SHA256SUMS`. When one of them is missing there is no release, and no version of the image.

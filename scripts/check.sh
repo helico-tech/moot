@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# `just check [base]`: only what the changes since base can break, in a few minutes. GitHub runs everything on the push.
+# `just check [base]`: only what the changes since base can break, in a few minutes. The same changes give the same checks.
 set -euo pipefail
 trap '[ $? = 0 ] || printf "\ncheck: FAILED. Do not push this.\n"' EXIT
 cd "$(dirname "$0")/.."
@@ -34,12 +34,12 @@ if touched "^($ui/|docs/openapi\.json$)"; then
     step npx vitest run --changed "$base" --passWithNoTests
   )
 fi
-# Safari's tests take under a minute, all of them.
-if touched "^($ui/|crates/moot-web/)" && docker info > /dev/null 2>&1; then step bash scripts/webkit.sh; fi
-# The browser tests that changed, or use a helper that did. What a change in src/ breaks elsewhere, GitHub finds.
-if touched "^$ui/e2e/[^/]*\.ts$"; then
+# The files of browser tests that changed. What a change in src/ or in a helper breaks elsewhere, GitHub finds.
+specs=$(grep -E "^$ui/e2e/[^/]*\.spec\.ts$" <<< "$changed" | while read -r file; do [ -f "$file" ] && echo "${file#"$ui/"}"; done || true)
+if [ -n "$specs" ]; then
   step cargo build --locked -p moot
-  (cd $ui && step npx playwright test --project=chromium --only-changed="$base" --pass-with-no-tests)
+  # shellcheck disable=SC2086   # one word for each file
+  (cd $ui && step npx playwright test --project=chromium $specs)
 fi
 
 while read -r file; do
@@ -51,4 +51,7 @@ while read -r file; do
 done <<< "$changed"
 if touched '^scripts/progress'; then step node --test scripts/progress.test.mjs; fi
 
-printf '\ncheck: good. Push to a branch try/… or a pull request for the rest: all tests, the Worker and the pictures.\n'
+printf '\ncheck: good. Push it: GitHub runs all Rust tests and all browser tests in Chromium.\n'
+# Never by itself: who made the change knows whether it can break there.
+if touched '^(crates/moot-cloudflare/|deploy/cloudflare/|third_party/worker/|scripts/(browser-worker|check-(worker|default|routing)))'; then echo 'It touches the Worker: also `just full cloudflare`, after the push.'; fi
+if touched '^(deploy/(docker|compose|helm|systemd)/|scripts/(program|storage/))'; then echo 'It touches how moot is installed: also `just full install`, after the push.'; fi

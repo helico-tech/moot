@@ -33,11 +33,31 @@ wait_for() { # workflow file, commit
   gh run watch "$id" --exit-status --interval 20
 }
 
-# GitHub ran everything on this very commit, on main or on a branch try/..., and all of it passed.
+# ci.yml passed on this very commit, on main or on a branch try/...
 tested() {
   local runs # no answer is no proof
-  runs="$(gh run list --workflow ci.yml --commit "$1" --event push --status success --json headBranch \
-    --jq 'map(select(.headBranch != "try/stress")) | length')" && [ "${runs:-0}" -gt 0 ]
+  runs="$(gh run list --workflow ci.yml --commit "$1" --event push --status success --json databaseId --jq length)" &&
+    [ "${runs:-0}" -gt 0 ]
+}
+
+# All of full.yml on this commit of main: the run that passed or still goes, or else a new one.
+full() {
+  local id=""
+  find_full() {
+    gh run list --workflow full.yml --branch main --commit "$1" --json databaseId,displayTitle,status,conclusion \
+      --jq 'map(select(.displayTitle == "full: all" and (.status != "completed" or .conclusion == "success")))[0].databaseId // empty'
+  }
+  id="$(find_full "$1")" || return 1
+  if [ -z "$id" ]; then
+    gh workflow run full.yml --ref main -f part=all || return 1
+    for _ in $(seq 1 30); do
+      sleep 5
+      id="$(find_full "$1")"
+      [ -z "$id" ] || break
+    done
+  fi
+  [ -n "$id" ] || { echo "release: no full.yml run for $1" >&2; return 1; }
+  gh run watch "$id" --exit-status --interval 20
 }
 
 # ---- 1. Check
@@ -119,7 +139,7 @@ if ! grep -qxF "$tag" <<< "$tags"; then
     gate e2e speed
   else
     gate ci ci
-    gate e2e e2e shots speed
+    gate e2e e2e speed
   fi
   clean || stop "the working tree changed while the tests ran: git status"
 
@@ -156,6 +176,8 @@ if ! grep -qxF "$tag" <<< "$tags"; then
   # ---- 6. Wait for CI: the tag comes after it, because it can never move
   step "waiting for CI"
   wait_for ci.yml "$(git rev-parse HEAD)" || stop "ci.yml did not pass on this commit"
+  step "waiting for everything that a push does not run"
+  full "$(git rev-parse HEAD)" || stop "full.yml did not pass on this commit"
 
   # ---- 7. The hosted check must identify this exact candidate, not an earlier build.
   candidate="$(git rev-parse HEAD)"

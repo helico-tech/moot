@@ -9,9 +9,10 @@ page for what you touch. Start work from [work/queue.md](work/queue.md).
 
 ```sh
 just dev      # the server on :8585 with demo data and Vite on :5173, both reloading
-just check    # what your changes touch, in a few minutes; then push a draft pull request and GitHub runs everything
+just check    # what your changes touch, in a few minutes, here; then push
+just full <part>   # what a push does not run, on GitHub: cloudflare, safari, pictures, install, or all. Only when you need it
 just ci       # fmt, clippy -D warnings, cargo test, contract checks, tsc, vitest, the UI build
-just e2e      # Playwright against the real binary, in Chromium; on GitHub in WebKit too
+just e2e      # Playwright against the real binary, in Chromium
 just webkit   # the Safari tests in a Linux container, under a minute; needs Docker
 just shots    # every screen, light and dark, desktop and phone, into target/shots/, with the UX scan
 just gen      # rewrites docs/openapi.json, docs/api-examples.json, the block in settings.md and ui/src/api/schema.gen.ts
@@ -117,7 +118,8 @@ so `just shots` photographs it in every size and theme. 3. An end-to-end step if
 
 ## Done means
 
-`just check` is good and CI on your pull request or branch `try/<story>` is green, which runs all tests, Safari, the Worker and the pictures. The UX scan says "nothing found" for the
+`just check` is good, and CI on your pull request or branch `try/<story>` is green: all Rust tests and all browser tests in Chromium. Start `just full <part>` only for
+a part that your change can break, and not to be sure: a release runs all of it. The UX scan says "nothing found" for the
 screens you touched, and you looked at their screenshots. Commit the work and hand its checks to the coordinator, who updates `work/progress.json` with
 `node scripts/progress.mjs` (never by hand) after integration, naming the integration branch when it is not main.
 

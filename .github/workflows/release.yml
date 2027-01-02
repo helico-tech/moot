@@ -33,13 +33,18 @@ jobs:
               exit 1
             fi
           done
-      - name: This commit passed ci on main
+      - name: This commit passed ci and full on main
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           result="$(gh run list --workflow ci.yml --branch main --commit "$GITHUB_SHA" --json conclusion --jq '.[0].conclusion')"
           if [ "$result" != success ]; then
             echo "::error::ci on $GITHUB_SHA: ${result:-no run}"
+            exit 1
+          fi
+          full="$(gh run list --workflow full.yml --branch main --commit "$GITHUB_SHA" --json displayTitle,conclusion --jq '[.[] | select(.displayTitle == "full: all" and .conclusion == "success")] | length')"
+          if [ "${full:-0}" -eq 0 ]; then
+            echo "::error::full.yml did not pass on $GITHUB_SHA"
             exit 1
           fi
 
