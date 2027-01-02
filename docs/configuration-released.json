@@ -51,7 +51,7 @@
     "name": "moot account set-admin",
     "purpose": "Make somebody a server admin, or take that away",
     "usage": "moot account set-admin [OPTIONS] <account> <yes|no>",
-    "example": "moot account set-admin tom yes",
+    "example": "moot account set-admin daan yes",
     "arguments": "- `<account>` (position 1; required): A person: the handle.\n- `<yes|no>` (position 2; required): Whether they are a server admin from now on.\n- `--question <question>` (optional; use the question from the earlier answer to the same command): Who asked and has a link already: the question of that answer.\n- `--json` (optional; default: `false`): Answer with one line of JSON, for programs.\n- `--help`, `-h` (optional): Print help.\n- `--server <url>` (optional; inherited; HTTP or HTTPS; before or after the command): Ask this workspace or server, not that of your last login.",
     "rules": "Only server admins can. One creates and deletes workspaces, and creates sign-in links, with which one can sign in as anybody. The last one stays one. Their tokens that may manage can only write from then on. Taking it away also ends every open sign-in link of the server. Needs a token that may manage, and a person who says yes in the browser with a passkey. This asks the server and not a workspace. Sign in to it with moot login https://chat.example.com."
   },
@@ -67,7 +67,7 @@
     "name": "moot account sign-in-link",
     "purpose": "Create a link that signs one browser in, once",
     "usage": "moot account sign-in-link [OPTIONS] [account]",
-    "example": "moot account sign-in-link tom",
+    "example": "moot account sign-in-link daan",
     "arguments": "- `[account]` (position 1; optional): A person: the handle [default: you].\n- `--question <question>` (optional; use the question from the earlier answer to the same command): Who asked and has a link already: the question of that answer.\n- `--json` (optional; default: `false`): Answer with one line of JSON, for programs.\n- `--help`, `-h` (optional): Print help.\n- `--server <url>` (optional; inherited; HTTP or HTTPS; before or after the command): Ask this workspace or server, not that of your last login.",
     "rules": "It works for an hour, or for 10 minutes when a program asked for it. The one before stops working. A server admin can create one for anybody. Needs a token that may manage, and a person who says yes in the browser with a passkey. This asks the server and not a workspace. Sign in to it with moot login https://chat.example.com."
   },
@@ -75,7 +75,7 @@
     "name": "moot account update",
     "purpose": "Change your handle, in all your workspaces",
     "usage": "moot account update --handle <handle>",
-    "example": "moot account update --handle mia-larsen",
+    "example": "moot account update --handle sanne-de-vries",
     "arguments": "- `--handle <handle>` (required; 1 to 32 letters (a–z), digits, dots, dashes or underscores; start with a letter and end with a letter or digit): What people type after @ to mention you.\n- `--json` (optional; default: `false`): Answer with one line of JSON, for programs.\n- `--help`, `-h` (optional): Print help.\n- `--server <url>` (optional; inherited; HTTP or HTTPS; before or after the command): Ask this workspace or server, not that of your last login.",
     "rules": "For 30 days nobody else can take the old one, and you can take it back. This asks the server and not a workspace. Sign in to it with moot login https://chat.example.com."
   },
@@ -147,7 +147,7 @@
     "name": "moot channel join",
     "purpose": "Join a public channel",
     "usage": "moot channel join <channel>",
-    "example": "moot channel join photography",
+    "example": "moot channel join design",
     "arguments": "- `<channel>` (position 1; required; channel name, `#name` or id): A channel: its name, or its id.\n- `--json` (optional; default: `false`): Answer with one line of JSON, for programs.\n- `--help`, `-h` (optional): Print help.\n- `--server <url>` (optional; inherited; HTTP or HTTPS; before or after the command): Ask this workspace or server, not that of your last login.",
     "rules": "Use a workspace address and its token."
   },
@@ -155,7 +155,7 @@
     "name": "moot channel leave",
     "purpose": "Leave a channel",
     "usage": "moot channel leave [OPTIONS] <channel>",
-    "example": "moot channel leave photography",
+    "example": "moot channel leave design",
     "arguments": "- `<channel>` (position 1; required; channel name, `#name` or id): A channel: its name, or its id.\n- `--sure` (optional; default: `false`): Yes, do it. Without it the answer says what would happen, and nothing does.\n- `--json` (optional; default: `false`): Answer with one line of JSON, for programs.\n- `--help`, `-h` (optional): Print help.\n- `--server <url>` (optional; inherited; HTTP or HTTPS; before or after the command): Ask this workspace or server, not that of your last login.",
     "rules": "You cannot come back to a private one by yourself, so that one asks for sure. When you are the last one in it, nobody can ever read it again. Use a workspace address and its token. When confirmation is needed, `--sure` skips the prompt. With `--json` or without a terminal, moot never prompts."
   },
@@ -172,7 +172,7 @@
     "purpose": "List who is in a channel",
     "usage": "moot channel list-members [OPTIONS] <channel>",
     "example": "moot channel list-members website",
-    "arguments": "- `<channel>` (position 1; required; channel name, `#name` or id): A channel: its name, or its id. Or a person: @tom.\n- `--limit <n>` (optional; at least 1): How many at once [default: 200, at most 1000].\n- `--cursor <text>` (optional): Where to go on: the next_cursor of the answer before.\n- `--json` (optional; default: `false`): Answer with one line of JSON, for programs.\n- `--help`, `-h` (optional): Print help.\n- `--server <url>` (optional; inherited; HTTP or HTTPS; before or after the command): Ask this workspace or server, not that of your last login.",
+    "arguments": "- `<channel>` (position 1; required; channel name, `#name` or id): A channel: its name, or its id. Or a person: @daan.\n- `--limit <n>` (optional; at least 1): How many at once [default: 200, at most 1000].\n- `--cursor <text>` (optional): Where to go on: the next_cursor of the answer before.\n- `--json` (optional; default: `false`): Answer with one line of JSON, for programs.\n- `--help`, `-h` (optional): Print help.\n- `--server <url>` (optional; inherited; HTTP or HTTPS; before or after the command): Ask this workspace or server, not that of your last login.",
     "rules": "Use a workspace address and its token."
   },
   "Commands: moot channel mark-read": {
@@ -180,7 +180,7 @@
     "purpose": "Mark a channel as read",
     "usage": "moot channel mark-read [OPTIONS] <channel>",
     "example": "moot channel mark-read website",
-    "arguments": "- `<channel>` (position 1; required; channel name, `#name` or id): A channel: its name, or its id. Or a person: @tom.\n- `--message <message-id>` (optional; whole id above 0 and below 2^53): The last message that you have read [default: the newest].\n- `--json` (optional; default: `false`): Answer with one line of JSON, for programs.\n- `--help`, `-h` (optional): Print help.\n- `--server <url>` (optional; inherited; HTTP or HTTPS; before or after the command): Ask this workspace or server, not that of your last login.",
+    "arguments": "- `<channel>` (position 1; required; channel name, `#name` or id): A channel: its name, or its id. Or a person: @daan.\n- `--message <message-id>` (optional; whole id above 0 and below 2^53): The last message that you have read [default: the newest].\n- `--json` (optional; default: `false`): Answer with one line of JSON, for programs.\n- `--help`, `-h` (optional): Print help.\n- `--server <url>` (optional; inherited; HTTP or HTTPS; before or after the command): Ask this workspace or server, not that of your last login.",
     "rules": "Up to the newest message, or up to the one that you name. It never goes back. Use a workspace address and its token."
   },
   "Commands: moot channel remove-member": {
@@ -196,7 +196,7 @@
     "purpose": "Choose what you hear of a channel",
     "usage": "moot channel set-notify <channel> <all|mentions|none|default>",
     "example": "moot channel set-notify website mentions",
-    "arguments": "- `<channel>` (position 1; required; channel name, `#name` or id): A channel: its name, or its id. Or a person: @tom.\n- `<all|mentions|none|default>` (position 2; required): What to hear of.\n- `--json` (optional; default: `false`): Answer with one line of JSON, for programs.\n- `--help`, `-h` (optional): Print help.\n- `--server <url>` (optional; inherited; HTTP or HTTPS; before or after the command): Ask this workspace or server, not that of your last login.",
+    "arguments": "- `<channel>` (position 1; required; channel name, `#name` or id): A channel: its name, or its id. Or a person: @daan.\n- `<all|mentions|none|default>` (position 2; required): What to hear of.\n- `--json` (optional; default: `false`): Answer with one line of JSON, for programs.\n- `--help`, `-h` (optional): Print help.\n- `--server <url>` (optional; inherited; HTTP or HTTPS; before or after the command): Ask this workspace or server, not that of your last login.",
     "rules": "all: every message. mentions: only what is for you. none: nothing. default: the level that you have for all channels. Use a workspace address and its token."
   },
   "Commands: moot channel show": {
@@ -204,7 +204,7 @@
     "purpose": "Show one channel",
     "usage": "moot channel show <channel>",
     "example": "moot channel show website",
-    "arguments": "- `<channel>` (position 1; required; channel name, `#name` or id): A channel: its name, or its id. Or a person: @tom.\n- `--json` (optional; default: `false`): Answer with one line of JSON, for programs.\n- `--help`, `-h` (optional): Print help.\n- `--server <url>` (optional; inherited; HTTP or HTTPS; before or after the command): Ask this workspace or server, not that of your last login.",
+    "arguments": "- `<channel>` (position 1; required; channel name, `#name` or id): A channel: its name, or its id. Or a person: @daan.\n- `--json` (optional; default: `false`): Answer with one line of JSON, for programs.\n- `--help`, `-h` (optional): Print help.\n- `--server <url>` (optional; inherited; HTTP or HTTPS; before or after the command): Ask this workspace or server, not that of your last login.",
     "rules": "Use a workspace address and its token."
   },
   "Commands: moot channel unarchive": {
@@ -267,7 +267,7 @@
     "name": "moot dm open",
     "purpose": "Open a direct message with one or more people",
     "usage": "moot dm open <user>...",
-    "example": "moot dm open tom priya",
+    "example": "moot dm open daan priya",
     "arguments": "- `<user>...` (position 1; required; takes multiple values; handle, `@handle` or id): The people and bots: handles or ids, up to 7 beside you. Only yourself gives your notes.\n- `--json` (optional; default: `false`): Answer with one line of JSON, for programs.\n- `--help`, `-h` (optional): Print help.\n- `--server <url>` (optional; inherited; HTTP or HTTPS; before or after the command): Ask this workspace or server, not that of your last login.",
     "rules": "The same people always share the same one. It is created when it is new. Use a workspace address and its token."
   },
@@ -363,7 +363,7 @@
     "name": "moot invite join",
     "purpose": "Join a workspace with an invite link",
     "usage": "moot invite join <url>",
-    "example": "moot invite join \"https://chat.example.com/harbour-bikes/invite#not-a-real-invite\"",
+    "example": "moot invite join \"https://chat.example.com/stroopwafel/invite#not-a-real-invite\"",
     "arguments": "- `<url>` (position 1; required): The whole link that you got. Put it between quotes.\n- `--json` (optional; default: `false`): Answer with one line of JSON, for programs.\n- `--help`, `-h` (optional): Print help.\n- `--server <url>` (optional; inherited; HTTP or HTTPS; before or after the command): Ask this workspace or server, not that of your last login.",
     "rules": "You join with the account that you have. Without one, open the link in the browser and make it there. Needs a token that may manage. This asks the server and not a workspace. Sign in to it with moot login https://chat.example.com. The link chooses the server. `--server` must match it."
   },
@@ -387,7 +387,7 @@
     "name": "moot invite show",
     "purpose": "Show which workspace an invite link is for",
     "usage": "moot invite show <url>",
-    "example": "moot invite show \"https://chat.example.com/harbour-bikes/invite#not-a-real-invite\"",
+    "example": "moot invite show \"https://chat.example.com/stroopwafel/invite#not-a-real-invite\"",
     "arguments": "- `<url>` (position 1; required): The whole link that you got. Put it between quotes.\n- `--json` (optional; default: `false`): Answer with one line of JSON, for programs.\n- `--help`, `-h` (optional): Print help.\n- `--server <url>` (optional; inherited; HTTP or HTTPS; before or after the command): Ask this workspace or server, not that of your last login.",
     "rules": "The link chooses the server. `--server` must match it."
   },
@@ -395,7 +395,7 @@
     "name": "moot login",
     "purpose": "Sign in to a workspace, or to a server",
     "usage": "moot login <url>",
-    "example": "moot login https://chat.example.com/harbour-bikes",
+    "example": "moot login https://chat.example.com/stroopwafel",
     "arguments": "- `[url]` (position 1; required unless `--server` is given; HTTP or HTTPS, optionally followed by the workspace address): A workspace or a server.\n- `--server <url>` (optional; inherited; HTTP or HTTPS; before or after the command): Ask this workspace or server, not that of your last login.\n- `--help`, `-h` (optional): Print help.",
     "rules": "It asks for an access token, which you create in the browser. For a workspace that is in Settings, Access tokens. For a server it is /account/tokens at its address. From then on commands go to the workspace of your last login. If you give both the address and `--server`, they must agree."
   },
@@ -427,7 +427,7 @@
     "name": "moot message edit",
     "purpose": "Change the text of a message that you wrote",
     "usage": "moot message edit <message-id> <text>",
-    "example": "moot message edit 562 \"The new rack is in, and it fits.\"",
+    "example": "moot message edit 562 \"Version 2.4 is live, with the new export.\"",
     "arguments": "- `<message-id>` (position 1; required; whole id above 0 and below 2^53): The message: its id.\n- `<text>` (position 2; required; up to 8000 characters; empty only with files): The new text, in Markdown. - reads it from stdin.\n- `--json` (optional; default: `false`): Answer with one line of JSON, for programs.\n- `--help`, `-h` (optional): Print help.\n- `--server <url>` (optional; inherited; HTTP or HTTPS; before or after the command): Ask this workspace or server, not that of your last login.",
     "rules": "It then says that it was edited, and the old text is not kept. Nobody hears of it again. Use a workspace address and its token."
   },
@@ -436,7 +436,7 @@
     "purpose": "List the messages of a channel, or of one thread",
     "usage": "moot message list [OPTIONS] <channel>",
     "example": "moot message list website --limit 20",
-    "arguments": "- `<channel>` (position 1; required; channel name, `#name` or id): A channel: its name, or its id. Or a person: @tom.\n- `--thread <message-id>` (optional; whole id above 0 and below 2^53): Only this message and the replies to it.\n- `--before <message-id>` (optional; whole number): The ones just before this message.\n- `--after <message-id>` (optional; whole number): The ones just after this message.\n- `--around <message-id>` (optional; whole number): This message, with some before and after it.\n- `--limit <n>` (optional; at least 1): How many at once [default: 50, at most 200].\n- `--json` (optional; default: `false`): Answer with one line of JSON, for programs.\n- `--help`, `-h` (optional): Print help.\n- `--server <url>` (optional; inherited; HTTP or HTTPS; before or after the command): Ask this workspace or server, not that of your last login.",
+    "arguments": "- `<channel>` (position 1; required; channel name, `#name` or id): A channel: its name, or its id. Or a person: @daan.\n- `--thread <message-id>` (optional; whole id above 0 and below 2^53): Only this message and the replies to it.\n- `--before <message-id>` (optional; whole number): The ones just before this message.\n- `--after <message-id>` (optional; whole number): The ones just after this message.\n- `--around <message-id>` (optional; whole number): This message, with some before and after it.\n- `--limit <n>` (optional; at least 1): How many at once [default: 50, at most 200].\n- `--json` (optional; default: `false`): Answer with one line of JSON, for programs.\n- `--help`, `-h` (optional): Print help.\n- `--server <url>` (optional; inherited; HTTP or HTTPS; before or after the command): Ask this workspace or server, not that of your last login.",
     "rules": "It gives the newest ones, the oldest of them first. This marks nothing as read. Use at most one of before, after and around. Use a workspace address and its token. `--before`, `--after` and `--around` conflict with one another."
   },
   "Commands: moot message react": {
@@ -451,16 +451,16 @@
     "name": "moot message search",
     "purpose": "Find messages by their words",
     "usage": "moot message search [OPTIONS] <words>...",
-    "example": "moot message search front rack --channel general",
-    "arguments": "- `<words>...` (position 1; required; takes multiple values; 1 to 200 characters, including a letter or digit): What to look for. Put words that stand together between double quotes.\n- `--channel <channel>` (optional; channel name, `#name` or id): Only in this channel, or with this person: @tom.\n- `--author <user>` (optional; handle, `@handle` or id): Only from this person or bot.\n- `--from <time>` (optional; UTC date, days (d) or hours (h) ago, or Unix milliseconds): Only what was sent from then on: 2026-03-12, 3d or 12h.\n- `--to <time>` (optional; UTC date, days (d) or hours (h) ago, or Unix milliseconds): Only what was sent before then: 2026-03-12, 3d or 12h.\n- `--limit <n>` (optional; at least 1): How many at once [default: 20, at most 100].\n- `--cursor <text>` (optional): Where to go on: the next_cursor of the answer before.\n- `--json` (optional; default: `false`): Answer with one line of JSON, for programs.\n- `--help`, `-h` (optional): Print help.\n- `--server <url>` (optional; inherited; HTTP or HTTPS; before or after the command): Ask this workspace or server, not that of your last login.",
-    "rules": "It looks in every channel that you can read, and gives the newest first. A message has to have all the words. A word also finds longer ones that start with it: bik finds bikes. Use a workspace address and its token."
+    "example": "moot message search pdf export --channel general",
+    "arguments": "- `<words>...` (position 1; required; takes multiple values; 1 to 200 characters, including a letter or digit): What to look for. Put words that stand together between double quotes.\n- `--channel <channel>` (optional; channel name, `#name` or id): Only in this channel, or with this person: @daan.\n- `--author <user>` (optional; handle, `@handle` or id): Only from this person or bot.\n- `--from <time>` (optional; UTC date, days (d) or hours (h) ago, or Unix milliseconds): Only what was sent from then on: 2026-03-12, 3d or 12h.\n- `--to <time>` (optional; UTC date, days (d) or hours (h) ago, or Unix milliseconds): Only what was sent before then: 2026-03-12, 3d or 12h.\n- `--limit <n>` (optional; at least 1): How many at once [default: 20, at most 100].\n- `--cursor <text>` (optional): Where to go on: the next_cursor of the answer before.\n- `--json` (optional; default: `false`): Answer with one line of JSON, for programs.\n- `--help`, `-h` (optional): Print help.\n- `--server <url>` (optional; inherited; HTTP or HTTPS; before or after the command): Ask this workspace or server, not that of your last login.",
+    "rules": "It looks in every channel that you can read, and gives the newest first. A message has to have all the words. A word also finds longer ones that start with it: invo finds invoices. Use a workspace address and its token."
   },
   "Commands: moot message send": {
     "name": "moot message send",
     "purpose": "Send a message to a channel or a person",
     "usage": "moot message send [OPTIONS] <channel> [text]",
-    "example": "moot message send website \"The new rack is in.\"",
-    "arguments": "- `<channel>` (position 1; required; channel name, `#name` or id): A channel: its name, or its id. Or a person: @tom.\n- `[text]` (position 2; optional; default: `\"\"`; up to 8000 characters; empty only with files): What it says, in Markdown. It may be left out when there are files. - reads it from stdin.\n- `--thread <message-id>` (optional; whole id above 0 and below 2^53): Answer this message, in its thread.\n- `--files <file>` (optional; repeatable; default: `[]`; repeat `--files` or separate ids with commas; use `./12` for a file named 12): A file that you uploaded and have not sent yet: its id. Up to 10, in this order. Or a path on this computer.\n- `--nonce <text>` (optional; 1 to 64 printable ASCII characters): A text of your own, up to 64 characters, new for each message. A second try with the same one sends nothing new [default here: a random one].\n- `--json` (optional; default: `false`): Answer with one line of JSON, for programs.\n- `--help`, `-h` (optional): Print help.\n- `--server <url>` (optional; inherited; HTTP or HTTPS; before or after the command): Ask this workspace or server, not that of your last login.",
+    "example": "moot message send website \"Version 2.4 is live.\"",
+    "arguments": "- `<channel>` (position 1; required; channel name, `#name` or id): A channel: its name, or its id. Or a person: @daan.\n- `[text]` (position 2; optional; default: `\"\"`; up to 8000 characters; empty only with files): What it says, in Markdown. It may be left out when there are files. - reads it from stdin.\n- `--thread <message-id>` (optional; whole id above 0 and below 2^53): Answer this message, in its thread.\n- `--files <file>` (optional; repeatable; default: `[]`; repeat `--files` or separate ids with commas; use `./12` for a file named 12): A file that you uploaded and have not sent yet: its id. Up to 10, in this order. Or a path on this computer.\n- `--nonce <text>` (optional; 1 to 64 printable ASCII characters): A text of your own, up to 64 characters, new for each message. A second try with the same one sends nothing new [default here: a random one].\n- `--json` (optional; default: `false`): Answer with one line of JSON, for programs.\n- `--help`, `-h` (optional): Print help.\n- `--server <url>` (optional; inherited; HTTP or HTTPS; before or after the command): Ask this workspace or server, not that of your last login.",
     "rules": "You have to be in the channel. To answer a message, name it with thread. Give each message a nonce of its own, and the same one again when you try again: then nothing is sent twice. Use a workspace address and its token. Give text, `--files`, or both."
   },
   "Commands: moot message show": {
@@ -572,23 +572,23 @@
     "purpose": "List the messages of a channel, or of one thread",
     "usage": "moot read [OPTIONS] <channel>",
     "example": "moot read website --limit 20",
-    "arguments": "- `<channel>` (position 1; required; channel name, `#name` or id): A channel: its name, or its id. Or a person: @tom.\n- `--thread <message-id>` (optional; whole id above 0 and below 2^53): Only this message and the replies to it.\n- `--before <message-id>` (optional; whole number): The ones just before this message.\n- `--after <message-id>` (optional; whole number): The ones just after this message.\n- `--around <message-id>` (optional; whole number): This message, with some before and after it.\n- `--limit <n>` (optional; at least 1): How many at once [default: 50, at most 200].\n- `--json` (optional; default: `false`): Answer with one line of JSON, for programs.\n- `--help`, `-h` (optional): Print help.\n- `--server <url>` (optional; inherited; HTTP or HTTPS; before or after the command): Ask this workspace or server, not that of your last login.",
+    "arguments": "- `<channel>` (position 1; required; channel name, `#name` or id): A channel: its name, or its id. Or a person: @daan.\n- `--thread <message-id>` (optional; whole id above 0 and below 2^53): Only this message and the replies to it.\n- `--before <message-id>` (optional; whole number): The ones just before this message.\n- `--after <message-id>` (optional; whole number): The ones just after this message.\n- `--around <message-id>` (optional; whole number): This message, with some before and after it.\n- `--limit <n>` (optional; at least 1): How many at once [default: 50, at most 200].\n- `--json` (optional; default: `false`): Answer with one line of JSON, for programs.\n- `--help`, `-h` (optional): Print help.\n- `--server <url>` (optional; inherited; HTTP or HTTPS; before or after the command): Ask this workspace or server, not that of your last login.",
     "rules": "It gives the newest ones, the oldest of them first. This marks nothing as read. Use at most one of before, after and around. Short for moot message list. Use a workspace address and its token. `--before`, `--after` and `--around` conflict with one another."
   },
   "Commands: moot search": {
     "name": "moot search",
     "purpose": "Find messages by their words",
     "usage": "moot search [OPTIONS] <words>...",
-    "example": "moot search front rack",
-    "arguments": "- `<words>...` (position 1; required; takes multiple values; 1 to 200 characters, including a letter or digit): What to look for. Put words that stand together between double quotes.\n- `--channel <channel>` (optional; channel name, `#name` or id): Only in this channel, or with this person: @tom.\n- `--author <user>` (optional; handle, `@handle` or id): Only from this person or bot.\n- `--from <time>` (optional; UTC date, days (d) or hours (h) ago, or Unix milliseconds): Only what was sent from then on: 2026-03-12, 3d or 12h.\n- `--to <time>` (optional; UTC date, days (d) or hours (h) ago, or Unix milliseconds): Only what was sent before then: 2026-03-12, 3d or 12h.\n- `--limit <n>` (optional; at least 1): How many at once [default: 20, at most 100].\n- `--cursor <text>` (optional): Where to go on: the next_cursor of the answer before.\n- `--json` (optional; default: `false`): Answer with one line of JSON, for programs.\n- `--help`, `-h` (optional): Print help.\n- `--server <url>` (optional; inherited; HTTP or HTTPS; before or after the command): Ask this workspace or server, not that of your last login.",
-    "rules": "It looks in every channel that you can read, and gives the newest first. A message has to have all the words. A word also finds longer ones that start with it: bik finds bikes. Short for moot message search. Use a workspace address and its token."
+    "example": "moot search pdf export",
+    "arguments": "- `<words>...` (position 1; required; takes multiple values; 1 to 200 characters, including a letter or digit): What to look for. Put words that stand together between double quotes.\n- `--channel <channel>` (optional; channel name, `#name` or id): Only in this channel, or with this person: @daan.\n- `--author <user>` (optional; handle, `@handle` or id): Only from this person or bot.\n- `--from <time>` (optional; UTC date, days (d) or hours (h) ago, or Unix milliseconds): Only what was sent from then on: 2026-03-12, 3d or 12h.\n- `--to <time>` (optional; UTC date, days (d) or hours (h) ago, or Unix milliseconds): Only what was sent before then: 2026-03-12, 3d or 12h.\n- `--limit <n>` (optional; at least 1): How many at once [default: 20, at most 100].\n- `--cursor <text>` (optional): Where to go on: the next_cursor of the answer before.\n- `--json` (optional; default: `false`): Answer with one line of JSON, for programs.\n- `--help`, `-h` (optional): Print help.\n- `--server <url>` (optional; inherited; HTTP or HTTPS; before or after the command): Ask this workspace or server, not that of your last login.",
+    "rules": "It looks in every channel that you can read, and gives the newest first. A message has to have all the words. A word also finds longer ones that start with it: invo finds invoices. Short for moot message search. Use a workspace address and its token."
   },
   "Commands: moot send": {
     "name": "moot send",
     "purpose": "Send a message to a channel or a person",
     "usage": "moot send [OPTIONS] <channel> [text]",
-    "example": "moot send website \"The new rack is in.\"",
-    "arguments": "- `<channel>` (position 1; required; channel name, `#name` or id): A channel: its name, or its id. Or a person: @tom.\n- `[text]` (position 2; optional; default: `\"\"`; up to 8000 characters; empty only with files): What it says, in Markdown. It may be left out when there are files. - reads it from stdin.\n- `--thread <message-id>` (optional; whole id above 0 and below 2^53): Answer this message, in its thread.\n- `--files <file>` (optional; repeatable; default: `[]`; repeat `--files` or separate ids with commas; use `./12` for a file named 12): A file that you uploaded and have not sent yet: its id. Up to 10, in this order. Or a path on this computer.\n- `--nonce <text>` (optional; 1 to 64 printable ASCII characters): A text of your own, up to 64 characters, new for each message. A second try with the same one sends nothing new [default here: a random one].\n- `--json` (optional; default: `false`): Answer with one line of JSON, for programs.\n- `--help`, `-h` (optional): Print help.\n- `--server <url>` (optional; inherited; HTTP or HTTPS; before or after the command): Ask this workspace or server, not that of your last login.",
+    "example": "moot send website \"Version 2.4 is live.\"",
+    "arguments": "- `<channel>` (position 1; required; channel name, `#name` or id): A channel: its name, or its id. Or a person: @daan.\n- `[text]` (position 2; optional; default: `\"\"`; up to 8000 characters; empty only with files): What it says, in Markdown. It may be left out when there are files. - reads it from stdin.\n- `--thread <message-id>` (optional; whole id above 0 and below 2^53): Answer this message, in its thread.\n- `--files <file>` (optional; repeatable; default: `[]`; repeat `--files` or separate ids with commas; use `./12` for a file named 12): A file that you uploaded and have not sent yet: its id. Up to 10, in this order. Or a path on this computer.\n- `--nonce <text>` (optional; 1 to 64 printable ASCII characters): A text of your own, up to 64 characters, new for each message. A second try with the same one sends nothing new [default here: a random one].\n- `--json` (optional; default: `false`): Answer with one line of JSON, for programs.\n- `--help`, `-h` (optional): Print help.\n- `--server <url>` (optional; inherited; HTTP or HTTPS; before or after the command): Ask this workspace or server, not that of your last login.",
     "rules": "You have to be in the channel. To answer a message, name it with thread. Give each message a nonce of its own, and the same one again when you try again: then nothing is sent twice. Short for moot message send. Use a workspace address and its token. Give text, `--files`, or both."
   },
   "Commands: moot serve": {
@@ -659,7 +659,7 @@
     "name": "moot sign-in-link",
     "purpose": "Create a link that signs somebody in, once",
     "usage": "moot sign-in-link [OPTIONS] <handle>",
-    "example": "moot sign-in-link tom --url https://chat.example.com",
+    "example": "moot sign-in-link daan --url https://chat.example.com",
     "arguments": "- `<handle>` (position 1; required; 1 to 32 letters (a–z), digits, dots, dashes or underscores; start with a letter and end with a letter or digit): Whom it signs in.\n- `--config <file>` (optional; UTF-8 TOML, at most 65536 bytes): The file with the settings [env: MOOT_CONFIG].\n- `--addr <host:port>` (optional; Host name, IPv4 or IPv6 address and port 0–65535. Port 0 asks the system for a free port. IPv6 brackets are optional): Where moot listens [env: MOOT_ADDR] [default: 127.0.0.1:8484].\n- `--data <folder>` (optional; Folder path): Local data and uploads in progress. --data skips file discovery but does not override an inherited database [env: MOOT_DATA] [default: `~/Library/Application Support/moot` on macOS, `~/.local/share/moot` on Linux].\n- `--url <url>` (optional; HTTP or HTTPS origin with optional port and trailing slash. No credentials, subpath or query; default: from `--addr`): The address that people open, when HTTPS is in front [env: MOOT_URL].\n- `--database <sqlite|postgres>` (optional; sqlite or postgres): Where moot keeps records [env: MOOT_DATABASE] [default: sqlite].\n- `--postgres-url-file <file>` (optional; File path. The file holds one nonblank UTF-8 line without control characters, at most 64 KiB. Trailing whitespace is removed from files only): The file with the connection URL for Postgres [env: MOOT_POSTGRES_URL_FILE, MOOT_POSTGRES_URL].\n- `--server <url>` (refused; inherited): Not accepted here. This command uses local settings and refuses --server.\n- `--help`, `-h` (optional): Print help.",
     "rules": "Run on the server's machine with the same database and URL as the service. This does not initialize storage. The link works for an hour, and the one before stops working. For ordinary settings, options override variables, then file settings, then defaults. `--data` without `--config` skips the file, not inherited storage settings such as `MOOT_DATABASE=postgres`. Link commands ignore first-start variables and need no upload credentials."
   },
@@ -708,7 +708,7 @@
     "purpose": "Tell a channel that you are writing, for 5 seconds",
     "usage": "moot typing start <channel>",
     "example": "moot typing start website",
-    "arguments": "- `<channel>` (position 1; required; channel name, `#name` or id): A channel: its name, or its id. Or a person: @tom.\n- `--json` (optional; default: `false`): Answer with one line of JSON, for programs.\n- `--help`, `-h` (optional): Print help.\n- `--server <url>` (optional; inherited; HTTP or HTTPS; before or after the command): Ask this workspace or server, not that of your last login.",
+    "arguments": "- `<channel>` (position 1; required; channel name, `#name` or id): A channel: its name, or its id. Or a person: @daan.\n- `--json` (optional; default: `false`): Answer with one line of JSON, for programs.\n- `--help`, `-h` (optional): Print help.\n- `--server <url>` (optional; inherited; HTTP or HTTPS; before or after the command): Ask this workspace or server, not that of your last login.",
     "rules": "A bot can use it while it works on an answer. Use a workspace address and its token."
   },
   "Commands: moot user": {
@@ -723,7 +723,7 @@
     "name": "moot user create-bot",
     "purpose": "Create a bot: a user for a program",
     "usage": "moot user create-bot <handle> <name>",
-    "example": "moot user create-bot stock-bot \"Stock bot\"",
+    "example": "moot user create-bot report-bot \"Report bot\"",
     "arguments": "- `<handle>` (position 1; required; 1 to 32 letters (a–z), digits, dots, dashes or underscores; start with a letter and end with a letter or digit): What people type after @ to mention the bot.\n- `<name>` (position 2; required; 1 to 80 characters): The name above its messages.\n- `--json` (optional; default: `false`): Answer with one line of JSON, for programs.\n- `--help`, `-h` (optional): Print help.\n- `--server <url>` (optional; inherited; HTTP or HTTPS; before or after the command): Ask this workspace or server, not that of your last login.",
     "rules": "Only admins can. It is in no channel yet, and it needs a token to sign in. Needs a token that may manage. Use a workspace address and its token."
   },
@@ -763,7 +763,7 @@
     "name": "moot user show",
     "purpose": "Show one person or bot",
     "usage": "moot user show <user>",
-    "example": "moot user show tom",
+    "example": "moot user show daan",
     "arguments": "- `<user>` (position 1; required; handle, `@handle` or id): A person or a bot: the handle, or the id.\n- `--json` (optional; default: `false`): Answer with one line of JSON, for programs.\n- `--help`, `-h` (optional): Print help.\n- `--server <url>` (optional; inherited; HTTP or HTTPS; before or after the command): Ask this workspace or server, not that of your last login.",
     "rules": "Use a workspace address and its token."
   },
@@ -771,8 +771,8 @@
     "name": "moot user update",
     "purpose": "Change your name, status, picture or notifications",
     "usage": "moot user update [OPTIONS]",
-    "example": "moot user update --status \"At the workshop\"",
-    "arguments": "- `--name <name>` (optional; 1 to 80 characters): The new name, in this workspace.\n- `--handle <handle>` (optional; 1 to 32 letters (a–z), digits, dots, dashes or underscores; start with a letter and end with a letter or digit): The new handle of a bot. Yours is in your account.\n- `--status <text>` (optional; up to 80 characters): The new status, such as At the workshop. \"\" takes it away.\n- `--avatar <file>` (optional; digits mean an id; use `./12` for a file named 12): The new picture: the id of a PNG, JPEG, GIF or WebP that you uploaded, 2 MB at most. Or a path on this computer.\n- `--remove-avatar` (optional; default: `false`): Take the picture away.\n- `--notify <all|mentions|none>` (optional): What to hear of in channels without a level of their own.\n- `--user <user>` (optional; handle, `@handle` or id): The bot to change [default: you].\n- `--json` (optional; default: `false`): Answer with one line of JSON, for programs.\n- `--help`, `-h` (optional): Print help.\n- `--server <url>` (optional; inherited; HTTP or HTTPS; before or after the command): Ask this workspace or server, not that of your last login.",
+    "example": "moot user update --status \"In the office\"",
+    "arguments": "- `--name <name>` (optional; 1 to 80 characters): The new name, in this workspace.\n- `--handle <handle>` (optional; 1 to 32 letters (a–z), digits, dots, dashes or underscores; start with a letter and end with a letter or digit): The new handle of a bot. Yours is in your account.\n- `--status <text>` (optional; up to 80 characters): The new status, such as In the office. \"\" takes it away.\n- `--avatar <file>` (optional; digits mean an id; use `./12` for a file named 12): The new picture: the id of a PNG, JPEG, GIF or WebP that you uploaded, 2 MB at most. Or a path on this computer.\n- `--remove-avatar` (optional; default: `false`): Take the picture away.\n- `--notify <all|mentions|none>` (optional): What to hear of in channels without a level of their own.\n- `--user <user>` (optional; handle, `@handle` or id): The bot to change [default: you].\n- `--json` (optional; default: `false`): Answer with one line of JSON, for programs.\n- `--help`, `-h` (optional): Print help.\n- `--server <url>` (optional; inherited; HTTP or HTTPS; before or after the command): Ask this workspace or server, not that of your last login.",
     "rules": "What you leave out stays as it is. An admin can also change a bot. Use a workspace address and its token. `--avatar` conflicts with `--remove-avatar`. Only bots can change their handle here."
   },
   "Commands: moot watch": {
@@ -835,7 +835,7 @@
     "name": "moot workspace create",
     "purpose": "Create a workspace, with you as its owner",
     "usage": "moot workspace create <name> <address>",
-    "example": "moot workspace create \"Paint Shop\" paint-shop",
+    "example": "moot workspace create \"Beta Testers\" beta-testers",
     "arguments": "- `<name>` (position 1; required; 1 to 80 characters): The name that people see.\n- `<address>` (position 2; required; start with a letter and do not end with a dash; server paths are reserved): Its place behind the address of the server: 2 to 32 small letters, digits and dashes. It cannot change later.\n- `--json` (optional; default: `false`): Answer with one line of JSON, for programs.\n- `--help`, `-h` (optional): Print help.\n- `--server <url>` (optional; inherited; HTTP or HTTPS; before or after the command): Ask this workspace or server, not that of your last login.",
     "rules": "Only server admins can. To write in it from a terminal, create an access token there first: that of the server opens no workspace. Needs a token that may manage. This asks the server and not a workspace. Sign in to it with moot login https://chat.example.com."
   },
@@ -859,7 +859,7 @@
     "name": "moot workspace list-actions",
     "purpose": "List what admins did in this workspace",
     "usage": "moot workspace list-actions [OPTIONS]",
-    "example": "moot workspace list-actions --user tom",
+    "example": "moot workspace list-actions --user daan",
     "arguments": "- `--user <user>` (optional; handle, `@handle` or id): Who did it: the handle or the id.\n- `--limit <n>` (optional; at least 1): How many at once [default: 200, at most 1000].\n- `--cursor <text>` (optional): Where to go on: the next_cursor of the answer before.\n- `--json` (optional; default: `false`): Answer with one line of JSON, for programs.\n- `--help`, `-h` (optional): Print help.\n- `--server <url>` (optional; inherited; HTTP or HTTPS; before or after the command): Ask this workspace or server, not that of your last login.",
     "rules": "Only admins can. The last year, newest first. Give a user to see only what they did. Needs a token that may manage. Use a workspace address and its token."
   },
@@ -875,7 +875,7 @@
     "name": "moot workspace update",
     "purpose": "Change the name of the workspace",
     "usage": "moot workspace update --name <name>",
-    "example": "moot workspace update --name \"Harbour Cycles\"",
+    "example": "moot workspace update --name \"Stroopwafel Apps\"",
     "arguments": "- `--name <name>` (required; 1 to 80 characters): The new name.\n- `--json` (optional; default: `false`): Answer with one line of JSON, for programs.\n- `--help`, `-h` (optional): Print help.\n- `--server <url>` (optional; inherited; HTTP or HTTPS; before or after the command): Ask this workspace or server, not that of your last login.",
     "rules": "Only admins of the workspace can. The address stays. Needs a token that may manage. Use a workspace address and its token."
   },
@@ -892,7 +892,7 @@
     "purpose": "Choose the tag of the ghcr.io/helico-tech/moot image.",
     "values": "An image tag, not a full image name. Use up to 128 ASCII letters, digits, underscores, dots or hyphens. Do not start with a dot or hyphen.",
     "default": "latest",
-    "example": "MOOT_VERSION=0.11.0",
+    "example": "MOOT_VERSION=0.11.1",
     "rules": "Pin a release in .env. Pull and recreate after changes. Keep credentials out of .env and the Compose file. For a login provider, enable the config.toml mount and both secrets sections. Set oidc_client_secret_file to /run/secrets/oidc-secret and make it readable by user 10001."
   },
   "Deployment: Docker image": {
@@ -988,7 +988,7 @@
     "purpose": "What stands on the button, after \"Sign in with\"",
     "values": "1 to 40 characters on one line.",
     "default": "Unset",
-    "example": "config: {oidc_name: \"Harbour ID\"}",
+    "example": "config: {oidc_name: \"Stroopwafel ID\"}",
     "rules": "Use a nonblank name people recognize. Set all four config.oidc_ keys and secretName together, or omit the provider."
   },
   "Deployment: Helm gateway.name": {
@@ -1020,7 +1020,7 @@
     "purpose": "Choose the container image.",
     "values": "A full image reference without whitespace, or an empty string.",
     "default": "\"\"",
-    "example": "--set image=ghcr.io/helico-tech/moot:0.11.0",
+    "example": "--set image=ghcr.io/helico-tech/moot:0.11.1",
     "rules": "Empty selects ghcr.io/helico-tech/moot tagged with the chart app version. Use an image that runs as user 10001 and serves on port 8484."
   },
   "Deployment: Helm ingress.className": {
@@ -1762,7 +1762,7 @@
     "commands": "login, logout",
     "values": "HTTP or HTTPS origin, optionally followed by one workspace of ASCII letters, digits or hyphens. A trailing slash is optional.",
     "default": "Required for login. The current login for logout.",
-    "example": "moot login https://chat.example.com/harbour-bikes",
+    "example": "moot login https://chat.example.com/stroopwafel",
     "rules": "An empty address is invalid. If the positional address and --server are both given, they must agree. A workspace login becomes current. A server login does not displace a different current login. Applies on the next command."
   },
   "Settings: login_token": {
@@ -1858,7 +1858,7 @@
     "commands": "serve (except the demo), config",
     "values": "Text, 1–40 characters after trimming, without control characters.",
     "default": "Not set",
-    "example": "oidc_name = \"Harbour ID\"",
+    "example": "oidc_name = \"Stroopwafel ID\"",
     "rules": "The name is public on the sign-in page. Set all four login provider settings or none. Empty flags and file values are errors. Blank variables count as unset. The demo rejects this flag and ignores inherited variables. Restart serve to apply changes."
   },
   "Settings: postgres_init": {

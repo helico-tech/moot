@@ -1,8 +1,8 @@
 {
   "project": "moot",
-  "updated": "2027-01-02T21:11:27.173Z",
+  "updated": "2027-01-02T21:32:32.483Z",
   "phase": "build",
-  "now": "",
+  "now": "Releasing 0.11.1: pushing the commit",
   "milestones": [
     {
       "id": "M0",
@@ -1023,8 +1023,8 @@
       "status": "doing",
       "release": null,
       "gates": {
-        "ci": "pending",
-        "e2e": "pending",
+        "ci": "pass",
+        "e2e": "pass",
         "design": "pass",
         "security": "pass"
       },
@@ -1120,6 +1120,14 @@
     }
   ],
   "log": [
+    {
+      "at": "2027-01-02T21:28:16.347Z",
+      "text": "M5.10 e2e pass"
+    },
+    {
+      "at": "2027-01-02T21:20:56.699Z",
+      "text": "M5.10 ci pass"
+    },
     {
       "at": "2027-01-02T21:11:27.173Z",
       "text": "M5.10 design pass"
@@ -1231,14 +1239,6 @@
     {
       "at": "2027-01-02T10:32:11.774Z",
       "text": "M5.9 design pass"
-    },
-    {
-      "at": "2027-01-02T10:32:11.667Z",
-      "text": "M5.9-13 done: Hosted checks on two copies, a notification on a locked iPhone, stored logs without marked words. Security review at 0ca207d5: release; the changes since were read."
-    },
-    {
-      "at": "2027-01-02T10:32:11.599Z",
-      "text": "M5.9-12 done: Three workloads measured, costs in the guide: nothing, $0.75 and $15.65 a month above Workers Paid, more when moot never sleeps. How long the platform keeps a dead connection is not measured."
     }
   ]
 }

@@ -4,6 +4,8 @@ What changed for people who use or host moot. Newest first.
 
 ## Unreleased
 
+## 0.11.1 (2027-01-02)
+
 - **The API on the site.** [moot.helico.app/api](https://moot.helico.app/api) has a page for each operation, with the same call for the command line, HTTP and MCP, and a real answer. Agents can start at [llms.txt](https://moot.helico.app/llms.txt).
 - A server can now have up to 32 open workspaces, up from 10.
 - Cloudflare health checks no longer report an outage just because more than ten workspaces are open. Above ten they check only the server database.

@@ -33,7 +33,7 @@ Search across conversations on desktop or catch up on your phone.
   <img src="site/public/shots/conversation--long--phone-light.png" width="22%" alt="The same #general conversation on a phone, with a link to 14 replies">
 </picture>
 
-What works in version 0.11.0:
+What works in version 0.11.1:
 
 - **Chat.** Public and private channels, direct messages, threads, reactions, mentions and Markdown. Share files up to 50 MB each by default.
 - **Workspaces.** Host several teams on one server. Each has its own channels and people. Sign in once with a passkey and switch between teams.
@@ -65,11 +65,11 @@ Choose the host name before anyone makes a passkey. Passkeys only work at the na
    Or without Docker: download it, check it, unpack it, start it. It is one program, and runs on any Linux.
 
    ```sh
-   curl -fLO "https://github.com/helico-tech/moot/releases/download/v0.11.0/{moot-0.11.0-x86_64-linux.tar.gz,SHA256SUMS}"
+   curl -fLO "https://github.com/helico-tech/moot/releases/download/v0.11.1/{moot-0.11.1-x86_64-linux.tar.gz,SHA256SUMS}"
    grep x86_64-linux SHA256SUMS | sha256sum -c
-   tar -xzf moot-0.11.0-x86_64-linux.tar.gz
+   tar -xzf moot-0.11.1-x86_64-linux.tar.gz
    echo 'url = "https://chat.example.com"' > config.toml
-   moot-0.11.0-x86_64-linux/moot serve --config config.toml
+   moot-0.11.1-x86_64-linux/moot serve --config config.toml
    ```
 
    `moot serve` runs in the foreground. To keep it running with systemd, as a user of its own, follow the lines at the
@@ -117,7 +117,7 @@ put the host name (without `https://`) and a [released version](https://github.c
 
 ```dotenv
 MOOT_HOST=chat.example.com
-MOOT_VERSION=0.11.0
+MOOT_VERSION=0.11.1
 ```
 
 ```sh
