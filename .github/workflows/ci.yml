@@ -80,7 +80,9 @@ jobs:
         working-directory: crates/moot-web/ui
       - run: npx playwright install --with-deps chromium
         working-directory: crates/moot-web/ui
-      - run: just e2e --project=chromium --shard=${{ matrix.part }}/2
+      - run: just _binary
+      - run: npx playwright test --project=chromium --shard=${{ matrix.part }}/2   # `just e2e` has Safari too
+        working-directory: crates/moot-web/ui
       - uses: actions/upload-artifact@v7
         with:
           name: calls-native-${{ matrix.part }}

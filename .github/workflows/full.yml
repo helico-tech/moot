@@ -105,7 +105,9 @@ jobs:
         working-directory: crates/moot-web/ui
       - run: npx playwright install --with-deps webkit
         working-directory: crates/moot-web/ui
-      - run: just e2e --project=webkit
+      - run: just _binary
+      - run: npx playwright test --project=webkit
+        working-directory: crates/moot-web/ui
       - uses: actions/upload-artifact@v7
         if: failure()
         with:
