@@ -1,8 +1,8 @@
 {
   "project": "moot",
-  "updated": "2027-01-02T15:00:02.519Z",
+  "updated": "2027-01-02T16:42:26.087Z",
   "phase": "build",
-  "now": "Releasing 0.11.0: pushing the commit",
+  "now": "",
   "milestones": [
     {
       "id": "M0",
@@ -903,8 +903,11 @@
       "id": "M5.9",
       "title": "Cloudflare hosting",
       "version": "0.11.0",
-      "status": "doing",
-      "release": null,
+      "status": "released",
+      "release": {
+        "tag": "v0.11.0",
+        "brew": true
+      },
       "gates": {
         "ci": "pass",
         "e2e": "pass",
@@ -1081,6 +1084,18 @@
   ],
   "log": [
     {
+      "at": "2027-01-02T16:42:26.058Z",
+      "text": "M5.9 released as v0.11.0, in Homebrew"
+    },
+    {
+      "at": "2027-01-02T16:01:09.226Z",
+      "text": "M5.9 e2e pass"
+    },
+    {
+      "at": "2027-01-02T15:42:33.513Z",
+      "text": "M5.9 ci pass"
+    },
+    {
       "at": "2027-01-02T14:55:56.744Z",
       "text": "M5.9 e2e pass"
     },
@@ -1187,18 +1202,6 @@
     {
       "at": "2026-12-30T13:09:05.241Z",
       "text": "M5.9-10 doing: Starting from 4c1d7a8d on lane/M5.9-all. Shared browser runs, operation access, local CI and Miniflare lifecycle verification."
-    },
-    {
-      "at": "2026-12-30T13:08:34.337Z",
-      "text": "M5.9-08 done: Reviewed db906350 integrated at 08e312ad on lane/M5.9-all. 330 Worker groups, 20 default release groups, eight R2 checks, Wasm docs and admin polling passed. Both builds matched 530 native MCP probes. Native CI, 434 PostgreSQL and eight proof checks on cc980b63. Package routing and hosted verification still required."
-    },
-    {
-      "at": "2026-12-30T12:36:34.811Z",
-      "text": "M5.9-08 doing: Integrated bdcbe519 at d6eb4093 on lane/M5.9-all. Nine default delivery groups passed including 530 native MCP comparisons, signed webhook retries, timeouts and diagnostics. Checking Web Push outage windows and bounded counts before combining."
-    },
-    {
-      "at": "2026-12-30T12:19:39.698Z",
-      "text": "M5.9-05 done: Reviewed 1bee394f integrated at 42447137 on lane/M5.9-all. Default OIDC with local intercepted Fetch, current admin warnings, desktop and phone setup and recovery, credentials, approvals and eviction passed. 80 focused Worker groups plus three default provider, four default diagnostics and three native CLI link checks. Verify public routing in 11 and 13."
     }
   ]
 }
