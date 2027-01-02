@@ -1,6 +1,6 @@
 {
   "project": "moot",
-  "updated": "2027-01-02T16:42:26.087Z",
+  "updated": "2027-01-02T19:18:33.632Z",
   "phase": "build",
   "now": "",
   "milestones": [
@@ -1020,7 +1020,7 @@
       "id": "M6",
       "title": "Release",
       "version": "1.0.0",
-      "status": "todo",
+      "status": "doing",
       "release": null,
       "gates": {
         "ci": "pending",
@@ -1083,6 +1083,10 @@
     }
   ],
   "log": [
+    {
+      "at": "2027-01-02T19:18:33.632Z",
+      "text": "M6 doing"
+    },
     {
       "at": "2027-01-02T16:42:26.058Z",
       "text": "M5.9 released as v0.11.0, in Homebrew"
@@ -1198,10 +1202,6 @@
     {
       "at": "2026-12-30T13:09:05.267Z",
       "text": "M5.9-11 doing: Local packaging and upgrade fixtures from 4c1d7a8d. No hosted deployment, publication, provisioning or cost authorization."
-    },
-    {
-      "at": "2026-12-30T13:09:05.241Z",
-      "text": "M5.9-10 doing: Starting from 4c1d7a8d on lane/M5.9-all. Shared browser runs, operation access, local CI and Miniflare lifecycle verification."
     }
   ]
 }
