@@ -39,7 +39,6 @@ The epics decide what lands when. The design pages say what it is, and name the 
 | When | What |
 |---|---|
 | M5.7-04 | Only if promoting hosted AWS or Azure support: authorize disposable targets for verification. Routine tests use containers. |
-| M5.9-11 to 14 | [Isolated tests approved](epics/M5.9-cloudflare.md#hosted-test-approval) on `moot.helico.app` with a $5 total additional budget. Publication of 0.11.0 approved on 1 January 2027, once its gates pass. |
 | M6-03 | Lend a public name and a machine for the compose test |
 | M6-07 and M6-06 | Authorize disposable Cloudflare installs to verify the deploy page and the released package |
 | M6-06 | Sign in to Cloudflare for the first deploy of the site |
@@ -51,7 +50,6 @@ A finding outside a story becomes a file in `issues/` and a line here, in the pl
 | With | Issue |
 |---|---|
 | Design only, not scheduled | [Live, interactive messages in moot](../.scratch/openui/map.md) |
-| Fixed in M5.7 | [A quick Back during Forward could leave moot](issues/quick-back.md) |
 | after 0.11.0 | [What the security review left open on Cloudflare](issues/worker-limits-left.md) |
 | when a picture hangs again | [A page hung twice after a menu opened a dialog](issues/page-hangs-from-menu.md) |
 | M6-02 | [Chromium once did not show just the background on Back](issues/restored-background.md) |
@@ -82,13 +80,7 @@ A finding outside a story becomes a file in `issues/` and a line here, in the pl
 | M5-09 | [The design review of M5 has no verdicts and no missions](issues/design-review-of-m5.md) |
 | M6-03 | [Raise the limit of ten open workspaces](issues/open-files.md) |
 | M5.9-12 | [Measure dead socket cleanup without protocol Ping](issues/worker-socket-ping.md) |
-| Fixed in M5.9-07 | [One person can fill the disk of the server with uploads](issues/upload-quota.md) |
 | M5.9-11, 13 | [Worker HTTPS identity and outbound addresses](issues/worker-outbound.md) |
-| Fixed in M5.9-09 | [Logging more when the Server cannot write](issues/worker-temporary-log.md) |
-| Fixed in M5.9-09 | [Counting repeated warnings without storing an address](issues/worker-counted-address.md) |
-| Fixed in M5.9-09 | [One request had no matching log line in the full test suite](issues/missing-request-log.md) |
-| Fixed in M5.9-06 | [Two native browser checks change between runs](issues/native-audio-and-unsent.md) |
-| Fixed in M5.9-10 | [The local Worker checks sometimes warn about an RPC stub](issues/miniflare-rpc-stubs.md) |
 | M5.9-10 | [Seven browser cases failed on the Worker on GitHub](issues/worker-browser-on-linux.md) |
 | M5.9-10 | [The admission group of the routing check depends on timing](issues/routing-admission-timing.md) |
 | M5.9-12 | [The server check does not say that writes are refused](issues/check-while-writes-are-refused.md) |
