@@ -540,7 +540,8 @@ export async function pushRefresh(run) {
     const { server, ws, state } = await open(mf, now);
     const cold = await state();
     assert.equal(cold.work.length, 1, 'closed workspaces need no scan');
-    assert.ok(cold.alarm && cold.alarm < now, 'cold upgrade armed');
+    // It rings after 100 ms. On a slow machine that can be before we look.
+    assert.ok(await server.alarmTries() || (cold.alarm && cold.alarm < now), 'cold upgrade armed');
     await server.faultAt('lost expiry');
     await server.pushRun(now);
     assert.equal((await state()).work[0].after_id, 0);

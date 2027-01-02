@@ -1807,6 +1807,7 @@ export class CheckServer extends Server {
   changeGeneration(address, step) {
     this.ctx.storage.sql.exec('UPDATE workspaces SET generation = generation + ? WHERE address = ?', step, address);
   }
+  tries = 0;
   // Manual repair steps keep the production planner and durable alarms, but only the
   // dedicated alarm checks deliver a turn. Default back to manual even across a restart.
   async alarm() {
