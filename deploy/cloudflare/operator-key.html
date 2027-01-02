@@ -3,22 +3,24 @@
 <meta charset="utf-8">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Worker key · moot</title>
+<title>Make a key · moot</title>
 <style>
   :root { color-scheme: light dark; font: 1.05rem/1.5 system-ui, sans-serif }
   body { max-width: 34rem; margin: 3rem auto; padding: 0 1rem }
-  h1 { font-size: 1.6rem } h2 { font-size: 1.15rem; margin-bottom: .3rem }
+  h1 { font-size: 1.6rem } h2 { font-size: 1.15rem; margin-bottom: .3rem } h2 + p { margin: 0 0 .5rem }
   button, input { font: inherit; padding: .4rem; margin-block: .25rem; max-width: 100%; box-sizing: border-box }
   label, input { display: block }
 </style>
 <main>
-  <h1>Make a key for your moot Worker</h1>
+  <h1>Make a key for moot on Cloudflare</h1>
   <p>Use a private window on a trusted device. Turn off clipboard history and sync first. Check your clock. This page sends nothing and works offline. Keep it open until you have pasted the key in moot.</p>
   <section id="choose" hidden>
-    <h2>First installation</h2>
+    <h2>New moot</h2>
+    <p>For the form that installs moot, and then once in moot itself.</p>
     <button id="setup">Make setup key</button>
-    <h2>Recover an existing installation</h2>
-    <label>Server administrator’s handle, without @
+    <h2>Lost your passkey?</h2>
+    <p>Only for a server admin who can’t sign in any more. The key does nothing until you save it in Cloudflare, so you need access to that account. Your messages and files stay as they are.</p>
+    <label>Your handle in moot, without @. For @mia type mia.
       <input id="handle" maxlength="32" autocomplete="off" autocapitalize="none" spellcheck="false" required pattern="(?!(channel|here|everyone|all)$)[a-z]([a-z0-9._\x2d]*[a-z0-9])?">
     </label>
     <button id="rescue">Make rescue key</button>
