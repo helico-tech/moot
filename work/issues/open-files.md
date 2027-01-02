@@ -12,4 +12,8 @@ Every tab or `moot watch` holds one for its stream, and each upload or download 
 It adds 100 download and 100 upload requests from one member, then as many from four others. It leaves the downloads unread
 and the uploads unfinished. `not_accepted` sets a hard limit of 64 and checks both log lines and recovery.
 
+**Seen on 2 January 2027.** With no file left, macOS throws away one waiting connection each time `accept` fails, and Linux keeps them all (tried with a small program on both).
+moot tries once a second then, so on a Mac at its limit at most one caller a second sees a broken connection. The test had asked in that moment, in 2 of 144 runs on a busy Mac.
+It now waits on a Mac until the server answers again.
+
 **Still to do in M6-03:** raise `MOST` in `crates/moot-server/src/ops/workspace.rs` and check that more than ten workspaces can open.

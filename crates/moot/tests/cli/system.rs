@@ -107,7 +107,14 @@ async fn not_accepted() {
     let open: Vec<_> = (0..70).map(|_| TcpStream::connect(&server.addr).unwrap()).collect();
     until("the listener reports the limit", || fs::read_to_string(&server.log).unwrap().contains("http.not_accepted"));
     drop(open);
-    assert_eq!(tokio::time::timeout(Duration::from_secs(5), server.healthz()).await.unwrap(), "ok");
+    // Until the server has closed those, macOS throws away one waiting connection each time accept finds no free file. Linux keeps them.
+    let recovered = async {
+        while cfg!(target_os = "macos") && reqwest::get(format!("http://{}/healthz", server.addr)).await.is_err() {
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+        server.healthz().await
+    };
+    assert_eq!(tokio::time::timeout(Duration::from_secs(5), recovered).await.unwrap(), "ok");
     let log = server.stop_and_read();
     assert!(log.lines().any(|l| l.contains("WARN  server.few_files") && l.ends_with("most=64")), "{log}");
     assert!(log.lines().any(|l| l.contains("ERROR http.not_accepted") && l.ends_with("open=64 most=64")), "{log}");
