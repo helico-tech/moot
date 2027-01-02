@@ -17,3 +17,7 @@ caught it. Repeating E, ! and Enter 20 times in the same test caught it in 3 of 
 can show the old text for a frame. The editor now closes in one synchronous render after the cache has told the page about
 the save. In 20 more runs of 20 saves, no callback closed the editor and no frame showed the old text. The browser error
 check stays in place.
+
+**Once more on 2 January 2027**, in "leaving happens at once, and Undo brings one back" on the Worker (run 53274685587). 150 repeats of that test and 288 rounds of leaving and
+coming back in the Linux container did not bring it again, and nothing on the page was wrong. Since then the report says which sizes were told just before, and what changed
+during that (`e2e/trail.ts`). Start there when it comes back.

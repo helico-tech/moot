@@ -2,7 +2,6 @@
 
 `overlays.spec.ts`, "F6 goes to the button of the newest toast, and back", failed twice in the repeated runs on the Worker: the focus was not on Undo while the toast was there.
 
-What is known on 2 January 2027: it passed 180 times in the Linux container, and 250 presses on an overloaded machine all went right. A press of F6 in the
-next microtask after the button already works, so a person cannot be too fast for it. That does not say why it failed.
-
-On recurrence, read the trail in the report: the last keys with a name, how many toasts there were, and where the focus went.
+**Explained on 2 January 2027** by the trail in the report of the third time: Enter at 706 ms, F6 at 711 ms, and no toast in the page yet. The test pressed
+faster than the toast came. In the container the toast comes 4 to 78 ms after Enter. Nobody presses F6 for something that they have not seen, so the test now waits until Undo is
+visible. F6 without a toast goes to the next area, as it should.

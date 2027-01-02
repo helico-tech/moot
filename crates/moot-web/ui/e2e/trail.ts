@@ -9,6 +9,25 @@ export const follow = (pages: BrowserContext | Page) => pages.addInitScript(() =
   Object.assign(window, { trail });
   window.addEventListener("keydown", (event) => { if (event.key.length > 1) note(`${event.key} on ${on(event)}, toasts: ${document.querySelectorAll("[data-slot=toast]").length}`); }, true);
   window.addEventListener("focusin", (event) => note(`focus to ${on(event)}`), true);
+
+  // "ResizeObserver loop" comes without a place. So it says which sizes were told just before, and what came or changed during that.
+  const sizes: string[] = [], seen = new Set<Element>(), name = (el: Element) => `${el instanceof HTMLElement && el.dataset.slot || el.tagName}${el.getAttribute("data-index") ?? ""}`;
+  let inside = false;
+  window.ResizeObserver = class extends ResizeObserver {
+    constructor(tell: ResizeObserverCallback) {
+      super((entries, me) => {
+        const height = (el: Element) => Math.round(el.getBoundingClientRect().height), before = [...seen].map((el) => [el, height(el)] as const);
+        inside = true;
+        try { tell(entries, me); } finally { inside = false; }
+        const changed = before.filter(([el, was]) => height(el) !== was).map(([el, was]) => `, ${name(el)} went from ${was} to ${height(el)}`);
+        sizes.push(`${Math.round(performance.now())} ${entries.map(({ target }) => `${name(target)} ${height(target)}`).join(" ")}${changed.join("")}`);
+        if (sizes.length > 12) sizes.shift();
+      });
+    }
+    override observe(el: Element, options?: ResizeObserverOptions) { seen.add(el); if (inside) sizes.push(`new: ${name(el)}`); super.observe(el, options); }
+    override unobserve(el: Element) { seen.delete(el); super.unobserve(el); }
+  };
+  window.addEventListener("error", ({ message }) => { if (message.startsWith("ResizeObserver")) console.error(`sizes before that: ${sizes.join(" | ")}`); });
 });
 
 export const soon = <T>(work: Promise<T>) => Promise.race([work, new Promise<undefined>((done) => setTimeout(done, 3000))]).catch(() => undefined);

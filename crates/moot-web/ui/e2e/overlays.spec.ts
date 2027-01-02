@@ -490,6 +490,7 @@ test("F6 goes to the button of the newest toast, and back @webkit", async ({ pag
   const keys = page.keyboard, leave = button(page, "Leave #random"), toasts = page.locator("[data-slot=toast]"), area = page.getByRole("region", { name: "Notifications" });
   await leave.focus();
   await keys.press("Enter");
+  await expect(button(toasts, "Undo")).toBeVisible(); // who presses F6 has seen it; 5 ms after Enter it can still have to come
   await keys.press("F6");
   await expect(button(toasts, "Undo")).toBeFocused();
   expect(await area.evaluate((el) => getComputedStyle(el).outlineStyle)).toBe("none");
