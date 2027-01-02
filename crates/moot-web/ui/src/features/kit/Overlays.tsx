@@ -155,7 +155,7 @@ export default function Overlays() {
           <Sheet label="Message by Daan Visser" open modal={false}>
             <p className="font-semibold">Daan Visser</p>
             <p className="text-xs text-faint">Monday, 2 March, 09:20<br />Edited 09:25</p>
-            <p className="mt-3 pb-4">The new front rack is in.</p>
+            <p className="mt-3 pb-4">The new dashboard is on staging.</p>
           </Sheet>
         </Stage>
       </section>

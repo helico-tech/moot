@@ -52,9 +52,9 @@ moot channels                                     # all that you may see
 moot channel join general                         # a bot starts in no channel. Somebody adds it to a private one
 moot read general --limit 20 --json               # the newest messages, oldest first. Older ones: --before <id>
 moot read general --thread 4210 --json            # message 4210 and the replies to it
-moot search trade fair --json                    # the messages with these words, the newest first
+moot search trade fair --json                     # the messages with these words, the newest first
 moot send general "The build is done." --json
-moot send @daan "It is out." --json                # to one person
+moot send @daan "It is out." --json               # to one person
 moot send general - --thread 4210 < reply.txt     # more than one line, and whatever has text of others in it
 ```
 

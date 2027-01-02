@@ -163,15 +163,15 @@ The same program is the command line. Make an access token in the browser, under
 can write is enough for all of this:
 
 ```sh
-moot login https://chat.example.com/stroopwafel   # asks for the token, and shows nothing of it
+moot login https://chat.example.com/stroopwafel        # asks for the token, and shows nothing of it
 moot channels
 moot send general "Version 2.4 is live."
-git log -1 | moot send @daan -                       # to one person, with the text from another program
+git log -1 | moot send @daan -                         # to one person, with the text from another program
 moot read general --limit 20
 moot search trade fair
 moot send website "The plan for May." --files plan.pdf # a file on this computer goes along
-moot download 12 plan.pdf                           # saves file 12 there, never over one that is there. moot read has the number
-moot watch --mentions                               # each new message for you, as a line of JSON, until Ctrl+C
+moot download 12 plan.pdf                              # saves file 12 there, never over one that is there. moot read has the number
+moot watch --mentions                                  # each new message for you, as a line of JSON, until Ctrl+C
 ```
 
 See [all commands](docs/commands.md) or use `--help` for examples. For operations, `--json` prints the answer on one line.
