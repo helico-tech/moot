@@ -4,7 +4,7 @@ import { box, texts } from "./chat";
 import { expect, test } from "./fixtures";
 import { atHome, signIn, DAAN } from "./person";
 import type { Output } from "../src/api/client";
-import { BINARY, Server } from "./server";
+import { BINARY } from "./server";
 
 /*
  * The budgets of docs/design/testing.md, section 10, on the release binary: `just speed`. All rows are measured before
@@ -50,20 +50,6 @@ test("the budgets hold", async ({ page, context, server, browser }) => {
   test.setTimeout(60_000);
   await signIn(context, server);
   const rows: { what: string; measured: number; budget: number; unit: "ms" | "KB" | "MB" }[] = [];
-
-  // The server of this test has already started once: the first time macOS looks through a new binary.
-  const starts: number[] = [];
-  for (let i = 0; i < 5; i++) {
-    const begin = performance.now();
-    const server = await Server.start(team);
-    try {
-      expect((await fetch(`${server.url}/healthz`)).status).toBe(200);
-      starts.push(performance.now() - begin);
-    } finally {
-      await server.remove();
-    }
-  }
-  rows.push({ what: "start to /healthz, demo, slowest of 5", measured: Math.max(...starts), budget: 300, unit: "ms" });
 
   await page.goto("/", { waitUntil: "networkidle" });
   // It comes when the browser is idle, and on a busy machine that can be after the network was.

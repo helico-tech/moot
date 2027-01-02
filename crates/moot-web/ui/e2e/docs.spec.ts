@@ -27,8 +27,8 @@ const test = base.extend<{ docs: Awaited<ReturnType<typeof start>> }>({
 async function start(demo = true) {
   const examples = JSON.parse(await readFile(new URL("guide-examples.json", site), "utf8")) as Examples;
   const bot = (await readFile(new URL("bot.mjs", site), "utf8")).trim();
-  const fresh = demo ? undefined : await hosted({ native: true });
-  const server = fresh ?? await Server.start({ kind: "team", native: true });
+  const fresh = demo ? undefined : await hosted({ binary: BINARY });
+  const server = fresh ?? await Server.start({ kind: "team", binary: BINARY });
   let api = callerOf(server, SANNE);
   if (fresh) {
     try {

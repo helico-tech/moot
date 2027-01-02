@@ -1,6 +1,6 @@
 {
   "project": "moot",
-  "updated": "2027-01-02T16:42:26.087Z",
+  "updated": "2027-01-02T20:28:12.573Z",
   "phase": "build",
   "now": "",
   "milestones": [
@@ -1020,7 +1020,7 @@
       "id": "M6",
       "title": "Release",
       "version": "1.0.0",
-      "status": "todo",
+      "status": "doing",
       "release": null,
       "gates": {
         "ci": "pending",
@@ -1032,14 +1032,14 @@
         {
           "id": "M6-02",
           "title": "Upgrade, a whole day, and speed",
-          "status": "todo",
-          "note": "",
+          "status": "review",
+          "note": "on main; the speed run on a quiet Mac is left",
           "ui": false
         },
         {
           "id": "M6-03",
           "title": "Compose with Caddy, and the pages for a host",
-          "status": "todo",
+          "status": "doing",
           "note": "",
           "ui": false
         },
@@ -1067,7 +1067,7 @@
         {
           "id": "M6-08",
           "title": "The docs and the API on the site",
-          "status": "todo",
+          "status": "doing",
           "note": "",
           "ui": true
         },
@@ -1083,6 +1083,22 @@
     }
   ],
   "log": [
+    {
+      "at": "2027-01-02T20:28:12.572Z",
+      "text": "M6-08 doing"
+    },
+    {
+      "at": "2027-01-02T20:28:12.535Z",
+      "text": "M6-03 doing"
+    },
+    {
+      "at": "2027-01-02T20:28:12.498Z",
+      "text": "M6-02 review: on main; the speed run on a quiet Mac is left"
+    },
+    {
+      "at": "2027-01-02T19:18:33.632Z",
+      "text": "M6 doing"
+    },
     {
       "at": "2027-01-02T16:42:26.058Z",
       "text": "M5.9 released as v0.11.0, in Homebrew"
@@ -1186,22 +1202,6 @@
     {
       "at": "2026-12-30T13:44:12.911Z",
       "text": "M5.9-11 doing: Local repository and archive verified at 6fc1b1e6 on lane/M5.9-all. Nine mixed-version, retry and rollback groups passed on 2b6d2698. Hosted button and browser verification remain; $5 total additional cost ceiling, no release authorization."
-    },
-    {
-      "at": "2026-12-30T13:44:12.880Z",
-      "text": "M5.9-10 doing: Deep links, 69 actual UI assets and OpenAPI through 1fabd7d1 on lane/M5.9-all. Integrated RPC fixture and alarm order at cb144fb5. Access and shared browser checks in progress."
-    },
-    {
-      "at": "2026-12-30T13:30:11.148Z",
-      "text": "M5.9-11 doing: Owner approved isolated hosted verification on moot.helico.app with $5 total additional cost. Local package, upgrade and browser checks first. No hosted resources created for this candidate. No release or permanent repository publication authorized."
-    },
-    {
-      "at": "2026-12-30T13:09:05.267Z",
-      "text": "M5.9-11 doing: Local packaging and upgrade fixtures from 4c1d7a8d. No hosted deployment, publication, provisioning or cost authorization."
-    },
-    {
-      "at": "2026-12-30T13:09:05.241Z",
-      "text": "M5.9-10 doing: Starting from 4c1d7a8d on lane/M5.9-all. Shared browser runs, operation access, local CI and Miniflare lifecycle verification."
     }
   ]
 }

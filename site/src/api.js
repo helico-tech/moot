@@ -33,7 +33,7 @@ function notes(schema) {
     schema['x-values'] && `Current values: ${schema['x-values'].map(tick).join(', ')}.`,
     Object.hasOwn(schema, 'default') && `Default: ${tick(JSON.stringify(schema.default))}.`,
     ...limits.filter(([key]) => Object.hasOwn(schema, key)).map(([key, label]) => `${label} ${schema[key]}.`),
-  ].filter(Boolean).join(' ');
+  ].filter(Boolean).map((text, i, all) => i < all.length - 1 && !/[.!?:]$/.test(text) ? `${text}.` : text).join(' ');
 }
 function schemaBlocks(schema, shapes, expand = false) {
   const name = schema.$ref && typeName(schema.$ref);
@@ -42,7 +42,7 @@ function schemaBlocks(schema, shapes, expand = false) {
     name && expand && p(`Type: ${typeLink(name)}.`),
     notes(schema) && p(notes(schema)),
     schema.properties ? fields(Object.entries(schema.properties).map(([field, value]) => [tick(field),
-      `${kind(value)}${schema.required?.includes(field) ? ' · required' : ''}${notes(value) ? ` — ${notes(value)}` : ''}`,
+      `${kind(value)}${schema.required?.includes(field) ? '' : ' · optional'}${notes(value) ? ` — ${notes(value)}` : ''}`,
     ])) : p(schema.type === 'object' && schema.additionalProperties === false ? 'An empty object.' : `Type: ${kind(schema)}.`),
   ].filter(Boolean);
 }
@@ -72,7 +72,7 @@ function operationPage(op, recorded, base, version, since, shapes, byName) {
     part('Input', ...schemaBlocks(io(requestBody), shapes, true)),
     part('Output', ...schemaBlocks(io(responses['200']), shapes, true)),
   ];
-  if (recorded.examples.length) sections.push(part('Examples', ...recorded.examples.map((sample, i) => {
+  if (recorded.examples.length) sections.splice(1, 0, part('Examples', ...recorded.examples.map((sample, i) => {
     const call = byName.get(sample.operation);
     const address = new URL(call.path.replace('{workspace}', 'stroopwafel'), base).href;
     const auth = call['x-moot'].who === 'anyone' ? [] : ['  -H "Authorization: Bearer $MOOT_TOKEN"'];
