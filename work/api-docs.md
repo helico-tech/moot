@@ -6,7 +6,7 @@
 
 - One page for each operation, made by a script of ours from `docs/openapi.json` and a file with real answers. No library is added.
 - The row in the table already has its example, as a command (`$ moot …`). A test runs each one on the demo and keeps the answer. So one line gives the CLI, the HTTP and the MCP example, and none is typed by hand.
-- They stand on moot.helico.app under `/api`, with six pages written by hand under `/docs`. A moot that somebody hosts has only `openapi.json`, as today.
+- They stand on moot.helico.app under `/api`, in the existing product site. A moot that somebody hosts has only `openapi.json`, as today.
 - 0.7.0 gets the whole document (M5-18) and the examples that run (M5-22). The script and its pages come with the site in 1.0.0 (M6-08).
 
 **What was tried.** The debug program of 0.7.0, as it was then, with `--demo` and a fixed clock, twice: 68 calls (59 answers, 9 refusals) in 0.2 seconds. The two
@@ -59,11 +59,9 @@ The outgoing webhook sends an event, and beside it where that is from: the type 
 **In `openapi.json`** goes all that is not an answer: `description`, one response for each error code of the row (M5-22), and one block `x-moot` with `who`, `right`, `asks`, `limit`, `again`, `command` and
 `tool`. A step has `x-step-of`, and the ways that are no operation have no `operationId`: they get a page too, for files, the stream and the incoming webhook. [Contract 1](../docs/design/contract.md#the-document) has the list. A list of values is a plain `string` in an answer, with today's values in `x-values`; the pages read them from there. The answers stay out of it, so the program does not grow.
 
-**By hand**, six pages in `site/docs/*.md`: Start here · Sign in, and which token · Follow what happens · Make a bot · Webhooks · Files. Each is at most two screens. Running moot is at `/deploy`.
+**By hand**, use the existing `/start`, `/bots` and `/webhooks` pages. Add `/api/sign-in`, with a link to `/cli`, `/api/stream` and `/api/files`. Each new guide is at most two screens.
 
-- A block `example message.send` is filled in from the run. So most examples on these pages are not typed either.
-- A block `sh` or `js` is run, in the order of the page, on a demo server. A block `out` below it has to be what came out; `…` stands for anything. Any other kind of block fails the build.
-- `js` runs with Node and no package: checking a webhook's signature, and following the stream.
+- Reference examples come from the recorded run. Commands and programs in the guides, bots and webhooks run against a local moot; tests check their output.
 - A name such as `message.send` or `message.created` that is not in the table fails the build. Numbers that the table has are not repeated: the page links.
 - What no test can prove is the prose around it. It is read once at each release that touches it.
 
@@ -97,7 +95,7 @@ All examples run, also those with an id, a link or a file ([the plan](full-api.m
 
 | Address | What |
 |---|---|
-| `/docs`, `/docs/webhooks` | the six pages |
+| `/start`, `/api/sign-in`, `/api/stream`, `/bots`, `/webhooks`, `/api/files` | start, signing in, following events, bots, webhooks and files |
 | `/api` | all operations with their first line, by group. This is also the way without JavaScript |
 | `/api/message.send` | one operation. The address is its name, so it stays as long as the operation does |
 | `/api/events#message.created`, `/api/errors#conflict`, `/api/types#Message` | the other three |
@@ -105,10 +103,10 @@ All examples run, also those with an id, a link or a file ([the plan](full-api.m
 | `/llms.txt` | every page with its first line, as a link to the Markdown |
 | `/api/openapi.json` | that of the release |
 
-- **Static.** The three ways to call stand below each other, not in tabs. The only script is the search: it filters names, first lines and fields, and loads its list when one starts typing. The headers of release 9 stay as they are: the list is a module, so `script-src 'self'` covers it.
-- **Looks:** `tokens.css`, Inter, and the 1040 px of ui 9. Light or dark follows the visitor. On a phone the groups are above the text, closed.
+- **Static.** The three ways to call stand below each other, not in tabs. The only script is the search: it filters names, help and fields. The headers of release 9 stay as they are.
+- **Looks:** the product site’s menu, footer, tokens and layout. Light or dark follows the visitor.
 - **No "try it" button.** It could not work. A browser on moot.helico.app may not read the answers of somebody's own moot: the server sends no CORS headers, on purpose. `moot serve --demo` and `curl` do the same.
-- **The released version.** The release script makes the pages from the tag and deploys them. Nobody deploys from `main`. Step 13 now deploys only when `site/` changed. That is wrong from here on: the version and the operations come from elsewhere. It has to deploy at each release.
+- **The released version.** Step 13 builds and deploys the site at every release, even if the site files did not change.
 - **No older versions.** From 1.0.0 on fields and operations are only added ([the promise](full-api.md#15-what-stays-and-the-document)). So the newest pages are right for an older moot too, as long as they say what is new: "Since 1.2.0", worked out from `openapi.json` at each tag. Whoever needs more has their own `openapi.json` and `moot <command> --help`.
 
 **In a moot that somebody hosts: only `openapi.json`.** Its version is always right, and `moot help` and the tools of MCP have the same texts there. The pages would add about 92 KB to a web app of 528 KB, and routes, and a second place to look. Settings, Access tokens gets one link to the site.
@@ -131,8 +129,7 @@ Sizes are those of what a visitor loads, packed, on 27 December 2026.
 **One address per action.** All of them can show it: an operation is an operation. But they are built around methods and paths. Here each method is POST and each path ends in the name, so what they make big says nothing. What matters here
 they do not know: the command, the tool, the word for the token, whether it asks first, the events. We would make all that ourselves and then pour it into their form.
 
-**Recommended: our script.** `scripts/docs.mjs`, about 200 lines, run with Node. For Markdown it uses `react-markdown`, `remark-gfm` and `react-dom`, which the web app has already (tried: it works outside the app). So there is no ADR for a library.
-`shortcut: no highlighting of code and no versions, upgrade when somebody asks`. `openapi.json` is standard, so whoever likes Scalar opens it there.
+**Use the existing build.** `site/build.mjs` writes the HTML and Markdown to `site/dist/` without packages. `just site` checks it with local Wrangler and Chromium.
 
 ## 5. What changes in the plans
 

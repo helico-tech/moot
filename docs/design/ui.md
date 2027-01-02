@@ -1208,7 +1208,7 @@ archive, access token, incoming webhook, outgoing webhook.
 - The manifest has name `moot`, `display: standalone`, `background_color` and `theme_color` #F6F6F8.
 - **moot.helico.app** uses the same `tokens.css`, Inter, mark, radii and both themes, at most 1080 px wide. The front page starts on the blue of the
   mark's tile, with one picture of the app, light or dark to match the visitor. Its pages are in [release.md](release.md#9-the-product-site). No tracking,
-  no claims we cannot show. Its text follows section 8.
+  no claims we cannot show. Its text follows section 8. The API reference uses the same layout, menu, footer and themes. In the app, Settings, Access tokens links to the reference.
 
 ## 10. Screen catalogue
 

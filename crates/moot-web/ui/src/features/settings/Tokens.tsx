@@ -81,7 +81,7 @@ function useHere(bot?: Schema<"User"> | "new"): Place {
 export function Tokens() {
   return (
     <TokenList of={useHere()}>
-      To look after your account and the server from the command line, make an <span className="whitespace-nowrap"><TextLink href={OF_SERVER.to}>access token of the server</TextLink>.</span>
+      To look after your account and the server from the command line, make an <span className="whitespace-nowrap"><TextLink href={OF_SERVER.to}>access token of the server</TextLink>.</span>{" "}<TextLink href="https://moot.helico.app/api">API documentation</TextLink>
     </TokenList>
   );
 }
